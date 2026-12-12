@@ -12,8 +12,9 @@ import asyncio
 import hashlib
 import os
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -34,7 +35,7 @@ class ConcurrencyGuard:
         # 排队超时：拿不到名额直接 429
         try:
             await asyncio.wait_for(self._sem.acquire(), timeout=self._queue_wait_s)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise RecognizeBusy() from None
 
         loop = asyncio.get_running_loop()
@@ -44,7 +45,7 @@ class ConcurrencyGuard:
         shield = asyncio.shield(future)
         try:
             return await asyncio.wait_for(shield, timeout=self._timeout_s)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise RecognizeTimeout() from None
 
     @property

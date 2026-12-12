@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 
 from app.core.exceptions import InvalidImage
+
 from .protocol import Candidate, PerImage, RecognizeResult
 
 #: 与 TCMP-300 官方 eval 预处理一致：Resize(短边256) → CenterCrop(224) → Normalize

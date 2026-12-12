@@ -1,6 +1,8 @@
 """识别入口：拍照识别并挂接知识（主链路 R1）。"""
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, File, Form, Request, Security, UploadFile
 from fastapi.security import HTTPBearer
 from starlette.concurrency import run_in_threadpool
@@ -25,10 +27,10 @@ router = APIRouter(
 )
 async def recognize(
     request: Request,
-    files: list[UploadFile] = File(...),
-    text: str | None = Form(None),
-    top_k: int | None = Form(None),
-    principal: Principal = Depends(require_login),
+    files: Annotated[list[UploadFile], File(...)],
+    principal: Annotated[Principal, Depends(require_login)],
+    text: Annotated[str | None, Form()] = None,
+    top_k: Annotated[int | None, Form()] = None,
 ):
     if principal.user_id:
         owner = "user:" + principal.user_id
