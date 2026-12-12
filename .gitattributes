@@ -8,3 +8,6 @@
 *.doc binary
 *.pptx binary
 *.xlsx binary
+
+# Preserve original GB18030 bytes for SHA-256 verification
+ops/data/raw/classics/*.txt binary

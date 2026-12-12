@@ -73,9 +73,9 @@ Shengnong-Isight/
 
 | 位置 | 状态 | 内容 |
 |---|---|---|
-| `main.py` | 完整 | 中间件 + 全局异常 + 健康检查；业务路由待挂 |
+| `main.py` | 完整 | 中间件 + 全局异常 + 健康检查；已挂载问答路由 |
 | `api/deps.py` | 完整 | `require_login` / `require_admin` / `optional_auth` |
-| `api/routes/{user,admin,internal}/` | 空 | 三个入口层，路由待挂 |
+| `api/routes/{user,admin,internal}/` | 部分完成 | 用户问答已挂载，其他入口待接入 |
 
 **`app/services/recognition/`（接口 + 实现 + 引擎）**
 
@@ -104,8 +104,8 @@ uvicorn app.main:app --reload
 | 古籍预处理 | 七书原文 → 结构化 JSONL → 语义切片 → 去重和转引筛查 | 脚本可在本地运行 |
 | 文本向量 | BAAI/bge-base-zh-v1.5，768 维，CPU 推理，文档和查询共用模型 | 本地构建脚本已提供 |
 | 检索 | NumPy 余弦相似度与 BM25 分别召回，RRF 按名次融合 | 本地候选检索已实现 |
-| 会话与历史 | 课程版计划用 Python 内置 SQLite，后续可接共享数据库 | 待接入 |
-| 问答 | KG / VECTOR / HYBRID / REFUSE 动态路由，DeepSeek 生成并校验出处 | 已定义服务协议，业务路由待挂载 |
+| 会话与历史 | 课程版用 Python 内置 SQLite，后续可接共享数据库 | 本地已接入 |
+| 问答 | KG / VECTOR / HYBRID / REFUSE 动态路由，DeepSeek 生成并校验出处 | 已接入 POST /v1/qa/ask，真实模型待联调 |
 
 ### 模块分工
 
@@ -156,10 +156,38 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 开发测试显式使用 `preview=True` 检查待核语料，只在本机输出。
 常规查询仅允许已标记为公版或授权的记录，全部待核时返回空列表。
 可通过 `HybridRetriever.search` 传入已核对的篇名列表 `entries` 和书名 `book`。
-融合分数用于排序，不能作回答可信度。大模型生成、会话和 HTTP 问答另行接入。
+融合分数用于排序，不能作回答可信度。问答服务通过受保护的 HTTP 接口调用，预览数据不会送往大模型。
 
 药典原件、识别清单、密钥、模型和生成数据均留在本地。请勿将其加入提交。
 当前课程版先验证查询流程，正式验收前需核对持久化和向量库要求。
+
+## 问答接口联调
+
+在仓库根目录用同一 PowerShell 窗口生成临时游客会话，再启动服务。模拟模式只演示指定问题，不需要 Redis 服务、向量文件或模型密钥。
+
+```powershell
+$env:SN_MOCK_MODE = "true"
+$env:SN_JWT_SECRET = .venv/Scripts/python -c "import secrets; print(secrets.token_urlsafe(48))"
+$demo = .venv/Scripts/python -m ops.scripts.qa_demo | ConvertFrom-Json
+$demo.token | Set-Clipboard
+$demo.context_id
+.venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+打开 http://127.0.0.1:8000/docs，在 Authorize 中粘贴刚复制的游客令牌。
+在 POST /v1/qa/ask 中将 context_id 替换为终端打印的值，然后执行：
+
+```json
+{"context_id":"替换为实际值","question":"甘草有哪些别名？"}
+```
+
+前端使用 Authorization: Bearer <token>。问题长度 1–200 字。HTTP 200 时检查 data.refused 和 data.citations。
+401 表示令牌无效，409 表示上下文已过期或不属于当前主体，422 表示参数错误，503 表示服务不可用，504 表示问答超时。
+游客会话默认 30 分钟，示例令牌不要提交或分享。
+
+真实模式设置 SN_MOCK_MODE=false、独立随机 SN_JWT_SECRET（至少 32 字节）、SN_LLM_API_BASE、SN_LLM_MODEL、SN_LLM_API_KEY，准备本地索引，按需设置 SN_KG_SNAPSHOT_DIR。
+识别成功后由后端用 contexts(owner).create(scope) 创建真实上下文，owner 使用 guest:会话ID 或 user:用户ID。当前识别入口尚未串联。
+SN_RAG_DATA_DIR 默认 ops/data/runtime，模拟和真实会话分库存储。过期后停止访问，历史仍保存在本机。
 
 ## 分层职责
 
@@ -188,7 +216,7 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 | `app/api/routes/user/` | 识别、图谱、问答、账号接口 |
 | `app/api/routes/admin/` | 药材录入、索引重建 |
 | `app/services/kg/` | Neo4j 检索器 + mock |
-| `app/services/rag/` | 意图路由、融合、生成、流式 |
+| `app/services/rag/` | 真实数据联调、流式输出 |
 | `app/services/vector/` | 本地 NumPy 向量检索，预留 pgvector |
 | `app/services/users/` | 注册、登录、历史 |
 | `app/services/admin/` | 药材录入、索引重建 |

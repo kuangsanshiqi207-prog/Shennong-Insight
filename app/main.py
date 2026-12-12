@@ -5,11 +5,17 @@
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
+from fastapi.exceptions import RequestValidationError
+from starlette.concurrency import run_in_threadpool
+
+from app.api.routes.user.qa import router as qa_router
+from app.services.rag.runtime import QaRuntime
 from app.core.config import settings
 from app.core.context import get_request_id, set_request_id
 from app.core.enums import ErrorCode
@@ -20,9 +26,17 @@ from app.core.result import fail, ok
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """启动时加载识别模型，关闭时释放；mock 模式（默认）无需加载。"""
+    """每进程装配一次问答服务，模拟模式不加载模型。"""
     # TODO: 非 mock 模式在此加载 InferenceEngine(settings).load()，并把实例挂到 app.state
-    yield
+    app.state.qa = None
+    try:
+        app.state.qa = await run_in_threadpool(QaRuntime)
+    except (OSError, ImportError, RuntimeError, ValueError, KeyError):
+        logging.getLogger(__name__).exception("QA startup failed")
+    try:
+        yield
+    finally:
+        app.state.qa = None
     # TODO: 关闭识别引擎与线程池（engine.close()）
 
 
@@ -61,9 +75,15 @@ async def _unexpected_error(request: Request, exc: Exception):
 
 
 # ---- 路由 ----
-# TODO: 挂载业务路由，例如：
-#   from app.api.routes.user.recognition import router
-#   app.include_router(router, prefix="/v1")
+app.include_router(qa_router, prefix="/v1")
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_request(request: Request, exc: RequestValidationError):
+    return ApiJSONResponse(
+        status_code=422,
+        content=fail(ErrorCode.INVALID_PARAM, "请求参数无效", get_request_id()),
+    )
 
 
 # ---- 健康检查 ----

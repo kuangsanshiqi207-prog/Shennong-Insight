@@ -46,3 +46,4 @@ desktop.ini
 /ops/data/cleaned/
 /ops/data/chunks/
 /ops/data/embeddings/
+/ops/data/runtime/
