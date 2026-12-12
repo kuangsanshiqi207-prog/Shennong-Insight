@@ -36,3 +36,13 @@ tests/
 Thumbs.db
 .DS_Store
 desktop.ini
+
+# Local RAG corpus and generated data
+/ops/data/raw/*
+!/ops/data/raw/classics/
+/ops/data/raw/classics/**
+!/ops/data/raw/classics/**/
+!/ops/data/raw/classics/**/*.[tT][xX][tT]
+/ops/data/cleaned/
+/ops/data/chunks/
+/ops/data/embeddings/

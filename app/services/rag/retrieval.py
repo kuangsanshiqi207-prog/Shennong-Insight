@@ -1,0 +1,86 @@
+"""Offline candidate retrieval only. A hit is not an approved citation."""
+import asyncio
+import re
+from collections import Counter
+
+from rank_bm25 import BM25Okapi
+
+from app.services.vector.index import document
+
+
+def tokens(text):
+    for word in re.findall(r"[㐀-鿿]+|[a-z0-9]+", text.lower()):
+        if word.isascii():
+            yield word
+        else:
+            yield from word
+            yield from (word[i:i+2] for i in range(len(word)-1))
+
+
+def rrf(*rankings):
+    scores = Counter()
+    for ranking in rankings:
+        for rank, idx in enumerate(ranking, 1):
+            scores[idx] += 1 / (60 + rank)
+    return scores
+
+
+TOPICS = {
+    "【释名】": ("别名", "又叫", "又称", "异名", "别称"),
+    "【气味】": ("性味", "气味"),
+    "【集解】": ("生长", "产地", "形态"),
+    "【主治】": ("主治", "功效"),
+    "【修治】": ("炮制", "修治"),
+}
+
+
+class HybridRetriever:
+    def __init__(self, vector):
+        self.vector = vector
+        self.rows = vector.rows
+        self.lexical = BM25Okapi([list(tokens(document(r))) for r in self.rows])
+        self.names = [re.split(r"[（〈(【]", r["entry_name"])[0].strip() for r in self.rows]
+
+    def retrieve(self, query, top_k=5, *, entries=None, book=None, preview=False):
+        """entries contains caller-reviewed entry names, never inferred plant IDs."""
+        terms = list(dict.fromkeys(tokens(query)))
+        if top_k < 1 or not terms:
+            raise ValueError("Provide a nonempty query and positive top_k")
+        pool = [i for i, r in enumerate(self.rows)
+                if (preview or r["license"] in ("公版", "授权"))
+                and (book is None or r["title"] == book)
+                and (entries is None or self.names[i] in entries)]
+        if not pool:
+            return []
+        dense = self.vector.scores(query)
+        sparse = self.lexical.get_scores(terms)
+        limit = max(30, top_k)
+        by_vector = sorted(pool, key=lambda i: -dense[i])[:limit]
+        by_term = sorted((i for i in pool if sparse[i] > 0),
+                         key=lambda i: -sparse[i])[:limit]
+        # A third ranking rewards evidence from the requested subsection.
+        topics = {t for t, words in TOPICS.items() if any(w in query for w in words)}
+        by_topic = [i for i in by_vector if topics.intersection(self.rows[i].get("topics", []))]
+        # Prefer explicit multi-character names over incidental mentions.
+        # A match in a historical alias section is a retrieval hint only.
+        def specificity(i):
+            name = self.names[i]
+            if len(name) >= 2 and name in query:
+                return 2 * len(name)
+            text = self.rows[i]["text"]
+            aliases = text.partition("【释名】")[2].partition("【")[0]
+            names = re.findall(r"(?:^|[、，。])([㐀-鿿]{2,12})(?=[（、，。]|$)", aliases)
+            return max((2 * len(x) - 1 for x in names if x in query), default=0)
+
+        scores = rrf(by_vector, by_term, by_topic)
+        for i in pool:
+            weight = specificity(i)
+            if weight:
+                scores[i] += weight / 30
+                if topics.intersection(self.rows[i].get("topics", [])):
+                    scores[i] += 1 / 40
+        return [dict(self.rows[i], score=score, cosine=float(dense[i]),
+                     bm25=float(sparse[i])) for i, score in scores.most_common(top_k)]
+
+    async def search(self, query, top_k=5, **filters):
+        return await asyncio.to_thread(self.retrieve, query, top_k, **filters)

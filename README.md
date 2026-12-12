@@ -102,8 +102,8 @@ uvicorn app.main:app --reload
 | 环节 | 方案 | 进度 |
 |---|---|---|
 | 古籍预处理 | 七书原文 → 结构化 JSONL → 语义切片 → 去重和转引筛查 | 脚本可在本地运行 |
-| 文本向量 | BAAI/bge-base-zh-v1.5，768 维，CPU 推理，文档和查询共用模型 | 待构建索引 |
-| 检索 | NumPy 余弦相似度与 BM25 分别召回，RRF 按名次融合 | 待实现 |
+| 文本向量 | BAAI/bge-base-zh-v1.5，768 维，CPU 推理，文档和查询共用模型 | 本地构建脚本已提供 |
+| 检索 | NumPy 余弦相似度与 BM25 分别召回，RRF 按名次融合 | 本地候选检索已实现 |
 | 会话与历史 | 课程版计划用 Python 内置 SQLite，后续可接共享数据库 | 待接入 |
 | 问答 | KG / VECTOR / HYBRID / REFUSE 动态路由，DeepSeek 生成并校验出处 | 已定义服务协议，业务路由待挂载 |
 
@@ -135,9 +135,28 @@ uvicorn app.main:app --reload
 .venv\Scripts\python.exe -m pip install "sentence-transformers>=3,<7" "rank-bm25==0.2.2"
 ```
 
-安装依赖不会自动生成索引。模型权重需单独准备，建议存放在仓库外。
-拟将向量矩阵、切片映射和版本清单保存在 `ops/data/embeddings/`。
-模型版本、切片或预处理规则变化后需重建对应索引。离线检索无需 API Key，调用 DeepSeek 需要网络和密钥。
+### 本地索引和检索测试
+
+准备 BAAI/bge-base-zh-v1.5 的 PyTorch 权重和 tokenizer 文件，保存在仓库外。
+本地测试使用 Python 3.12、PyTorch 2.13 CPU、Transformers 5.15。
+`SN_BGE_DIR` 指向含 `pytorch_model.bin`、`config.json`、`tokenizer.json`、
+`tokenizer_config.json`、`vocab.txt` 的目录。加载时不联网。
+
+```powershell
+$env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
+.venv/Scripts/python -m ops.scripts.build_vectors
+.venv/Scripts/python -m ops.scripts.check_retrieval
+```
+
+构建器以动态 INT8 模型计算归一化的 768 维浮点向量，默认 5 个 CPU 线程，
+可用 `SN_BGE_THREADS` 调整。中断后重新执行相同命令可续跑。
+向量和清单在 `ops/data/embeddings/`，矩阵行顺序与候选 JSONL 一致。
+更新权重、分词器或候选文本后重新构建。BM25 在进程启动时从原文初始化。
+
+开发测试显式使用 `preview=True` 检查待核语料，只在本机输出。
+常规查询仅允许已标记为公版或授权的记录，全部待核时返回空列表。
+可通过 `HybridRetriever.search` 传入已核对的篇名列表 `entries` 和书名 `book`。
+融合分数用于排序，不能作回答可信度。大模型生成、会话和 HTTP 问答另行接入。
 
 药典原件、识别清单、密钥、模型和生成数据均留在本地。请勿将其加入提交。
 当前课程版先验证查询流程，正式验收前需核对持久化和向量库要求。
