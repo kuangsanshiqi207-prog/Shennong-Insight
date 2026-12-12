@@ -6,7 +6,8 @@ from threading import Lock
 
 import numpy as np
 
-from app.integration.embedding import BGE, PREFIX, DIM
+from app.integration.embedding import BGE, DIM, PREFIX
+
 from .index import INDEX, load_rows, signature
 from .protocol import VectorService
 

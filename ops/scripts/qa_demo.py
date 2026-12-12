@@ -16,7 +16,7 @@ async def create_demo():
     sid = uuid4().hex
     token, _ = issue_token(role=Role.GUEST, session_id=sid, ttl=settings.context_ttl_seconds)
     uid = await contexts("guest:" + sid).create(Scope("甘草", entries=("甘草",)))
-    return dict(token=token, context_id=uid)
+    return {"token": token, "context_id": uid}
 
 
 if __name__ == "__main__":

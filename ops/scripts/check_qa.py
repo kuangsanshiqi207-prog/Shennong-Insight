@@ -80,18 +80,46 @@ def backend(live):
             worker.join()
 
 
+def check_recognition(client):
+    """Exercise both mounted routes with one guest token, without a real photo."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (320, 320), "green").save(image, format="PNG")
+    response = client.post("/v1/recognize", files={"files": ("test.png", image.getvalue(), "image/png")})
+    require(response.status_code == 200, f"Recognition failed: {response.status_code}")
+    result = response.json()["data"]
+    require(result["results"][0]["name"] == "薄荷" and result["context_id"], "Missing mint context")
+    for question in ("它有哪些别名？", "它又叫什么？", "甘草有哪些别名？", "剂量是多少？"):
+        response = client.post("/v1/qa/ask", json={"context_id": result["context_id"],
+                                                   "question": question})
+        require(response.status_code == 200, f"Follow-up failed: {response.status_code}")
+        data = response.json()["data"]
+        if question.startswith("它"):
+            require(not data["refused"] and "薄荷" in data["answer"]
+                    and data["citations"][0]["doc_id"] == "demo-mint", "Wrong mint answer")
+        else:
+            require(data["refused"] and not data["citations"], "Unexpected answer")
+        print("Mock recognition ->", question, data["reason"], data["answer"])
+
+
 def check(server):
     # Settings are bound at import time. Load only after isolating the demo database.
     from fastapi.testclient import TestClient
-    from app.main import app
+
     from app.integration.llm import LLMClient
+    from app.main import app
     from ops.scripts.qa_demo import create_demo
 
     demo = asyncio.run(create_demo())
     with TestClient(app, raise_server_exceptions=False) as client:
+        client.headers.update({"Authorization": "Bearer " + demo["token"]})
+        if server is not None:
+            check_recognition(client)
         # Retain the synthetic search fixture. Exercise the real HTTP client.
         app.state.qa.llm = LLMClient()
-        client.headers.update({"Authorization": "Bearer " + demo["token"]})
 
         def ask(question, status, reason):
             start = time.monotonic()
@@ -148,7 +176,7 @@ if __name__ == "__main__":
     root = Path("ops/data/runtime")
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as folder, backend(args.live) as mock:
-        os.environ.update(SN_MOCK_MODE="true", SN_RAG_DATA_DIR=folder,
+        os.environ.update(SN_MOCK_MODE="true", SN_CONTEXT_DATA_DIR=folder,
                           SN_JWT_SECRET=secrets.token_hex(32))
         check(mock)
     print("PASS", "DeepSeek" if args.live else "local HTTP stub")

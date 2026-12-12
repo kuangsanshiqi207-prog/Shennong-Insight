@@ -1,4 +1,4 @@
-﻿"""Local-only HTTP integration check. Never sends candidate texts to a model."""
+"""Local-only HTTP integration check. Never sends candidate texts to a model."""
 import asyncio
 import os
 import secrets
@@ -28,7 +28,12 @@ class NoGeneration:
 
 
 def run():
+    from dataclasses import replace
+    from unittest.mock import patch
+
     from fastapi.testclient import TestClient
+
+    from app.core.config import settings
     from app.core.constants import Role
     from app.core.security import issue_token
     from app.main import app
@@ -38,7 +43,8 @@ def run():
     sid = uuid4().hex
     token, _ = issue_token(role=Role.GUEST, session_id=sid)
     store = contexts("guest:" + sid)
-    with TestClient(app) as client:
+    # Only the recognition startup branch uses the mock. QA keeps the real index.
+    with patch("app.main.settings", replace(settings, mock_mode=True)), TestClient(app) as client:
         client.headers["Authorization"] = "Bearer " + token
         runtime = app.state.qa
         require(runtime is not None, "QA runtime unavailable; check model and index")
@@ -58,7 +64,7 @@ def run():
         def ask(uid, question, expected):
             observed.clear()
             t = time.monotonic()
-            response = client.post("/v1/qa/ask", json=dict(context_id=uid, question=question))
+            response = client.post("/v1/qa/ask", json={"context_id": uid, "question": question})
             require(response.status_code == 200, f"HTTP {response.status_code}")
             result = response.json()["data"]
             require(result["reason"] == expected and result["refused"] and not result["citations"],
@@ -91,7 +97,7 @@ if __name__ == "__main__":
     root = Path("ops/data/runtime")
     root.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=root) as db:
-        os.environ.update(SN_MOCK_MODE="false", SN_KG_SNAPSHOT_DIR="", SN_RAG_DATA_DIR=db,
+        os.environ.update(SN_MOCK_MODE="false", SN_KG_SNAPSHOT_DIR="", SN_CONTEXT_DATA_DIR=db,
                           SN_JWT_SECRET=secrets.token_hex(32), SN_LLM_API_KEY="",
                           SN_LLM_API_BASE="", HF_HUB_OFFLINE="1")
         run()

@@ -1,6 +1,7 @@
 """Keep lexical content, including image captions and uncertain internal spaces."""
 import re
-from parse_classics import PARSED, ENTRIES, read, write
+
+from parse_classics import ENTRIES, PARSED, read, write
 
 IMAGE = re.compile(r"\\r([^\\]*?)\\p[\w-]+\.bmp\\r")
 LABEL = re.compile(r"【[^】\r\n]{1,18}】|\\x([^\\\r\n]{1,16})\\x")

@@ -1,4 +1,6 @@
-﻿from fastapi import APIRouter, Depends, Request, Security
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Security
 from fastapi.security import HTTPBearer
 from starlette.concurrency import run_in_threadpool
 
@@ -14,7 +16,7 @@ router = APIRouter(prefix="/qa", tags=["问答"], dependencies=[Security(HTTPBea
 
 @router.post("/ask", response_model=AskResponse, summary="基于识别上下文追问",
              responses={c: {"model": AskError} for c in (401, 409, 422, 503, 504)})
-async def ask(body: AskRequest, request: Request, principal: Principal = Depends(require_login)):
+async def ask(body: AskRequest, request: Request, principal: Annotated[Principal, Depends(require_login)]):
     if principal.user_id:
         owner = "user:" + principal.user_id
     elif principal.session_id:

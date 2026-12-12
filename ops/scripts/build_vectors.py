@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from app.integration.embedding import BGE, DIM
-from app.services.vector.index import INDEX, load_rows, signature, document
+from app.services.vector.index import INDEX, document, load_rows, signature
 
 
 def build():

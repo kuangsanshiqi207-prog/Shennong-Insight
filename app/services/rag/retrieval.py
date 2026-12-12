@@ -2,6 +2,7 @@
 import asyncio
 import re
 from collections import Counter
+from time import perf_counter
 
 from rank_bm25 import BM25Okapi
 
@@ -41,7 +42,7 @@ class HybridRetriever:
         self.lexical = BM25Okapi([list(tokens(document(r))) for r in self.rows])
         self.names = [re.split(r"[（〈(【]", r["entry_name"])[0].strip() for r in self.rows]
 
-    def retrieve(self, query, top_k=5, *, entries=None, book=None, preview=False):
+    def retrieve(self, query, top_k=5, *, entries=None, book=None, preview=False, timings=None):
         """entries contains caller-reviewed entry names, never inferred plant IDs."""
         terms = list(dict.fromkeys(tokens(query)))
         if top_k < 1 or not terms:
@@ -52,8 +53,11 @@ class HybridRetriever:
                 and (entries is None or self.names[i] in entries)]
         if not pool:
             return []
+        start = perf_counter()
         dense = self.vector.scores(query)
+        encoded = perf_counter()
         sparse = self.lexical.get_scores(terms)
+        lexical = perf_counter()
         limit = max(30, top_k)
         by_vector = sorted(pool, key=lambda i: -dense[i])[:limit]
         by_term = sorted((i for i in pool if sparse[i] > 0),
@@ -79,6 +83,8 @@ class HybridRetriever:
                 scores[i] += weight / 30
                 if topics.intersection(self.rows[i].get("topics", [])):
                     scores[i] += 1 / 40
+        if timings is not None:
+            timings.update(vector=encoded-start, bm25=lexical-encoded, fusion=perf_counter()-lexical)
         return [dict(self.rows[i], score=score, cosine=float(dense[i]),
                      bm25=float(sparse[i])) for i, score in scores.most_common(top_k)]
 

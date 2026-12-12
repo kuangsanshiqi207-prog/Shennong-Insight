@@ -1,6 +1,6 @@
 """Development smoke test on pending sources. Never sends passages to an LLM."""
-from app.services.vector.local import LocalVectorService
 from app.services.rag.retrieval import HybridRetriever
+from app.services.vector.local import LocalVectorService
 
 
 def main():

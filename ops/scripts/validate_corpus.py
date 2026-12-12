@@ -1,12 +1,12 @@
 """Run directly to verify existing outputs, or pass --build to regenerate all."""
 import argparse
+import re
 from collections import Counter
 from itertools import groupby
-import re
 
-from parse_classics import CLEAN, PARSED, ENTRIES, CHUNKS, parse, sources, read, write
-from clean_corpus import clean, normalize
 from chunk_corpus import LIMIT, OVERLAP, chunks
+from clean_corpus import clean, normalize
+from parse_classics import CHUNKS, CLEAN, ENTRIES, PARSED, parse, read, sources, write
 
 
 def check(ok, where):
@@ -36,7 +36,7 @@ def validate():
     counts = {name: Counter() for name in originals}
     ids = set()
     repeated = Counter()
-    limits = dict(chunk_id=20, doc_id=12, title=50, section=50, source=100, license=16)
+    limits = {"chunk_id": 20, "doc_id": 12, "title": 50, "section": 50, "source": 100, "license": 16}
     for raw, expected, row, (doc, group) in zip(
             read(PARSED), parse(), read(ENTRIES), groups, strict=True):
         name = raw["source_file"]

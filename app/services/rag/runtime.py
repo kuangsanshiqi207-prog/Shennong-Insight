@@ -7,20 +7,30 @@ from app.services.context.runtime import contexts
 from .coordinator import RetrievalCoordinator
 from .service import GroundedRagService
 
+# Synthetic fixtures, isolated from real data and model calls.
+DEMO_ALIASES = {"甘草": ("demo", "蜜草"), "薄荷": ("demo-mint", "蕃荷菜")}
+
 
 class DemoSearch:
     async def search(self, query, *, entries, book, **kwargs):
-        if "甘草" not in entries or book is not None or "别名" not in query:
+        if book is not None or not any(word in query for word in ("别名", "又叫", "又称", "异名")):
             return []
-        # Synthetic fixture only. Never mark real pending sources as licensed.
-        return [dict(title="联调示例（模拟资料）", section="甘草·别名", doc_id="demo",
-                     chunk_id="demo-1", text="模拟条目：甘草别名蜜草。", license="授权")]
+        names = [name for name in DEMO_ALIASES if name in query]
+        if len(names) != 1 or names[0] not in entries:
+            return []
+        name = names[0]
+        doc, alias = DEMO_ALIASES[name]
+        return [{"title": "联调示例（模拟资料）", "section": f"{name}·别名", "doc_id": doc,
+                 "chunk_id": f"{doc}-1", "text": f"模拟条目：{name}别名{alias}。", "license": "授权"}]
 
 
 class DemoLLM:
     async def chat(self, messages, **kwargs):
-        return json.dumps({"claims": [{"id": 1, "claim": "联调示例：甘草别名蜜草。",
-                                       "quote": "甘草别名蜜草"}]})
+        payload = json.loads(messages[-1]["content"])
+        source = payload["sources"][0]
+        quote = source["text"].removeprefix("模拟条目：")
+        return json.dumps({"claims": [{"id": source["id"], "claim": "联调示例：" + quote,
+                                       "quote": quote}]})
 
 
 class QaRuntime:
@@ -33,8 +43,9 @@ class QaRuntime:
         if len(settings.jwt_secret.encode()) < 32:
             raise ValueError("Set SN_JWT_SECRET to a strong secret of at least 32 bytes")
         from app.services.vector.local import LocalVectorService
-        from .retrieval import HybridRetriever
+
         from .kg_adapter import SnapshotKG
+        from .retrieval import HybridRetriever
 
         kg = SnapshotKG(settings.kg_snapshot_dir) if settings.kg_snapshot_dir else None
         self.coordinator = RetrievalCoordinator(kg, HybridRetriever(LocalVectorService()))

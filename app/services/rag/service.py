@@ -19,8 +19,8 @@ def refusal(route, reason, count=0):
         "TABOO_RULES_UNAVAILABLE": "缺少可核实的配伍依据，请咨询执业中医师。",
         "SOURCE_UNAVAILABLE": "当前知识库没有所指定的文献。",
     }.get(reason, "当前没有足够的可核验证据。")
-    return dict(answer=text, citations=[], refused=True, reason=reason,
-                route=route, evidence_count=count)
+    return {"answer": text, "citations": [], "refused": True, "reason": reason,
+                "route": route, "evidence_count": count}
 
 
 class GroundedRagService(RagService):
@@ -70,5 +70,5 @@ class GroundedRagService(RagService):
             answer, citations = validate(raw, records, decision)
         except (ValueError, TypeError):
             return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
-        return dict(answer=answer, citations=citations, refused=False, reason="OK",
-                    route=route, evidence_count=len(records))
+        return {"answer": answer, "citations": citations, "refused": False, "reason": "OK",
+                    "route": route, "evidence_count": len(records)}

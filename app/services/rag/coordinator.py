@@ -1,4 +1,4 @@
-﻿"""Route retrieval only. Structured facts are separate from verbatim evidence."""
+"""Route retrieval only. Structured facts are separate from verbatim evidence."""
 import asyncio
 from itertools import zip_longest
 
@@ -44,8 +44,8 @@ class RetrievalCoordinator:
     async def retrieve(self, question: str, scope: Scope):
         decision = plan(question, scope)
         route = decision.route
-        result = dict(route=route, reason=decision.reason, facts=[], passages=[],
-                      evidence_count=0, preview=self.preview)
+        result = {"route": route, "reason": decision.reason, "facts": [], "passages": [],
+                      "evidence_count": 0, "preview": self.preview}
         if route == "REFUSE":
             return result
         tasks = {}
@@ -68,7 +68,7 @@ class RetrievalCoordinator:
         if not all(values):
             result["reason"] = "EVIDENCE_NOT_FOUND"
             return result
-        result.update(zip(tasks, values))
+        result.update(zip(tasks, values, strict=True))
         result["evidence_count"] = len(result["passages"])
         result["reason"] = "RETRIEVED" if result["passages"] else "FACTS_ONLY"
         return result

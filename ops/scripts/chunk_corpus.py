@@ -1,5 +1,6 @@
 ﻿"""Split inside a single entry. Offsets refer to the cleaned entry, end exclusive."""
 import re
+
 from parse_classics import CHUNKS, ENTRIES, read, write
 
 LIMIT = 500

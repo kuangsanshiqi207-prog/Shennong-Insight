@@ -12,7 +12,7 @@ PARSED = CLEAN / "entries_raw.jsonl"
 ENTRIES = CLEAN / "entries.jsonl"
 CHUNKS = DATA / "chunks/corpus_chunk.jsonl"
 SOURCES = DATA / "sources.csv"
-ENTRY = re.compile(r"<目录>([^\r\n]*)\s*<篇名>([^\r\n]*)\s*内容：(.*?)(?=<目录>|\Z)", re.S)
+ENTRY = re.compile(r"<目录>([^\r\n]*)\s*<篇名>([^\r\n]*)\s*内容：(.*?)(?=<目录>|\Z)", re.DOTALL)
 
 
 def read(path):
@@ -54,12 +54,12 @@ def parse():
         for num, m in enumerate(parts, 1):
             path, name, body = m.groups()
             volume, _, section = path.strip().partition("\\")
-            yield dict(doc_id=f"C{meta['book_id']}-{num:04d}", title=title,
-                       source_file=meta["source_file"], source_type="classic",
-                       source=meta["source_file"], license=meta["license"],
-                       volume=volume, section=section, entry_name=name.strip(),
-                       plant_id=None, herb_id=None, raw_start=m.start(3),
-                       raw_end=m.end(3), text=body)
+            yield {"doc_id": f"C{meta['book_id']}-{num:04d}", "title": title,
+                       "source_file": meta["source_file"], "source_type": "classic",
+                       "source": meta["source_file"], "license": meta["license"],
+                       "volume": volume, "section": section, "entry_name": name.strip(),
+                       "plant_id": None, "herb_id": None, "raw_start": m.start(3),
+                       "raw_end": m.end(3), "text": body}
 
 
 if __name__ == "__main__":

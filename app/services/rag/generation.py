@@ -55,10 +55,10 @@ def evidence(result):
 
 
 def messages(question, scope, records):
-    payload = dict(question=question, name=scope.name,
-                   sources=[dict(r, id=i) for i, r in enumerate(records, 1)])
-    return [dict(role="system", content=SYSTEM),
-            dict(role="user", content=json.dumps(payload, ensure_ascii=False))]
+    payload = {"question": question, "name": scope.name,
+                   "sources": [dict(r, id=i) for i, r in enumerate(records, 1)]}
+    return [{"role": "system", "content": SYSTEM},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
 
 
 def sufficient(items, decision):

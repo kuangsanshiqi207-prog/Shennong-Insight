@@ -1,8 +1,7 @@
-﻿import hashlib
-import json
+﻿import json
 from pathlib import Path
 
-from app.integration.embedding import MODEL, DIM
+from app.integration.embedding import DIM, MODEL
 
 DATA = Path(__file__).resolve().parents[3] / "ops/data"
 INDEX = DATA / "embeddings"
@@ -26,4 +25,4 @@ def signature(model, rows):
     h.update(b"cls-int8-v1")
     for r in rows:
         h.update(json.dumps([r["chunk_id"], document(r)], ensure_ascii=False).encode())
-    return dict(model=MODEL, dim=DIM, count=len(rows), sha256=h.hexdigest())
+    return {"model": MODEL, "dim": DIM, "count": len(rows), "sha256": h.hexdigest()}
