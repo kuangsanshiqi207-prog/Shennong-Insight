@@ -70,6 +70,7 @@ class Settings:
     # 外部模型
     llm_api_base: str = _s("SN_LLM_API_BASE", "")
     llm_api_key: str = _s("SN_LLM_API_KEY", "")
+    llm_model: str = _s("SN_LLM_MODEL", "")
     llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)
 
 

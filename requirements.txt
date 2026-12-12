@@ -14,9 +14,9 @@ pillow>=10.0
 sqlalchemy[asyncio]>=2.0  # models/ 表映射 + 异步会话（含 greenlet）
 # asyncpg>=0.29            # PostgreSQL 异步驱动（repositories 接入后再启用）
 # pgvector>=0.2            # 向量列
-# redis>=5.0               # 会话上下文
+redis>=5.0                # 会话上下文 / 限流 / 黑名单（integration/redis.py）
 # neo4j>=5.20              # 图谱
-# httpx>=0.27              # LLM / 内部服务调用
+httpx>=0.27               # LLM 客户端（integration/llm.py）
 
 # ---- 开发与测试 ----
 pytest>=8.0
