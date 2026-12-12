@@ -13,12 +13,20 @@ FONT_BOLD = "C:/Windows/Fonts/msyhbd.ttc"
 _rows: list[tuple[int, str, str, bool]] = [
     (0, "app/", "运行时代码（进镜像）", True),
 
-    (1, "api/", "入口层 Controller", True),
-    (2, "user/", "终端接口：识别、图谱、问答、账号", True),
-    (2, "admin/", "管理端接口：药材录入、索引重建", True),
-    (2, "internal/", "服务间接口（预留）", True),
+    (1, "main.py", "入口：中间件 / 异常 / 健康检查 / 路由", False),
+    (1, "api/", "接口层", True),
+    (2, "deps.py", "JWT 鉴权依赖", False),
+    (2, "routes/", "路由", True),
+    (3, "user/", "终端接口：识别、图谱、问答、账号", True),
+    (3, "admin/", "管理端接口：药材录入、索引重建", True),
+    (3, "internal/", "服务间接口（预留）", True),
 
-    (1, "service/", "业务层", True),
+    (1, "core/", "通用件：配置、常量、枚举、异常、JWT、响应", True),
+    (1, "models/", "表映射（SQLAlchemy ORM 模型）", True),
+    (1, "schemas/", "入参 / 出参（Pydantic）", True),
+    (1, "repositories/", "数据访问（SQLAlchemy）", True),
+
+    (1, "services/", "业务层", True),
     (2, "recognition/", "识别：预处理、推理、阈值判定", True),
     (2, "kg/", "图谱：卡片、方剂、禁忌", True),
     (2, "rag/", "问答：意图路由、融合、生成", True),
@@ -26,13 +34,7 @@ _rows: list[tuple[int, str, str, bool]] = [
     (2, "users/", "账号与历史", True),
     (2, "admin/", "管理端业务", True),
 
-    (1, "repository/", "数据访问 Mapper（SQLAlchemy）", True),
-    (1, "pojo/", "数据对象", True),
-    (2, "dto/", "入参（XxxReqDTO）", True),
-    (2, "vo/", "出参（XxxVO）", True),
-    (2, "entity/", "表映射（XxxEntity）", True),
     (1, "integration/", "Neo4j / LLM / Redis / OSS 客户端", True),
-    (1, "common/", "常量、异常、Result、JWT、工具", True),
 
     (0, "ops/", "仓库周边（不进镜像）", True),
     (1, "contracts/", "契约文件", True),
@@ -90,7 +92,7 @@ def build(out: Path) -> None:
            font=font(False, 18), fill="#64748b")
 
     # 层级竖线（每个 level 一段连续子树画一条）
-    for level in range(0, 3):
+    for level in range(0, 4):
         x = X0 + level * INDENT - 18
         for start, end in blocks_for_level(level):
             y1 = row_y(start) - 16

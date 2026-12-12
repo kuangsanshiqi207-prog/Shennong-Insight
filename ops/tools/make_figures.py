@@ -127,7 +127,7 @@ def draw_er(out: Path):
     c.box(560, 335, 420, 115, "graph_edge 关系边",
           ["from_id / to_id / relation", "props.rule_text（禁忌逐字条文）"],
           fill="#f3f4f6", stroke="#6b7280")
-    c.text((1010, 352), "边由 kg/service 统一写入；", 16, False, "#6b7280")
+    c.text((1010, 352), "边由 services/kg 统一写入；", 16, False, "#6b7280")
     c.text((1010, 380), "不建 PG 外键，只做 ID 软引用。", 16, False, "#6b7280")
 
     c.band(30, 510, 1540, 200, "③ 识别记录与会话上下文（PostgreSQL + Redis）",
@@ -203,19 +203,19 @@ def draw_arch(out: Path):
     c.box(760, 205, 580, 70, "日志与追踪", ["access log · request_id 透传 · 慢请求告警"], title_size=20, line_size=15)
 
     c.band(30, 300, 1460, 390, "应用层 Application · FastAPI 单体（app/）", label_right=True)
-    c.box(70, 345, 300, 96, "api/v1", ["auth · users · recognition", "kg · rag · health"], title_size=20, line_size=15)
-    c.box(440, 345, 290, 96, "core/", ["config · security · deps", "exceptions · middleware"], title_size=20, line_size=15)
-    c.box(800, 345, 300, 96, "context/", ["会话上下文 · Redis 读写", "TTL 30 min"], title_size=20, line_size=15)
+    c.box(70, 345, 300, 96, "api/", ["deps.py · JWT 鉴权", "routes/：user · admin · internal"], title_size=20, line_size=15)
+    c.box(440, 345, 290, 96, "core/", ["config · security · enums", "exceptions · result · json"], title_size=20, line_size=15)
+    c.box(800, 345, 300, 96, "models/ + schemas/", ["ORM 表映射 · Pydantic", "入参 / 出参"], title_size=20, line_size=15)
 
-    c.band(60, 470, 760, 200, "features/ 业务模块（protocol + service + mock）",
+    c.band(60, 470, 760, 200, "services/ 业务模块（protocol + service + mock）",
            fill="#f6fbf7", stroke="#c9e3cf", label_right=True)
-    names = ["recognition/", "kg/", "rag/", "vector/", "users/"]
-    subs = ["图像识别", "图谱检索", "路由/融合", "向量检索", "账号与历史"]
+    names = ["recognition/", "kg/", "rag/", "vector/", "users/", "admin/"]
+    subs = ["图像识别", "图谱检索", "路由/融合", "向量检索", "账号与历史", "管理端业务"]
     for i, (n, s) in enumerate(zip(names, subs)):
-        c.box(80 + i * 146, 510, 132, 150, n, [s], fill="#eaf6ee",
+        c.box(80 + i * 120, 510, 112, 150, n, [s], fill="#eaf6ee",
               stroke="#4f8a5f", title_size=17, line_size=15)
 
-    c.box(880, 470, 430, 200, "db/", ["SQLAlchemy async", "", "models:",
+    c.box(880, 470, 430, 200, "repositories/ + models/", ["SQLAlchemy async", "", "8 张 PG 表：",
                                      "plant · herb · formula",
                                      "corpus_chunk · qa_record",
                                      "recognize_record · session_context · user"], title_size=20, line_size=15)
@@ -233,16 +233,16 @@ def draw_arch(out: Path):
     c.arrow((670, 240), (760, 240), "log", dashed=True, label_dy=-16)
 
     # 接入层 → 应用层
-    c.arrow((300, 275), (220, 345), "REST /api/v1", label_dy=-4)
+    c.arrow((300, 275), (220, 345), "REST /v1", label_dy=-4)
     c.arrow((220, 441), (220, 510), "依赖注入", label_dy=-16)
     c.d.line([(1100, 393), (1330, 393)], fill="#334155", width=2)
-    c.arrow((1330, 393), (1330, 760), "context.store", dashed=True, label_dy=-14)
+    c.arrow((1330, 393), (1330, 760), "会话上下文 · 限流", dashed=True, label_dy=-14)
 
     # 模块 → 存储
     c.arrow((300, 660), (300, 760), "SQLAlchemy", label_dy=-16)
     c.arrow((700, 660), (700, 760), "kg.client", label_dy=-16)
 
-    c.text((40, 880), "说明：单栈部署——Vue 只调 api/v1；FastAPI 内部按 features 分模块，模块间只经 protocol 接口；"
+    c.text((40, 880), "说明：单栈部署——Vue 只调 /v1；FastAPI 内部按 services 分模块，模块间只经 protocol 接口；"
                       "三种存储各司其职，不跨库直连。", 16, False, "#475569")
 
     c.save(out)
