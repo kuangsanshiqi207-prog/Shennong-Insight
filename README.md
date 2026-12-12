@@ -1,14 +1,19 @@
-# 神农智鉴 · 目录框架
+# 神农智鉴 · 后端骨架
+
+FastAPI 单体，按 `service/` 切业务模块，模块内统一 `protocol + service + mock` 三件套。
+当前处于**骨架阶段**：通用件与识别模块已建，其余模块待填。
+
+## 目录
 
 ```
 Shengnong-Isight/
-├── app/                        运行时代码（进镜像）
+├── app/                        运行时代码
 │   ├── api/                    入口层 Controller
 │   │   ├── user/               终端接口：识别、图谱、问答、账号
 │   │   ├── admin/              管理端：药材录入、索引重建
 │   │   └── internal/           服务间接口（预留）
 │   ├── service/                业务层
-│   │   ├── recognition/        识别：预处理、推理、阈值判定
+│   │   ├── recognition/        识别（已建，见下）
 │   │   ├── kg/                 图谱：卡片、方剂、禁忌
 │   │   ├── rag/                问答：意图路由、融合、生成
 │   │   ├── vector/             向量检索
@@ -20,29 +25,54 @@ Shengnong-Isight/
 │   │   ├── vo/                 出参（XxxVO）
 │   │   └── entity/             表映射（XxxEntity）
 │   ├── integration/            外部系统客户端：Neo4j、LLM、Redis、OSS
-│   └── common/                 通用件（8 个模块）
-│       ├── config.py           配置（SN_* 环境变量）
-│       ├── error_code.py       错误码枚举（对应接口文档 §1.5）
-│       ├── exception.py        异常基类 + 业务异常
-│       ├── result.py           Result / PageResult
-│       ├── constant.py         RedisKey 模板、JWT claims、提示文案
-│       ├── context.py          ContextVar：request_id / user_id / role
-│       ├── jwt.py              签发、解析、吊销
-│       └── serializer.py       中文不转义的 JSON 响应
+│   └── common/                 通用件（8 个模块，已建）
 ├── ops/                        仓库周边（不进镜像）
 │   ├── contracts/              契约文件
 │   ├── deploy/                 compose、Dockerfile、nginx
 │   ├── scripts/                建表、种子、索引
 │   └── tools/                  画图、docx 提取
-├── docs/                       需求 / 接口 / 架构
-├── tests/
-│   ├── contract/               契约测试：同一组断言跑 mock 与实现
-│   └── unit/                   单元测试
 ├── web/                        Vue 3 前端
+├── requirements.txt            依赖清单
+├── .python-version             Python 版本（3.13）
 └── README.md
 ```
 
-## 各层职责（对应 Java 概念）
+> `docs/`（需求、接口、架构）与 `tests/` 目前**不入库**，保留在本地。
+
+## 已完成
+
+**`app/common/`（8 个文件）**
+
+| 文件 | 职责 |
+|---|---|
+| `config.py` | 配置，全部来自 `SN_*` 环境变量 |
+| `error_code.py` | 错误码枚举 + HTTP 状态映射 |
+| `exception.py` | `AppError` 基类 + 按场景命名的业务异常 |
+| `result.py` | `Result` / `PageResult`（统一响应体） |
+| `constant.py` | RedisKey 模板、JWT claims、提示文案 |
+| `context.py` | `ContextVar`：request_id / user_id / role |
+| `jwt.py` | 签发、解析、吊销（游客 / 用户 / 管理员） |
+| `serializer.py` | 中文不转义的 JSON 响应 |
+
+**`app/service/recognition/`（4 个文件）**
+
+| 文件 | 状态 | 内容 |
+|---|---|---|
+| `protocol.py` | 完整 | `Candidate` / `PerImage` / `RecognizeResult` + 服务协议 |
+| `engine.py` | 骨架 | 并发守卫（信号量 + 线程池 + 双超时）、模型加载 |
+| `service.py` | 骨架 | 预处理 → 推理 → 后处理 → 阈值判定 |
+| `mock.py` | **可运行** | 固定返回薄荷 0.93 / 留兰香 0.04 |
+
+## 快速开始
+
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+> 尚未提供 `app/main.py`，服务暂时起不来；下一步补入口与路由后即可 `uvicorn app.main:app`。
+
+## 分层职责（对应 Java）
 
 | 目录 | Java 类比 | 只做什么 | 不做什么 |
 |---|---|---|---|
@@ -51,26 +81,31 @@ Shengnong-Isight/
 | `app/repository/` | Mapper | 一次查询、一次写入 | 不判断该不该降级 |
 | `app/pojo/` | POJO | dto / vo / entity | 不放业务方法 |
 | `app/integration/` | 无对应物 | Neo4j、LLM、Redis、OSS 客户端 | 不写业务规则 |
-| `app/common/` | utils + config | 常量、异常、Result、JWT、工具 | 不 import service |
+| `app/common/` | utils + config | 常量、异常、Result、JWT、工具 | 不 import 业务模块 |
 
 ## 放置约定
 
-1. 代码只进 `app/`、`web/`、`tests/`；非代码资产进 `ops/`；
+1. 代码只进 `app/`、`web/`；非代码资产进 `ops/`；
 2. `api/` 不碰 `repository/`，必须经 `service/`；
 3. `service/` 不把 `entity` 直接返回，一律转 `vo`；
-4. `repository/` 只管 PG；Neo4j / Redis / LLM 一律走 `integration/`；
-5. `common/` 不 import 任何业务模块，装配放在入口。
+4. `repository/` 只管 PostgreSQL；Neo4j / Redis / LLM 一律走 `integration/`；
+5. `common/` 不 import 任何业务模块。
 
-## 待填的目录
+## 待填
 
-各目录当前只有 `.gitkeep`，按认领的模块往里加文件即可。
-
-| 目录 | 交付物 |
+| 位置 | 交付物 |
 |---|---|
-| `app/service/recognition/` | 协议、推理引擎、并发守卫、mock |
-| `app/service/kg/` | Neo4j 检索器、mock |
+| `app/main.py` | 应用入口：lifespan 加载模型、挂路由、全局异常 |
+| `app/api/user/` | 识别、图谱、问答、账号接口 |
+| `app/api/admin/` | 药材录入、索引重建 |
+| `app/service/kg/` | Neo4j 检索器 + mock |
 | `app/service/rag/` | 意图路由、融合、生成、流式 |
 | `app/service/vector/` | pgvector 检索 |
 | `app/service/users/` | 注册、登录、历史 |
-| `app/service/admin/` | 药材录入、索引重建 |
+| `app/integration/` | redis / neo4j / llm / oss 客户端 |
+| `app/repository/` | 8 张 PG 表的 repository |
 | `web/` | Vue 前端 |
+
+## 版本要求
+
+Python **≥ 3.11**（当前 3.13）。`requirements.txt` 里真模型/真存储的依赖默认注释，mock 模式不需要安装。
