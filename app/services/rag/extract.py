@@ -1,0 +1,40 @@
+"""Select verbatim passages for offline course QA."""
+import re
+
+from .generation import Claim, Draft, unsafe
+
+TOPICS = (
+    ("别名|异名|又叫|又称|别称|古称", "【释名】|一名|又名|别名|亦名"),
+    ("性味|气味", "【气味】|味[甘辛苦酸咸淡]"),
+    ("生长|产地|分布", "生于|生在|生[山谷川阴河]|【集解】.{0,36}生"),
+    ("形态|长什么样", "茎|叶|形如"),
+    ("主治|功效", "【主治】|^主"),
+)
+
+
+def excerpts(question, records, decision):
+    pattern = next((p for q, p in TOPICS if re.search(q, question)), None)
+    if not pattern and not re.search("记载|原文|介绍|描述|怎么说", question):
+        return Draft(claims=[]).model_dump_json()
+    claims = []
+    seen = set()
+    for i, row in enumerate(records, 1):
+        kind = row["source_type"]
+        key = row["title"] if decision.books and kind == "VECTOR" else kind
+        if key in seen:
+            continue
+        for part in re.findall(r"[^。！？]+[。！？]?", row["text"]):
+            quote = part.strip()
+            if pattern and not re.search(pattern, quote):
+                continue
+            if not 2 <= len(quote) <= 180 or unsafe(quote) or re.search(r"\[|\]|https?://", quote):
+                continue
+            label = "古籍摘录" if kind == "VECTOR" else "图谱摘录"
+            text = f"{label}《{row['title']}》：{quote}"
+            if len(text) <= 450:
+                claims.append(Claim(id=i, claim=text, quote=quote))
+                seen.add(key)
+            break
+        if len(claims) == 7:
+            break
+    return Draft(claims=claims).model_dump_json()

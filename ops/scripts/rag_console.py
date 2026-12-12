@@ -70,7 +70,7 @@ class Console:
         if self.entry and self.entry not in question:
             query = self.entry + " " + question
         start = perf_counter()
-        print("古籍混合检索 | 仅供本地核对，分数不代表可信度")
+        print("古籍检索 | 仅供本地核对，分数不代表可信度")
         for book in decision.books or (self.book,):
             times = {}
             hits = self.engine.retrieve(query, top_k=self.top, entries=scope.entries or None,
@@ -87,7 +87,8 @@ class Console:
     @staticmethod
     def display(i, row, full=False):
         print(f"[{i}] 《{row['title']}》{row['section']} | {row['chunk_id']} | {row['license']}")
-        print(f"    融合 {row['score']:.4f}  余弦 {row['cosine']:.4f}  BM25 {row['bm25']:.2f}")
+        cosine = "" if row["cosine"] is None else f"余弦 {row['cosine']:.4f}  "
+        print(f"    融合 {row['score']:.4f}  {cosine}BM25 {row['bm25']:.2f}")
         text = row["text"]
         print("   ", text if full or len(text) <= 100 else text[:100] + "…")
 
@@ -97,14 +98,14 @@ def main():
     parser.add_argument("question", nargs="?", help="可选，单次查询后退出")
     args = parser.parse_args()
     os.environ["HF_HUB_OFFLINE"] = "1"
-    from app.services.rag.retrieval import HybridRetriever
-    from app.services.vector.local import LocalVectorService
+    from app.services.rag.retrieval import local_retriever
 
-    print("加载本地 BGE、向量矩阵与 BM25 索引…", flush=True)
+    print("加载本地古籍索引…", flush=True)
     try:
-        engine = HybridRetriever(LocalVectorService())
+        engine = local_retriever()
     except (OSError, ValueError, RuntimeError) as exc:
         parser.error(f"{exc}。检查 SN_BGE_DIR 和索引，按 README 重建。")
+    print("BGE + BM25 混合检索" if engine.vector is not None else "BM25 关键词检索（未加载 BGE）")
     console = Console(engine)
     print(f"已加载 {len(engine.rows)} 条 | 预览模式，无外部模型调用")
     if args.question:

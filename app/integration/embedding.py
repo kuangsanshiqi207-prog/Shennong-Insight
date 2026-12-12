@@ -10,12 +10,16 @@ DIM = 768
 PREFIX = "为这个句子生成表示以用于检索相关文章："
 
 
+def model_dir():
+    return Path(os.environ.get("SN_BGE_DIR", "D:/CodexData/models/bge-base-zh-v1.5"))
+
+
 class BGE:
     def __init__(self):
         import torch
         from transformers import AutoModel, AutoTokenizer
 
-        path = Path(os.environ.get("SN_BGE_DIR", "D:/CodexData/models/bge-base-zh-v1.5"))
+        path = model_dir()
         self.digest = hashlib.sha256()
         for name in ("config.json", "pytorch_model.bin", "tokenizer.json", "tokenizer_config.json", "vocab.txt"):
             with (path / name).open("rb") as f:

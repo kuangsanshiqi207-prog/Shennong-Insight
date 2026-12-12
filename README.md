@@ -114,9 +114,22 @@ uvicorn app.main:app --reload
 - 图谱沿用 `KGService` 的卡片、方剂和禁忌接口。文本向量维度仅约束 RAG 检索，不影响图像特征和 Neo4j。
 - RAG 通过 `VectorService.search(query, top_k=5)` 取向量候选，在问答层融合关键词和图谱证据。证据不足时拒答，正常回答至少附一条可追溯原文。
 
+### 同步后直接检索古籍
+
+在项目根目录使用 Python 3.12 虚拟环境。已有虚拟环境可跳过第一行。
+
+```powershell
+py -3.12 -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt
+.venv/Scripts/python -m ops.scripts.rag_console "甘草有哪些别名？"
+.venv/Scripts/python -m ops.scripts.check_qa_corpus
+```
+
+第三行直接检索，去掉问题可进入交互模式。第四行通过临时会话验证真实问答接口。两者均不需要 API Key、图谱或识别模型。未配置 BGE 且本地没有默认权重时使用 BM25 关键词检索，配置好 BGE 则使用混合检索。若显式设置了失效的 SN_BGE_DIR，请修正路径或执行 `Remove-Item Env:SN_BGE_DIR`。常驻后端默认使用模拟数据，真实问答配置见下文。
+
 ### 本地准备语料（仅重建时需要）
 
-仓库已包含 7,663 条候选片段、配套的 768 维向量矩阵和 `manifest.json`。首次拉取后可跳过本节，安装下方依赖并配置相同的 BGE 模型，直接运行检索测试。当前片段均为 `pending`，仅用于本地预览。
+仓库已包含 7,663 条候选片段、配套的 768 维向量矩阵和 `manifest.json`。首次拉取后可跳过本节。当前片段均为 `pending`，默认在真实问答中提供本地摘录。
 
 在仓库根目录运行。以下命令需要本地已有 `ops/scripts/validate_corpus.py`、`ops/data/sources.csv` 及对应的七本 TXT。仅使用 Python 标准库，不需要模型或 API Key。
 
@@ -131,13 +144,13 @@ uvicorn app.main:app --reload
 `ops/data/cleaned/validation.md` 和 `excluded.csv`，核实版本、授权及植物映射后再选入正式知识库。
 切片数量以本地校验结果为准。
 
-### 仅 RAG 开发者需要的依赖
+### 可选的 BGE 混合检索依赖
 
 ```powershell
-.venv\Scripts\python.exe -m pip install "sentence-transformers>=3,<7" "rank-bm25==0.2.2"
+.venv\Scripts\python.exe -m pip install "sentence-transformers>=3,<7"
 ```
 
-### 本地索引和检索测试
+### BGE 本地索引和检索测试（可选）
 
 准备 BAAI/bge-base-zh-v1.5 的 PyTorch 权重和 tokenizer 文件，保存在仓库外。
 本地测试使用 Python 3.12、PyTorch 2.13 CPU、Transformers 5.15。
@@ -157,7 +170,7 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 更新权重、分词器或候选文本后重新构建。BM25 在进程启动时从原文初始化。
 
 开发测试显式使用 `preview=True` 检查待核语料，只在本机输出。
-常规查询仅允许已标记为公版或授权的记录，全部待核时返回空列表。
+裸检索器默认仅返回公版或授权记录。问答接口按下文的 SN_RAG_MODE 选择语料。
 可通过 `HybridRetriever.search` 传入已核对的篇名列表 `entries` 和书名 `book`。
 融合分数用于排序，不能作回答可信度。问答服务通过受保护的 HTTP 接口调用，预览数据不会送往大模型。
 
@@ -166,7 +179,7 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 
 ### 本地古籍检索调试台
 
-构建索引后，在仓库根目录运行以下命令。首次加载较慢，连续提问复用模型。
+在仓库根目录运行以下命令。连续提问复用已加载的索引。
 
 ```powershell
 .venv/Scripts/python -m ops.scripts.rag_console
@@ -217,7 +230,15 @@ $demo.context_id
 401 表示令牌无效，409 表示上下文已过期或不属于当前主体，422 表示参数错误，503 表示服务不可用，504 表示问答超时。
 游客会话默认 30 分钟，示例令牌不要提交或分享。
 
-真实模式设置 SN_MOCK_MODE=false、独立随机 SN_JWT_SECRET（至少 32 字节）、SN_LLM_API_BASE、SN_LLM_MODEL、SN_LLM_API_KEY，准备本地索引，按需设置 SN_KG_SNAPSHOT_DIR。
+真实模式设置 SN_MOCK_MODE=false、独立随机 SN_JWT_SECRET（至少 32 字节），按需配置 SN_BGE_DIR，按需设置 SN_KG_SNAPSHOT_DIR。默认的模拟模式仍使用示例数据。
+
+| SN_RAG_MODE | 真实问答行为 |
+|---|---|
+| local（默认） | 古籍问答从含 pending 的候选中抽取带出处的原文，无需 API Key。支持别名、性味、产地、形态、功效及原文等问题。图谱单独问答仍需模型。 |
+| course-llm | 允许将问题、药材名和命中的待核古籍片段发送到配置的模型服务生成回答，可能计费。仅在允许外发时启用。 |
+| strict | 仅使用公版或已授权的证据调用模型。证据不足时拒答。 |
+
+调用模型时另行设置 SN_LLM_API_BASE、SN_LLM_MODEL、SN_LLM_API_KEY。以上模式均不修改原始授权标记。
 识别成功后由后端用 contexts(owner).create(scope) 创建真实上下文，owner 使用 guest:会话ID 或 user:用户ID。
 SN_CONTEXT_DATA_DIR 默认 ops/data/runtime，模拟和真实会话分库存储。过期后停止访问，历史仍保存在本机。
 
@@ -231,14 +252,14 @@ FastAPI 使用进程内测试客户端，模型请求通过项目的 LLMClient �
 .venv/Scripts/python -m ops.scripts.check_qa
 ```
 
-要检查问答接口和真实本地索引的衔接，在构建向量后单独运行：
+要检查问答接口和真实本地索引的衔接，单独运行：
 
 ```powershell
 .venv/Scripts/python -m ops.scripts.check_qa_corpus
 ```
 
-该命令使用临时游客会话和独立 SQLite 库，加载 BGE 与 BM25，按预设篇名核验单书、跨书及异名检索。
-预览模式只在脚本内检查命中的原文，接口应返回拒答且无引文。脚本禁用模型生成，不发送语料。
+该命令使用临时游客会话和独立 SQLite 库，加载 BM25 和可选的 BGE，按预设篇名核验单书、跨书及异名检索。
+脚本验证本地摘录和引用、预览拒答以及严格过滤。模型调用由本地测试替身模拟，不发送语料。
 它不测试识别模块自动映射，也不代表真实模型回答质量。
 
 可选的 `--live` 会向 DeepSeek 发起 **一次可能计费的请求**。仅发送系统提示词和自编的甘草别名示例。

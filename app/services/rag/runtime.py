@@ -42,13 +42,16 @@ class QaRuntime:
             return
         if len(settings.jwt_secret.encode()) < 32:
             raise ValueError("Set SN_JWT_SECRET to a strong secret of at least 32 bytes")
-        from app.services.vector.local import LocalVectorService
 
         from .kg_adapter import SnapshotKG
-        from .retrieval import HybridRetriever
+        from .retrieval import local_retriever
 
         kg = SnapshotKG(settings.kg_snapshot_dir) if settings.kg_snapshot_dir else None
-        self.coordinator = RetrievalCoordinator(kg, HybridRetriever(LocalVectorService()))
+        if settings.rag_mode not in ("local", "course-llm", "strict"):
+            raise ValueError("Unknown SN_RAG_MODE")
+        retriever = local_retriever(include_pending=settings.rag_mode != "strict")
+        self.coordinator = RetrievalCoordinator(kg, retriever)
 
     def service(self, owner):
-        return GroundedRagService(contexts(owner), self.coordinator, self.llm)
+        return GroundedRagService(contexts(owner), self.coordinator, self.llm,
+                                  mode="strict" if settings.mock_mode else settings.rag_mode)

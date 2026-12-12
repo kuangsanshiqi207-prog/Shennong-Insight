@@ -7,6 +7,7 @@ from app.core.exceptions import ContextExpired, InvalidParam, QaTimeout, RagUnav
 from app.integration.llm import LLMClient
 from app.services.context.store import ContextStore
 
+from .extract import excerpts
 from .generation import evidence, messages, sufficient, unsafe, validate
 from .protocol import RagService
 from .router import plan
@@ -24,7 +25,8 @@ def refusal(route, reason, count=0):
 
 
 class GroundedRagService(RagService):
-    def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=5.0):
+    def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=5.0, mode="strict"):
+        self.mode = mode
         self.contexts = contexts
         self.coordinator = coordinator
         self.llm = llm if llm is not None else LLMClient()
@@ -55,13 +57,16 @@ class GroundedRagService(RagService):
             raise QaTimeout()
         if data["reason"] == "UPSTREAM_ERROR":
             raise RagUnavailable()
-        records = evidence(data)
+        records = evidence(data, include_pending=self.mode in ("local", "course-llm"))
         route = decision.route
         if data["preview"] or not sufficient(records, decision):
             return refusal(route, "EVIDENCE_NOT_FOUND")
         try:
-            raw = await self.llm.chat(messages(question, scope, records),
-                                      temperature=0.0, max_tokens=1200)
+            if self.mode == "local" and decision.route != "KG":
+                raw = excerpts(question, records, decision)
+            else:
+                raw = await self.llm.chat(messages(question, scope, records),
+                                          temperature=0.0, max_tokens=1200)
         except httpx.TimeoutException:
             raise
         except (RuntimeError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:

@@ -1,12 +1,14 @@
 """Offline candidate retrieval only. A hit is not an approved citation."""
 import asyncio
+import os
 import re
 from collections import Counter
 from time import perf_counter
 
 from rank_bm25 import BM25Okapi
 
-from app.services.vector.index import document
+from app.integration.embedding import model_dir
+from app.services.vector.index import document, load_rows
 
 
 def tokens(text):
@@ -35,10 +37,21 @@ TOPICS = {
 }
 
 
+def local_retriever(*, include_pending=False):
+    # A configured but invalid model must surface its error.
+    vector = None
+    if os.getenv("SN_BGE_DIR") or (model_dir() / "pytorch_model.bin").is_file():
+        from app.services.vector.local import LocalVectorService
+
+        vector = LocalVectorService()
+    return HybridRetriever(vector, include_pending=include_pending)
+
+
 class HybridRetriever:
-    def __init__(self, vector):
+    def __init__(self, vector, *, include_pending=False):
+        self.include_pending = include_pending
         self.vector = vector
-        self.rows = vector.rows
+        self.rows = vector.rows if vector is not None else load_rows()
         self.lexical = BM25Okapi([list(tokens(document(r))) for r in self.rows])
         self.names = [re.split(r"[（〈(【]", r["entry_name"])[0].strip() for r in self.rows]
 
@@ -48,23 +61,24 @@ class HybridRetriever:
         if top_k < 1 or not terms:
             raise ValueError("Provide a nonempty query and positive top_k")
         pool = [i for i, r in enumerate(self.rows)
-                if (preview or r["license"] in ("公版", "授权"))
+                if (preview or r["license"] in ("公版", "授权")
+                    or (self.include_pending and r["license"] == "pending"))
                 and (book is None or r["title"] == book)
                 and (entries is None or self.names[i] in entries)]
         if not pool:
             return []
         start = perf_counter()
-        dense = self.vector.scores(query)
+        dense = self.vector.scores(query) if self.vector is not None else None
         encoded = perf_counter()
         sparse = self.lexical.get_scores(terms)
         lexical = perf_counter()
         limit = max(30, top_k)
-        by_vector = sorted(pool, key=lambda i: -dense[i])[:limit]
+        by_vector = sorted(pool, key=lambda i: -dense[i])[:limit] if dense is not None else []
         by_term = sorted((i for i in pool if sparse[i] > 0),
                          key=lambda i: -sparse[i])[:limit]
         # A third ranking rewards evidence from the requested subsection.
         topics = {t for t, words in TOPICS.items() if any(w in query for w in words)}
-        by_topic = [i for i in by_vector if topics.intersection(self.rows[i].get("topics", []))]
+        by_topic = [i for i in (by_vector or by_term) if topics.intersection(self.rows[i].get("topics", []))]
         # Prefer explicit multi-character names over incidental mentions.
         # A match in a historical alias section is a retrieval hint only.
         def specificity(i):
@@ -85,7 +99,7 @@ class HybridRetriever:
                     scores[i] += 1 / 40
         if timings is not None:
             timings.update(vector=encoded-start, bm25=lexical-encoded, fusion=perf_counter()-lexical)
-        return [dict(self.rows[i], score=score, cosine=float(dense[i]),
+        return [dict(self.rows[i], score=score, cosine=float(dense[i]) if dense is not None else None,
                      bm25=float(sparse[i])) for i, score in scores.most_common(top_k)]
 
     async def search(self, query, top_k=5, **filters):

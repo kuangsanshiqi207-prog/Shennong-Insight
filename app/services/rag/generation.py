@@ -37,13 +37,14 @@ class Draft(BaseModel):
     claims: list[Claim] = Field(max_length=7)
 
 
-def evidence(result):
+def evidence(result, *, include_pending=False):
     records = []
     for kind, rows in (("VECTOR", result["passages"]), ("KG", result["facts"])):
         for row in rows:
             text = row.get("text" if kind == "VECTOR" else "original_text")
             fields = ("doc_id", "title", "section")
-            if row.get("license") not in ("公版", "授权"):
+            pending = include_pending and kind == "VECTOR" and row.get("license") == "pending"
+            if not pending and row.get("license") not in ("公版", "授权"):
                 continue
             if not isinstance(text, str) or not text.strip() or not all(
                 isinstance(row.get(k), str) and row[k].strip() for k in fields
