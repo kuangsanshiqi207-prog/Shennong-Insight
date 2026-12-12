@@ -29,8 +29,8 @@ class DemoLLM:
         payload = json.loads(messages[-1]["content"])
         source = payload["sources"][0]
         quote = source["text"].removeprefix("模拟条目：")
-        return json.dumps({"claims": [{"id": source["id"], "claim": "联调示例：" + quote,
-                                       "quote": quote}]})
+        return json.dumps({"paragraphs": [{"text": "联调示例：" + quote,
+                                           "refs": [{"id": source["id"], "quote": quote}]}]})
 
 
 class QaRuntime:

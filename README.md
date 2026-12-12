@@ -238,6 +238,8 @@ $demo.context_id
 | course-llm | 允许将问题、药材名和命中的待核古籍片段发送到配置的模型服务生成回答，可能计费。仅在允许外发时启用。 |
 | strict | 仅使用公版或已授权的证据调用模型。证据不足时拒答。 |
 
+模型生成时先用白话综合回答，通常为一段，复杂问题最多三段。每段可以引用多份证据。后端核对原文和来源后在段末添加 [1][2] 等标记，编号对应 citations 数组中的顺序。原文匹配不能保证模型解释准确。
+
 调用模型时另行设置 SN_LLM_API_BASE、SN_LLM_MODEL、SN_LLM_API_KEY。以上模式均不修改原始授权标记。
 识别成功后由后端用 contexts(owner).create(scope) 创建真实上下文，owner 使用 guest:会话ID 或 user:用户ID。
 SN_CONTEXT_DATA_DIR 默认 ops/data/runtime，模拟和真实会话分库存储。过期后停止访问，历史仍保存在本机。

@@ -40,7 +40,8 @@ class Handler(BaseHTTPRequestHandler):
         content = json.loads(body["messages"][-1]["content"])
         source = content["sources"][0]
         quote = source["text"] if mode != "forged" else "并不存在的引文"
-        draft = {"claims": [{"id": source["id"], "claim": "示例别名为蜜草。", "quote": quote}]}
+        draft = {"paragraphs": [{"text": "示例别名为蜜草。",
+                                 "refs": [{"id": source["id"], "quote": quote}]}]}
         data = {"choices": [{"message": {"content": json.dumps(draft)}}]}
         if mode == "malformed":
             data = {"choices": []}

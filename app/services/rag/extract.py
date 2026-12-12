@@ -1,7 +1,7 @@
 """Select verbatim passages for offline course QA."""
 import re
 
-from .generation import Claim, Draft, unsafe
+from .generation import Draft, Paragraph, Reference, unsafe
 
 TOPICS = (
     ("别名|异名|又叫|又称|别称|古称", "【释名】|一名|又名|别名|亦名"),
@@ -15,7 +15,7 @@ TOPICS = (
 def excerpts(question, records, decision):
     pattern = next((p for q, p in TOPICS if re.search(q, question)), None)
     if not pattern and not re.search("记载|原文|介绍|描述|怎么说", question):
-        return Draft(claims=[]).model_dump_json()
+        return Draft(paragraphs=[]).model_dump_json()
     claims = []
     seen = set()
     for i, row in enumerate(records, 1):
@@ -32,9 +32,13 @@ def excerpts(question, records, decision):
             label = "古籍摘录" if kind == "VECTOR" else "图谱摘录"
             text = f"{label}《{row['title']}》：{quote}"
             if len(text) <= 450:
-                claims.append(Claim(id=i, claim=text, quote=quote))
+                claims.append((text, Reference(id=i, quote=quote)))
                 seen.add(key)
             break
         if len(claims) == 7:
             break
-    return Draft(claims=claims).model_dump_json()
+    text = " ".join(t for t, _ in claims)
+    if not text or len(text) > 450:
+        return Draft(paragraphs=[]).model_dump_json()
+    paragraph = Paragraph(text=text, refs=[ref for _, ref in claims])
+    return Draft(paragraphs=[paragraph]).model_dump_json()
