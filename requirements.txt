@@ -1,0 +1,24 @@
+# 项目要求 Python >= 3.11（当前用 3.13，见 .python-version）
+# 安装：py -3.13 -m venv .venv && .venv\Scripts\pip install -r requirements.txt
+
+# ---- 运行期必需 ----
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+PyJWT>=2.8
+numpy>=1.26
+pillow>=10.0
+
+# ---- 可选：真模型 / 真存储（mock 模式不需要） ----
+# onnxruntime>=1.18        # 真 ONNX 推理
+# sqlalchemy>=2.0          # repository 层
+# asyncpg>=0.29            # PostgreSQL 异步驱动
+# pgvector>=0.2            # 向量列
+# redis>=5.0               # 会话上下文
+# neo4j>=5.20              # 图谱
+# httpx>=0.27              # LLM / 内部服务调用
+
+# ---- 开发与测试 ----
+pytest>=8.0
+pytest-asyncio>=0.23
+ruff>=0.5
