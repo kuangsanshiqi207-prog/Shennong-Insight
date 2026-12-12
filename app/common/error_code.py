@@ -1,0 +1,74 @@
+"""错误码：属于对外契约，与《接口设计说明书》§1.5 一一对应。
+
+新增错误码时同步更新接口文档；不要在这里放中文长句，文案去 constant.Message。
+"""
+from __future__ import annotations
+
+from enum import Enum
+
+
+class ErrorCode(str, Enum):
+    OK = "OK"
+
+    # 400 / 413 / 422 入参
+    INVALID_IMAGE = "INVALID_IMAGE"
+    UNSUPPORTED_FORMAT = "UNSUPPORTED_FORMAT"
+    IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE"
+    INVALID_PARAM = "INVALID_PARAM"
+
+    # 401 / 403 鉴权
+    UNAUTHORIZED = "UNAUTHORIZED"
+    ACCOUNT_OR_PASSWORD_INVALID = "ACCOUNT_OR_PASSWORD_INVALID"
+    TOKEN_REVOKED = "TOKEN_REVOKED"
+    FORBIDDEN = "FORBIDDEN"
+
+    # 404 / 409 资源
+    NOT_FOUND = "NOT_FOUND"
+    CONFLICT = "CONFLICT"
+    ACCOUNT_EXISTS = "ACCOUNT_EXISTS"
+    CONTEXT_EXPIRED = "CONTEXT_EXPIRED"
+
+    # 429 限流
+    RATE_LIMITED = "RATE_LIMITED"
+    LOGIN_LOCKED = "LOGIN_LOCKED"
+    RECOGNITION_BUSY = "RECOGNITION_BUSY"
+
+    # 5xx
+    INTERNAL_ERROR = "INTERNAL_ERROR"
+    MODEL_NOT_READY = "MODEL_NOT_READY"
+    MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE"
+    KG_UNAVAILABLE = "KG_UNAVAILABLE"
+    RAG_UNAVAILABLE = "RAG_UNAVAILABLE"
+    RECOGNITION_TIMEOUT = "RECOGNITION_TIMEOUT"
+    QA_TIMEOUT = "QA_TIMEOUT"
+
+
+#: 错误码 → HTTP 状态。未列出的按 500 处理。
+HTTP_STATUS: dict[ErrorCode, int] = {
+    ErrorCode.OK: 200,
+    ErrorCode.INVALID_IMAGE: 400,
+    ErrorCode.UNSUPPORTED_FORMAT: 400,
+    ErrorCode.IMAGE_TOO_LARGE: 413,
+    ErrorCode.INVALID_PARAM: 422,
+    ErrorCode.UNAUTHORIZED: 401,
+    ErrorCode.ACCOUNT_OR_PASSWORD_INVALID: 401,
+    ErrorCode.TOKEN_REVOKED: 401,
+    ErrorCode.FORBIDDEN: 403,
+    ErrorCode.NOT_FOUND: 404,
+    ErrorCode.CONFLICT: 409,
+    ErrorCode.ACCOUNT_EXISTS: 409,
+    ErrorCode.CONTEXT_EXPIRED: 409,
+    ErrorCode.RATE_LIMITED: 429,
+    ErrorCode.LOGIN_LOCKED: 429,
+    ErrorCode.RECOGNITION_BUSY: 429,
+    ErrorCode.MODEL_NOT_READY: 503,
+    ErrorCode.MODEL_UNAVAILABLE: 503,
+    ErrorCode.KG_UNAVAILABLE: 503,
+    ErrorCode.RAG_UNAVAILABLE: 503,
+    ErrorCode.RECOGNITION_TIMEOUT: 504,
+    ErrorCode.QA_TIMEOUT: 504,
+}
+
+
+def http_status(code: ErrorCode) -> int:
+    return HTTP_STATUS.get(code, 500)

@@ -1,0 +1,10 @@
+# 统一换行符，避免 Windows/Linux 来回改整文件
+* text=auto eol=lf
+
+# 二进制文件不做文本转换
+*.png binary
+*.jpg binary
+*.docx binary
+*.doc binary
+*.pptx binary
+*.xlsx binary

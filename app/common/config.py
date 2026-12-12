@@ -1,0 +1,77 @@
+"""全局配置：所有可变项集中在这里，全部可用环境变量覆盖（前缀 SN_）。
+
+对应 Java 的 application.yml + XxxProperties。
+不要在这里放业务规则（阈值默认值可放，但判定逻辑属于 service）。
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+def _s(name: str, default: str) -> str:
+    return os.getenv(name, default)
+
+
+def _i(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _f(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _b(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    # 基础
+    app_name: str = _s("SN_APP_NAME", "shennong")
+    env: str = _s("SN_ENV", "dev")
+    mock_mode: bool = _b("SN_MOCK_MODE", True)
+
+    # 鉴权
+    jwt_secret: str = _s("SN_JWT_SECRET", "dev-only-change-me")
+    jwt_ttl_guest: int = _i("SN_JWT_TTL_GUEST", 7 * 24 * 3600)
+    jwt_ttl_user: int = _i("SN_JWT_TTL_USER", 7 * 24 * 3600)
+    jwt_ttl_admin: int = _i("SN_JWT_TTL_ADMIN", 8 * 3600)
+    login_fail_limit: int = _i("SN_LOGIN_FAIL_LIMIT", 5)
+    login_lock_seconds: int = _i("SN_LOGIN_LOCK_SECONDS", 600)
+
+    # 识别（并发模型见 服务端架构设计-FastAPI.md §3.1）
+    model_path: str = _s("SN_MODEL_PATH", "")
+    onnx_intra_threads: int = _i("SN_ONNX_INTRA_THREADS", 2)
+    max_concurrency: int = _i("SN_MAX_CONCURRENCY", 2)
+    queue_wait_ms: int = _i("SN_QUEUE_WAIT_MS", 150)
+    infer_timeout_s: float = _f("SN_INFER_TIMEOUT_S", 5.0)
+    confidence_threshold: float = _f("SN_CONFIDENCE_THRESHOLD", 0.55)
+    top_k_default: int = _i("SN_TOP_K_DEFAULT", 3)
+
+    # 上下文
+    context_ttl_seconds: int = _i("SN_CONTEXT_TTL", 30 * 60)
+
+    # 存储与外部系统
+    redis_url: str = _s("SN_REDIS_URL", "")
+    database_url: str = _s("SN_DATABASE_URL", "")
+    neo4j_uri: str = _s("SN_NEO4J_URI", "")
+    oss_endpoint: str = _s("SN_OSS_ENDPOINT", "")
+    oss_bucket: str = _s("SN_OSS_BUCKET", "")
+
+    # 外部模型
+    llm_api_base: str = _s("SN_LLM_API_BASE", "")
+    llm_api_key: str = _s("SN_LLM_API_KEY", "")
+    llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)
+
+
+settings = Settings()

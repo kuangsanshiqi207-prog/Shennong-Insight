@@ -1,0 +1,38 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# ---- 虚拟环境 ----
+.venv/
+venv/
+env/
+
+# ---- IDE ----
+.idea/
+.vscode/
+*.iml
+
+# ---- 环境变量与密钥（.env.example 例外） ----
+.env
+.env.*
+!.env.example
+
+# ---- 运行产物 ----
+uploads/
+logs/
+*.log
+
+# ---- 按当前决定不入库：文档与测试留在本地 ----
+docs/
+tests/
+
+# ---- 系统文件 ----
+Thumbs.db
+.DS_Store
+desktop.ini
