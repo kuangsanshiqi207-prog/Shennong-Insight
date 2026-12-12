@@ -47,6 +47,9 @@ desktop.ini
 !/ops/data/raw/classics/**/
 !/ops/data/raw/classics/**/*.[tT][xX][tT]
 /ops/data/cleaned/
-/ops/data/chunks/
-/ops/data/embeddings/
+/ops/data/chunks/*
+!/ops/data/chunks/retrieval_candidates.jsonl
+/ops/data/embeddings/*
+!/ops/data/embeddings/manifest.json
+!/ops/data/embeddings/ae1867e14f64c5a0b4fa1300eaf0d1d572f94e55bfe56898e6945cf773f1243d.npy
 /ops/data/runtime/

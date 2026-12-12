@@ -114,7 +114,9 @@ uvicorn app.main:app --reload
 - 图谱沿用 `KGService` 的卡片、方剂和禁忌接口。文本向量维度仅约束 RAG 检索，不影响图像特征和 Neo4j。
 - RAG 通过 `VectorService.search(query, top_k=5)` 取向量候选，在问答层融合关键词和图谱证据。证据不足时拒答，正常回答至少附一条可追溯原文。
 
-### 本地准备语料
+### 本地准备语料（仅重建时需要）
+
+仓库已包含 7,663 条候选片段、配套的 768 维向量矩阵和 `manifest.json`。首次拉取后可跳过本节，安装下方依赖并配置相同的 BGE 模型，直接运行检索测试。当前片段均为 `pending`，仅用于本地预览。
 
 在仓库根目录运行。以下命令需要本地已有 `ops/scripts/validate_corpus.py`、`ops/data/sources.csv` 及对应的七本 TXT。仅使用 Python 标准库，不需要模型或 API Key。
 
@@ -144,9 +146,10 @@ uvicorn app.main:app --reload
 
 ```powershell
 $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
-.venv/Scripts/python -m ops.scripts.build_vectors
 .venv/Scripts/python -m ops.scripts.check_retrieval
 ```
+
+如更换模型文件或修改候选语料，运行 `.venv/Scripts/python -m ops.scripts.build_vectors` 重建索引，再执行检索测试。共享新版索引时，同步更新 `.gitignore` 中的矩阵文件名，移除旧矩阵并一同提交候选文件和清单。
 
 构建器以动态 INT8 模型计算归一化的 768 维浮点向量，默认 5 个 CPU 线程，
 可用 `SN_BGE_THREADS` 调整。中断后重新执行相同命令可续跑。

@@ -1,0 +1,6 @@
+{
+  "model": "BAAI/bge-base-zh-v1.5",
+  "dim": 768,
+  "count": 7663,
+  "sha256": "ae1867e14f64c5a0b4fa1300eaf0d1d572f94e55bfe56898e6945cf773f1243d"
+}
