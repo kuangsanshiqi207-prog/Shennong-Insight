@@ -189,6 +189,38 @@ $demo.context_id
 识别成功后由后端用 contexts(owner).create(scope) 创建真实上下文，owner 使用 guest:会话ID 或 user:用户ID。当前识别入口尚未串联。
 SN_RAG_DATA_DIR 默认 ops/data/runtime，模拟和真实会话分库存储。过期后停止访问，历史仍保存在本机。
 
+### 验证问答与模型接口
+
+在项目根目录执行，默认只使用本机回环地址、临时 SQLite 数据库和自编样例。
+FastAPI 使用进程内测试客户端，模型请求通过项目的 LLMClient 走真实 HTTP。
+不需要启动 Uvicorn。测试包含正常回答、安全拒答、证据不足、伪造引文、上游故障、异常响应和超时。
+
+```powershell
+.venv/Scripts/python -m ops.scripts.check_qa
+```
+
+要检查问答接口和真实本地索引的衔接，在构建向量后单独运行：
+
+```powershell
+.venv/Scripts/python -m ops.scripts.check_qa_corpus
+```
+
+该命令使用临时游客会话和独立 SQLite 库，加载 BGE 与 BM25，按预设篇名核验单书、跨书及异名检索。
+预览模式只在脚本内检查命中的原文，接口应返回拒答且无引文。脚本禁用模型生成，不发送语料。
+它不测试识别模块自动映射，也不代表真实模型回答质量。
+
+可选的 `--live` 会向 DeepSeek 发起 **一次可能计费的请求**。仅发送系统提示词和自编的甘草别名示例。
+脚本默认使用 https://api.deepseek.com 和 deepseek-flash，可用 SN_LLM_API_BASE 和 SN_LLM_MODEL 覆盖。
+依次读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY，未配置时在交互终端隐藏输入。本次输入只在脚本进程中有效。
+这些默认值只用于联调脚本，不会修改正式服务配置。不要将密钥写进代码或提交到仓库。
+
+```powershell
+.venv/Scripts/python -m ops.scripts.check_qa --live
+```
+
+此检查只验证模型服务能否返回符合约定的回答及引用，不验证真实图谱和古籍的覆盖率。
+正常服务仍遵循 SN_MOCK_MODE 与文献授权过滤设置。
+
 ## 分层职责
 
 | 目录 | 只做什么 | 不做什么 |
