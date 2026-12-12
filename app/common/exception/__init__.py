@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from .error_code import ErrorCode, http_status
+from ..error_code import ErrorCode, http_status
 
 
 class AppError(Exception):

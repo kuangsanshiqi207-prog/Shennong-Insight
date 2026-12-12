@@ -12,9 +12,9 @@ from dataclasses import dataclass
 
 import jwt
 
-from .config import settings
-from .constant import JwtClaim, Role
-from .exception import TokenRevoked, Unauthorized
+from ..config import settings
+from ..constant import JwtClaim, Role
+from ..exception import TokenRevoked, Unauthorized
 
 ALGORITHM = "HS256"
 

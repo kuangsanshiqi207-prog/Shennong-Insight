@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Generic, TypeVar
 
-from .error_code import ErrorCode
+from ..error_code import ErrorCode
 
 T = TypeVar("T")
 

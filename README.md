@@ -25,7 +25,15 @@ Shengnong-Isight/
 │   │   ├── vo/                 出参（XxxVO）
 │   │   └── entity/             表映射（XxxEntity）
 │   ├── integration/            外部系统客户端：Neo4j、LLM、Redis、OSS
-│   └── common/                 通用件（8 个模块，已建）
+│   └── common/                 通用件，每个关注点一个包
+│       ├── config/             配置（SN_* 环境变量）
+│       ├── constant/           RedisKey 模板、JWT claims、提示文案
+│       ├── context/            ContextVar：request_id / user_id / role
+│       ├── error_code/         错误码枚举 + HTTP 状态映射
+│       ├── exception/          异常基类 + 业务异常
+│       ├── jwt/                签发、解析、吊销
+│       ├── result/             Result / PageResult
+│       └── serializer/         中文不转义的 JSON 响应
 ├── ops/                        仓库周边（不进镜像）
 │   ├── contracts/              契约文件
 │   ├── deploy/                 compose、Dockerfile、nginx
@@ -41,18 +49,18 @@ Shengnong-Isight/
 
 ## 已完成
 
-**`app/common/`（8 个文件）**
+**`app/common/`（8 个包，每个包一个关注点）**
 
-| 文件 | 职责 |
+| 包 | 职责 |
 |---|---|
-| `config.py` | 配置，全部来自 `SN_*` 环境变量 |
-| `error_code.py` | 错误码枚举 + HTTP 状态映射 |
-| `exception.py` | `AppError` 基类 + 按场景命名的业务异常 |
-| `result.py` | `Result` / `PageResult`（统一响应体） |
-| `constant.py` | RedisKey 模板、JWT claims、提示文案 |
-| `context.py` | `ContextVar`：request_id / user_id / role |
-| `jwt.py` | 签发、解析、吊销（游客 / 用户 / 管理员） |
-| `serializer.py` | 中文不转义的 JSON 响应 |
+| `config/` | 配置，全部来自 `SN_*` 环境变量 |
+| `constant/` | RedisKey 模板、JWT claims、提示文案 |
+| `context/` | `ContextVar`：request_id / user_id / role |
+| `error_code/` | 错误码枚举 + HTTP 状态映射 |
+| `exception/` | `AppError` 基类 + 按场景命名的业务异常 |
+| `jwt/` | 签发、解析、吊销（游客 / 用户 / 管理员） |
+| `result/` | `Result` / `PageResult`（统一响应体） |
+| `serializer/` | 中文不转义的 JSON 响应 |
 
 **`app/service/recognition/`（4 个文件）**
 
