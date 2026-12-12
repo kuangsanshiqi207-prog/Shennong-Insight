@@ -1,20 +1,15 @@
 ﻿"""Question answering with a session-scoped context store supplied by the caller."""
 import asyncio
-from typing import Protocol
 
 import httpx
 
 from app.core.exceptions import ContextExpired, InvalidParam, QaTimeout, RagUnavailable
 from app.integration.llm import LLMClient
+from app.services.context.store import ContextStore
+
 from .generation import evidence, messages, sufficient, unsafe, validate
 from .protocol import RagService
-from .router import Scope, plan
-
-
-class ContextStore(Protocol):
-    """Resolve within the authenticated session only. Expired/foreign IDs return None."""
-    async def resolve(self, context_id: str) -> Scope | None: ...
-    async def record(self, context_id: str, question: str, result: dict) -> None: ...
+from .router import plan
 
 
 def refusal(route, reason, count=0):

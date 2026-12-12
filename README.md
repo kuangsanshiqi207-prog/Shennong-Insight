@@ -186,8 +186,8 @@ $demo.context_id
 游客会话默认 30 分钟，示例令牌不要提交或分享。
 
 真实模式设置 SN_MOCK_MODE=false、独立随机 SN_JWT_SECRET（至少 32 字节）、SN_LLM_API_BASE、SN_LLM_MODEL、SN_LLM_API_KEY，准备本地索引，按需设置 SN_KG_SNAPSHOT_DIR。
-识别成功后由后端用 contexts(owner).create(scope) 创建真实上下文，owner 使用 guest:会话ID 或 user:用户ID。当前识别入口尚未串联。
-SN_RAG_DATA_DIR 默认 ops/data/runtime，模拟和真实会话分库存储。过期后停止访问，历史仍保存在本机。
+识别成功后由后端用 contexts(owner).create(scope) 创建真实上下文，owner 使用 guest:会话ID 或 user:用户ID。
+SN_CONTEXT_DATA_DIR 默认 ops/data/runtime，模拟和真实会话分库存储。过期后停止访问，历史仍保存在本机。
 
 ### 验证问答与模型接口
 

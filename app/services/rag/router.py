@@ -2,14 +2,9 @@
 import re
 from dataclasses import dataclass
 
+from app.services.context.scope import Scope
+
 BOOKS = ("神农本草经", "本草经集注", "食疗本草", "本草图经", "汤液本草", "本草纲目", "本草征要")
-
-
-@dataclass(frozen=True)
-class Scope:
-    name: str
-    herb_id: str | None = None
-    entries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

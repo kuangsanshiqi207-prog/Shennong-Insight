@@ -1,15 +1,28 @@
-﻿"""Local course demo store. Bind one instance to the authenticated session."""
+"""会话上下文仓库（课程版，无 PostgreSQL）：SQLite 直连存储。
+
+一个实例绑定一个已认证会话；识别与问答通过它共享同一份上下文。
+"""
+from __future__ import annotations
+
 import asyncio
 import json
 import sqlite3
 import time
 from contextlib import closing
 from dataclasses import asdict
+from typing import Protocol
 from uuid import uuid4
 
 from app.core.config import settings
 from app.core.exceptions import ContextExpired
-from .router import Scope
+
+from .scope import Scope
+
+
+class ContextStore(Protocol):
+    """Resolve within the authenticated session only. Expired/foreign IDs return None."""
+    async def resolve(self, context_id: str) -> Scope | None: ...
+    async def record(self, context_id: str, question: str, result: dict) -> None: ...
 
 
 class LocalContexts:
@@ -76,5 +89,5 @@ class LocalContexts:
                     raise ContextExpired()
                 rows = db.execute("SELECT question,result FROM rag_history WHERE context_id=? ORDER BY id",
                                   (context_id,))
-                return [dict(question=q, result=json.loads(r)) for q, r in rows]
+                return [{"question": q, "result": json.loads(r)} for q, r in rows]
         return await asyncio.to_thread(fetch)

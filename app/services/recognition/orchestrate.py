@@ -1,7 +1,7 @@
 """用例 B 编排：识别 → 建上下文 → 查图谱。不做推理、不写 SQL。
 
 与 RAG 的 GroundedRagService 对应：本类只串流程，纯识别交给 recognizer，
-会话上下文交给 contexts（rag.local_context），图谱交给 kg（KGService）。
+会话上下文交给 contexts（app.services.context），图谱交给 kg（KGService）。
 
 课程版无 PostgreSQL，识别记录（recognize_record）暂不落库；识别成功后用
 contexts.create(scope) 建立上下文，供 /v1/qa/ask 追问复用。
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.services.rag.router import Scope
+from app.services.context.scope import Scope
 
 
 class RecognitionOrchestrator:

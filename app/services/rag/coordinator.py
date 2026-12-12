@@ -2,7 +2,9 @@
 import asyncio
 from itertools import zip_longest
 
-from .router import Scope, plan
+from app.services.context.scope import Scope
+
+from .router import plan
 
 
 class RetrievalCoordinator:

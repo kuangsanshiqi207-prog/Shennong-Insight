@@ -6,8 +6,8 @@ from uuid import uuid4
 from app.core.config import settings
 from app.core.constants import Role
 from app.core.security import issue_token
-from app.services.rag.router import Scope
-from app.services.rag.runtime import contexts
+from app.services.context.runtime import contexts
+from app.services.context.scope import Scope
 
 
 async def create_demo():

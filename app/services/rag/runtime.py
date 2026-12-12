@@ -1,10 +1,10 @@
-"""Process-wide retrieval dependencies and per-session SQLite stores."""
+"""Process-wide retrieval dependencies and per-session service assembly."""
 import json
-from pathlib import Path
 
 from app.core.config import settings
+from app.services.context.runtime import contexts
+
 from .coordinator import RetrievalCoordinator
-from .local_context import LocalContexts
 from .service import GroundedRagService
 
 
@@ -21,13 +21,6 @@ class DemoLLM:
     async def chat(self, messages, **kwargs):
         return json.dumps({"claims": [{"id": 1, "claim": "联调示例：甘草别名蜜草。",
                                        "quote": "甘草别名蜜草"}]})
-
-
-def contexts(owner):
-    folder = Path(settings.rag_data_dir)
-    folder.mkdir(parents=True, exist_ok=True)
-    name = "demo.sqlite3" if settings.mock_mode else "qa.sqlite3"
-    return LocalContexts(folder / name, owner)
 
 
 class QaRuntime:

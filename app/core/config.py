@@ -38,7 +38,7 @@ class Settings:
     # 基础
     app_name: str = _s("SN_APP_NAME", "shennong")
     env: str = _s("SN_ENV", "dev")
-    rag_data_dir: str = _s("SN_RAG_DATA_DIR", "ops/data/runtime")
+    context_data_dir: str = _s("SN_CONTEXT_DATA_DIR", "ops/data/runtime")
     kg_snapshot_dir: str = _s("SN_KG_SNAPSHOT_DIR", "")
     mock_mode: bool = _b("SN_MOCK_MODE", True)
 

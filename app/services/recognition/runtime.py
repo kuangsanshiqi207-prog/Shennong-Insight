@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.config import settings
-from app.services.rag.runtime import contexts
+from app.services.context.runtime import contexts
 
 
 class RecognitionRuntime:
