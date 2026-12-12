@@ -1,0 +1,376 @@
+"""
+中医药知识图谱查询 API
+================================
+
+数据底座（同目录 data/ 下）：
+  - knowledge_graph.json      完整图谱：5803 节点 / 13710 关系边
+  - vector_corpus_clean.jsonl 节点语料：5803 条（用于语义检索）
+  - plant_part_index.json     植物 → 候选药材（含部位）
+
+提供两个对外接口：
+  1. query_by_sentence(text)           —— 全句输入，检索关联信息
+  2. query_by_herb_part(name, part)    —— 药材/植物 + 部位，检索关联信息
+
+设计原则：
+  - 只返回图谱中确实存在的数据；缺失字段返回 None/空数组并写入 missing_fields
+  - 禁忌由规则/字段判定，不由生成式模型补充
+  - 语义匹配当前用「实体名直命中 + 字符 bigram 相似度」代理，可替换为真实向量检索
+"""
+import json
+import os
+import re
+
+KG_RELATIONS = [
+    "TREATS",            # 药材/方剂 -> 症状
+    "HAS_EFFICACY",      # 药材/方剂 -> 功效
+    "CONTAINS",          # 方剂 -> 药材
+    "FROM_PLANT",        # 药材 -> 植物
+    "HAS_PART",          # 药材 -> 部位
+    "INCOMPATIBLE_WITH", # 药材 -> 药材（十八反/十九畏）
+]
+
+PREGNANCY_KEYS = ["孕妇禁用", "孕妇忌服", "孕妇忌用", "孕妇慎用", "妊娠", "孕妇"]
+HERB_CARD_FIELDS = ["origin", "nature", "meridian", "effects", "indications",
+                    "processing", "dosage", "contraindications", "storage",
+                    "harvest", "identification"]
+
+
+def _bigrams(s):
+    s = re.sub(r"\s+", "", s or "")
+    return set(s[i:i + 2] for i in range(len(s) - 1))
+
+
+def _jaccard(a, b):
+    A, B = _bigrams(a), _bigrams(b)
+    if not A or not B:
+        return 0.0
+    return len(A & B) / len(A | B)
+
+
+class KnowledgeGraphAPI:
+    """中医药知识图谱查询服务。"""
+
+    def __init__(self, data_dir=None):
+        if data_dir is None:
+            data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+        self.data_dir = data_dir
+
+        with open(os.path.join(data_dir, "knowledge_graph.json"), encoding="utf-8") as f:
+            self.kg = json.load(f)
+
+        self.corpus = []
+        corpus_path = os.path.join(data_dir, "vector_corpus_clean.jsonl")
+        if os.path.exists(corpus_path):
+            with open(corpus_path, encoding="utf-8") as f:
+                self.corpus = [json.loads(l) for l in f if l.strip()]
+
+        self.plant_index = {}
+        pi_path = os.path.join(data_dir, "plant_part_index.json")
+        if os.path.exists(pi_path):
+            with open(pi_path, encoding="utf-8") as f:
+                self.plant_index = json.load(f)
+
+        self._build_indexes()
+
+    # ---------------- 索引 ----------------
+    def _build_indexes(self):
+        nodes = self.kg["nodes"]
+        self.herb_by_id = {n["id"]: n for n in nodes["herb"]}
+        self.herb_by_name = {n["name"]: n for n in nodes["herb"]}
+        self.formula_by_id = {n["id"]: n for n in nodes["formula"]}
+        self.formula_by_name = {n["name"]: n for n in nodes["formula"]}
+        self.sym_by_id = {n["id"]: n for n in nodes["symptom"]}
+        self.sym_by_name = {n["name"]: n for n in nodes["symptom"]}
+        self.eff_by_id = {n["id"]: n for n in nodes["efficacy"]}
+        self.plant_by_id = {n["id"]: n for n in nodes.get("plant", [])}
+        self.part_by_id = {n["id"]: n for n in nodes.get("part", [])}
+        self.season_by_id = {n["id"]: n for n in nodes.get("season", [])}
+
+        # 邻接表
+        self.out = {}   # (relation) -> from -> [to]
+        self.inn = {}   # (relation) -> to -> [from]
+        for e in self.kg["edges"]:
+            rel, frm, to = e["relation"], e["from"], e["to"]
+            self.out.setdefault(rel, {}).setdefault(frm, []).append(to)
+            self.inn.setdefault(rel, {}).setdefault(to, []).append(frm)
+
+    # ---------------- 工具 ----------------
+    def _formulas_containing(self, herb_id):
+        return [self.formula_by_id[f] for f in self.inn.get("CONTAINS", {}).get(herb_id, []) if f in self.formula_by_id]
+
+    def _symptoms_of(self, node_id):
+        return [self.sym_by_id[s] for s in self.out.get("TREATS", {}).get(node_id, []) if s in self.sym_by_id]
+
+    def _formulas_treating(self, sym_id):
+        return [self.formula_by_id[f] for f in self.inn.get("TREATS", {}).get(sym_id, []) if f in self.formula_by_id]
+
+    def _herbs_of(self, formula_id):
+        return [self.herb_by_id[h] for h in self.out.get("CONTAINS", {}).get(formula_id, []) if h in self.herb_by_id]
+
+    def _herb_card(self, h):
+        card = {
+            "herb_id": h["id"],
+            "name": h["name"],
+            "latin_name": h.get("latin"),
+            "plant": None,
+            "part": h.get("part"),
+            "aliases": h.get("aliases") or [],
+            "toxic": h.get("toxic"),
+            "toxicity": h.get("toxicity"),
+            "origin": h.get("origin_plant"),
+            "nature": h.get("nature"),
+            "meridian": h.get("meridians"),
+            "effects": h.get("efficacy") or [],
+            "indications": h.get("indications") or [],
+            "processing": h.get("processing"),
+            "storage": h.get("storage"),
+            "identification": h.get("identification"),
+            "harvest": h.get("harvest"),
+            "seasons": [self.season_by_id[s]["name"] for s in self.out.get("HARVEST_SEASON", {}).get(h["id"], [])
+                        if s in self.season_by_id],
+            "contraindications": h.get("contraindications") or [],
+            "source": h.get("source"),
+        }
+        plants = self.out.get("FROM_PLANT", {}).get(h["id"], [])
+        if plants:
+            p = self.plant_by_id.get(plants[0])
+            card["plant"] = p["name_zh"] if p else None
+        card["missing_fields"] = [k for k in ("origin", "nature", "meridian", "effects",
+                                               "indications", "processing",
+                                               "storage", "identification")
+                                  if not card.get(k)]
+        return card
+
+    def _formula_card(self, f):
+        return {
+            "formula_id": f["id"],
+            "name": f["name"],
+            "composition": [h["name"] for h in self._herbs_of(f["id"])],
+            "source": f.get("source"),
+            "indications": f.get("indications"),
+            "contraindications": f.get("contraindications"),
+            "has_taboo": bool(f.get("contraindications")),
+        }
+
+    def _resolve_herb(self, name, part=None):
+        """按名称/部位解析药材，返回 (herb_node, resolved_info)。
+
+        支持的输入：
+          1. 药材 id（拉丁 slug，如 mori-folium / ginseng-radix-et-rhizoma）
+          2. 植物 id（plant 节点 id，如 smilax-china-l）
+          3. 植物中文名（如 桑）+ 部位
+          4. 药材中文名（如 桑叶）
+        """
+        # 0) 直接是药材 id
+        if name in self.herb_by_id:
+            h = self.herb_by_id[name]
+            return h, {"herb": h["name"], "part": h.get("part")}
+        # 0b) 是植物 id → 转中文名继续
+        if name in self.plant_by_id:
+            p = self.plant_by_id[name]
+            name = p.get("name_zh") or name
+        # 1) 植物名 + 部位
+        if name in self.plant_index:
+            cands = self.plant_index[name]
+            if part:
+                for c in cands:
+                    if c.get("part") and (part in c["part"] or c["part"] in part):
+                        node = self.herb_by_name.get(c["herb"])
+                        if node:
+                            return node, {"herb": c["herb"], "part": c.get("part")}
+            if len(cands) == 1:
+                node = self.herb_by_name.get(cands[0]["herb"])
+                if node:
+                    return node, {"herb": cands[0]["herb"], "part": cands[0].get("part")}
+            # 多个候选且部位未匹配 → 返回第一个
+            node = self.herb_by_name.get(cands[0]["herb"])
+            if node:
+                return node, {"herb": cands[0]["herb"], "part": cands[0].get("part")}
+        # 2) 直接是药材名
+        if name in self.herb_by_name:
+            return self.herb_by_name[name], {"herb": name, "part": self.herb_by_name[name].get("part")}
+        # 3) 别名/模糊未实现 → None
+        return None, None
+
+    def _safety(self, contra_list, user_profile, text):
+        warns = []
+        pregnant = bool((user_profile or {}).get("pregnant")) or ("孕妇" in text) or ("怀孕" in text) or ("妊娠" in text)
+        if not pregnant:
+            return warns
+        for c in (contra_list or []):
+            if any(k in c for k in PREGNANCY_KEYS):
+                level = "禁用" if any(k in c for k in ("禁用", "忌服", "忌用")) else "慎用"
+                warns.append({"type": "contraindication", "level": level,
+                              "text": c, "source": "《中国药典》2020年版·一部"})
+        return warns
+
+    # ---------------- 接口 1：全句查询 ----------------
+    def query_by_sentence(self, text, top_k=5, user_profile=None):
+        """
+        全句输入，检索关联信息。
+
+        参数:
+            text: str 用户输入句子，如 "我是孕妇，我能吃六味地黄丸吗"
+            top_k: int 关联方剂/药材返回条数
+            user_profile: dict 可选，如 {"pregnant": True}
+
+        返回: dict
+            {
+              "query": str,
+              "matched": {"node_id","node_type","name","score","match_type"},
+              "herb_card": dict|None,
+              "formula_card": dict|None,
+              "related": {"formulas":[], "herbs":[], "symptoms":[]},
+              "warnings": [{"type","level","text","source"}],
+              "safety": "ok"|"warn"|"exclude",
+              "note": str
+            }
+        """
+        text = (text or "").strip()
+        if not text:
+            return {"query": text, "matched": {"node_id": None, "node_type": None,
+                    "name": None, "score": 0.0, "match_type": "none"},
+                    "herb_card": None, "formula_card": None,
+                    "related": {"formulas": [], "herbs": [], "symptoms": []},
+                    "warnings": [], "safety": "ok", "note": "空输入"}
+
+        # 1) 实体匹配：先找被句子包含的最长实体名
+        best = None
+        for r in self.corpus:
+            nm = r.get("name") or ""
+            if nm and len(nm) >= 2 and nm in text:
+                if best is None or len(nm) > len(best["name"]):
+                    best = r
+        match_type = "strong"
+        if best is None:
+            # 2) 退化为 bigram 相似度
+            scored = [(r, _jaccard(text, r.get("text", ""))) for r in self.corpus]
+            scored.sort(key=lambda x: -x[1])
+            best, score = scored[0]
+            match_type = "weak" if score >= 0.12 else "none"
+            if match_type == "none":
+                return {"query": text, "matched": {"node_id": None, "node_type": None,
+                        "name": None, "score": round(score, 4), "match_type": "none"},
+                        "herb_card": None, "formula_card": None,
+                        "related": {"formulas": [], "herbs": [], "symptoms": []},
+                        "warnings": [], "safety": "ok", "note": "未在图谱中找到相关实体"}
+
+        node_type = best["node_type"]
+        node = (self.herb_by_id.get(best["node_id"]) or self.formula_by_id.get(best["node_id"])
+                or self.sym_by_id.get(best["node_id"]) or self.eff_by_id.get(best["node_id"]) or {})
+
+        herb_card = None
+        formula_card = None
+        related = {"formulas": [], "herbs": [], "symptoms": []}
+
+        if node_type == "herb":
+            herb_card = self._herb_card(node)
+            related["formulas"] = [{"formula_id": f["id"], "name": f["name"],
+                                    "indications": f.get("indications")}
+                                   for f in self._formulas_containing(node["id"])[:top_k]]
+            related["symptoms"] = [{"symptom_id": s["id"], "name": s["name"]}
+                                   for s in self._symptoms_of(node["id"])[:top_k]]
+        elif node_type == "formula":
+            formula_card = self._formula_card(node)
+            related["symptoms"] = [{"symptom_id": s["id"], "name": s["name"]}
+                                   for s in self._symptoms_of(node["id"])[:top_k]]
+        elif node_type == "symptom":
+            related["formulas"] = [{"formula_id": f["id"], "name": f["name"],
+                                    "indications": f.get("indications")}
+                                   for f in self._formulas_treating(node["id"])[:top_k]]
+            related["herbs"] = [{"herb_id": hid, "name": self.herb_by_id[hid]["name"]}
+                                for hid in self.inn.get("TREATS", {}).get(node["id"], [])
+                                if hid in self.herb_by_id][:top_k]
+        elif node_type == "efficacy":
+            related["herbs"] = [{"herb_id": hid, "name": self.herb_by_id[hid]["name"]}
+                                for hid in self.inn.get("HAS_EFFICACY", {}).get(node["id"], [])
+                                if hid in self.herb_by_id][:top_k]
+            related["formulas"] = [{"formula_id": fid, "name": self.formula_by_id[fid]["name"]}
+                                   for fid in self.inn.get("HAS_EFFICACY", {}).get(node["id"], [])
+                                   if fid in self.formula_by_id][:top_k]
+
+        # 3) 安全校验
+        widgets = []
+        if node_type == "formula":
+            widgets = self._safety(node.get("contraindications"), user_profile, text)
+        elif node_type == "herb":
+            widgets = self._safety(node.get("contraindications"), user_profile, text)
+
+        if widgets:
+            safety = "exclude" if any(w["level"] == "禁用" for w in widgets) else "warn"
+            note = "命中禁忌，建议更换或咨询医师"
+        else:
+            safety = "ok"
+            pregnant = bool((user_profile or {}).get("pregnant")) or ("孕妇" in text) or ("怀孕" in text) or ("妊娠" in text)
+            if pregnant:
+                if node_type in ("formula", "herb") and not node.get("contraindications"):
+                    kind = "该方" if node_type == "formula" else "该药"
+                    note = f"药典未标注{kind}禁忌，建议咨询医师"
+                else:
+                    note = "未命中孕妇相关禁忌"
+            else:
+                note = ""
+
+        return {
+            "query": text,
+            "matched": {"node_id": best["node_id"], "node_type": node_type,
+                        "name": best["name"], "score": 1.0 if match_type == "strong" else round(score, 4),
+                        "match_type": match_type},
+            "herb_card": herb_card,
+            "formula_card": formula_card,
+            "related": related,
+            "warnings": widgets,
+            "safety": safety,
+            "note": note,
+        }
+
+    # ---------------- 接口 2：药材/植物 + 部位 ----------------
+    def query_by_herb_part(self, name, part=None, top_k=5):
+        """
+        药材/植物名 + 部位，检索关联信息。
+
+        参数:
+            name: str 药材名或植物名，如 "桑叶"（药材）或 "桑"（植物）
+            part: str 可选部位，如 "叶"；当 name 是植物名时用于消歧
+            top_k: int 关联方剂返回条数
+
+        返回: dict
+            {
+              "input": {"name","part"},
+              "resolved": {"herb_id","herb","plant","part"} | None,
+              "herb_card": dict|None,
+              "formulas": [],
+              "contraindications": [],
+              "warnings": [],
+              "error": "NOT_FOUND"|None
+            }
+        """
+        node, info = self._resolve_herb(name, part)
+        if not node:
+            return {"input": {"name": name, "part": part}, "resolved": None,
+                    "herb_card": None, "formulas": [], "contraindications": [],
+                    "warnings": [], "error": "NOT_FOUND"}
+
+        card = self._herb_card(node)
+        formulas = [{"formula_id": f["id"], "name": f["name"],
+                     "indications": f.get("indications")}
+                    for f in self._formulas_containing(node["id"])[:top_k]]
+        contra = node.get("contraindications") or []
+        warnings = self._safety(contra, None, "")
+
+        plants = self.out.get("FROM_PLANT", {}).get(node["id"], [])
+        plant_name = None
+        if plants:
+            p = self.plant_by_id.get(plants[0])
+            plant_name = p["name_zh"] if p else None
+
+        return {
+            "input": {"name": name, "part": part},
+            "resolved": {"herb_id": node["id"], "herb": node["name"],
+                         "plant": plant_name, "part": info.get("part")},
+            "herb_card": card,
+            "formulas": formulas,
+            "contraindications": contra,
+            "warnings": warnings,
+            "error": None,
+        }

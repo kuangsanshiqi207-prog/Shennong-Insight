@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>神农智鉴 · 中草药识别与知识科普</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ========== 顶部橙条 ========== -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="logo">神农智鉴</div>
+    <div class="search-box">
+      <input id="searchInput" placeholder="搜索药材，如：人参、桑叶、地黄">
+      <button id="searchBtn">搜索</button>
+    </div>
+    <div class="top-right">
+      <span class="badge">仅供学习参考</span>
+    </div>
+  </div>
+</header>
+
+<!-- ========== 导航 ========== -->
+<nav class="tabs">
+  <div class="tabs-inner">
+    <a class="tab active" data-tab="recognize">📷 拍照识药</a>
+    <a class="tab" data-tab="library">🌿 药材库</a>
+    <a class="tab" data-tab="formula">💊 方剂</a>
+    <a class="tab" data-tab="qa">💬 智能问答</a>
+  </div>
+</nav>
+
+<main class="container">
+
+  <!-- ========== 拍照识药 ========== -->
+  <section id="tab-recognize" class="tab-panel active">
+    <div class="hero">
+      <h1>拍一拍，认识身边的中草药</h1>
+      <p>上传药材图片，秒出物种候选、性味归经、功效主治与经典方剂</p>
+    </div>
+
+    <div class="upload-card">
+      <div id="dropZone" class="drop-zone">
+        <div class="drop-icon">📷</div>
+        <div class="drop-text">点击选择图片，或拖拽到这里</div>
+        <div class="drop-hint">支持 JPG / PNG，单张不超过 10MB</div>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+      </div>
+      <div id="preview" class="preview hidden">
+        <img id="previewImg" alt="预览">
+        <button id="clearBtn" class="btn-ghost">重新选择</button>
+      </div>
+      <button id="recognizeBtn" class="btn-primary" disabled>开始识别</button>
+      <div id="recognizeStatus" class="status"></div>
+    </div>
+
+    <div id="recognizeResult" class="result-area hidden"></div>
+  </section>
+
+  <!-- ========== 药材库 ========== -->
+  <section id="tab-library" class="tab-panel">
+    <div class="section-head">
+      <h2>药材库</h2>
+      <span id="herbCount" class="muted"></span>
+    </div>
+    <div class="filter-bar">
+      <input id="libSearch" placeholder="按名称搜索药材…">
+      <select id="toxFilter">
+        <option value="">全部</option>
+        <option value="toxic">仅毒性药材</option>
+        <option value="safe">仅无毒药材</option>
+      </select>
+    </div>
+    <div id="herbGrid" class="grid"></div>
+    <div class="pager">
+      <button id="prevPage" class="btn-ghost">上一页</button>
+      <span id="pageInfo" class="muted"></span>
+      <button id="nextPage" class="btn-ghost">下一页</button>
+    </div>
+  </section>
+
+  <!-- ========== 方剂 ========== -->
+  <section id="tab-formula" class="tab-panel">
+    <div class="section-head">
+      <h2>经典方剂</h2>
+      <span id="formulaCount" class="muted"></span>
+    </div>
+    <div class="filter-bar">
+      <input id="formulaSearch" placeholder="按方名搜索，如：六味地黄丸…">
+    </div>
+    <div id="formulaGrid" class="grid"></div>
+    <div class="pager">
+      <button id="fPrevPage" class="btn-ghost">上一页</button>
+      <span id="fPageInfo" class="muted"></span>
+      <button id="fNextPage" class="btn-ghost">下一页</button>
+    </div>
+  </section>
+
+  <!-- ========== 问答 ========== -->
+  <section id="tab-qa" class="tab-panel">
+    <div class="section-head"><h2>智能问答</h2></div>
+    <div class="qa-box">
+      <div id="qaHistory" class="qa-history">
+        <div class="qa-msg bot">你好！我是神农智鉴。可以先在「药材库」打开一味药，再问我关于它的问题。</div>
+      </div>
+      <div class="qa-input-row">
+        <input id="qaInput" placeholder="追问药材知识，如：它能治头痛吗？">
+        <button id="qaSend" class="btn-primary">发送</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ========== 药材详情弹层 ========== -->
+<div id="modal" class="modal hidden">
+  <div class="modal-mask"></div>
+  <div class="modal-body">
+    <button id="modalClose" class="modal-close">×</button>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<footer class="footer">
+  <p>本结果仅供学习参考，不构成诊疗建议。</p>
+  <p class="muted">数据来源：《中国药典》2020年版·一部</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

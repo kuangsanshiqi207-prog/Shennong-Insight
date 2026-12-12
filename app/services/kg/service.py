@@ -1,0 +1,197 @@
+"""图谱服务实现：直接读本地 KG 快照，不依赖 Neo4j。
+
+数据来源（同目录 data/）：
+    knowledge_graph.json        完整图谱（5808 节点 / 14442 边）
+    vector_corpus_clean.jsonl   节点语料（语义检索）
+    plant_part_index.json       植物 → 候选药材
+
+实现 KGService 的三个方法：
+    get_card      herb_id → 知识卡片（缺失字段置 null 并归入 missing_fields）
+    get_formulas  含该药材的经典方剂 Top-K（按 CONTAINS 边，不按热度）
+    check_taboo   组合配伍禁忌（只用 INCOMPATIBLE_WITH 边，不拿方剂注意顶替）
+"""
+from __future__ import annotations
+
+import os
+
+from .kg_api import KnowledgeGraphAPI
+from .protocol import KGService
+
+_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+
+#: 药典原文里表示"配伍禁忌"的措辞，用于从禁忌字段中定位条文
+_TABOO_MARKERS = ("不宜与", "忌与", "反", "畏")
+
+
+class SnapshotKGService(KGService):
+    """本地快照实现。进程内只加载一次，之后只读。"""
+
+    def __init__(self, data_dir: str | None = None) -> None:
+        self._api = KnowledgeGraphAPI(data_dir or _DATA_DIR)
+
+        # 关系边索引（只读）
+        self._incompatible: dict[str, set[str]] = {}
+        self._incompat_source: dict[tuple[str, str], str] = {}
+        self._contains: dict[str, list[str]] = {}
+        self._formula_herbs: dict[str, list[str]] = {}
+        for edge in self._api.kg["edges"]:
+            rel = edge["relation"]
+            if rel == "INCOMPATIBLE_WITH":
+                a, b = edge["from"], edge["to"]
+                self._incompatible.setdefault(a, set()).add(b)
+                self._incompatible.setdefault(b, set()).add(a)
+                self._incompat_source[(a, b)] = edge.get("source", "")
+                self._incompat_source[(b, a)] = edge.get("source", "")
+            elif rel == "CONTAINS":
+                self._contains.setdefault(edge["to"], []).append(edge["from"])
+                self._formula_herbs.setdefault(edge["from"], []).append(edge["to"])
+
+    # ---------------- 读接口 ----------------
+    async def get_card(self, herb_id: str) -> dict | None:
+        herb = self._api.herb_by_id.get(herb_id)
+        if herb is None:
+            return None
+        return self._api._herb_card(herb)
+
+    async def get_formulas(self, herb_id: str, top_k: int = 5) -> list[dict]:
+        if top_k < 1:
+            raise ValueError("top_k must be positive")
+        if herb_id not in self._api.herb_by_id:
+            return []
+
+        out: list[dict] = []
+        seen: set[str] = set()
+        for formula_id in self._contains.get(herb_id, []):
+            if formula_id in seen:
+                continue
+            formula = self._api.formula_by_id.get(formula_id)
+            if not formula:
+                continue
+            seen.add(formula_id)
+            out.append({
+                "formula_id": formula["id"],
+                "name": formula["name"],
+                "source": formula.get("source"),
+                "indications": formula.get("indications"),
+                # 注意：这是"注意"字段，不是禁忌条文；对外展示需区分
+                "caution_note": formula.get("contraindications"),
+            })
+            if len(out) >= top_k:
+                break
+        return out
+
+    async def check_taboo(self, herb_ids: list[str]) -> list[dict]:
+        ids = [x for x in (herb_ids or []) if x]
+        if len(ids) < 2:
+            return []
+
+        present = set(ids)
+        hits: list[dict] = []
+        seen: set[tuple[str, str]] = set()
+
+        for a in ids:
+            for b in self._incompatible.get(a, ()):
+                if b not in present:
+                    continue
+                key = tuple(sorted((a, b)))
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                herb = self._api.herb_by_id.get(a) or {}
+                rule_text = self._taboo_text(herb)
+                if not rule_text:
+                    continue
+                hits.append({
+                    "level": "禁用",
+                    "rule_text": rule_text,
+                    "source": self._incompat_source.get((a, b), ""),
+                })
+        return hits
+
+    # ---------------- 内部 ----------------
+    @staticmethod
+    def _taboo_text(herb: dict) -> str:
+        """从禁忌字段里取出"不宜与…同用"这类条文原文。"""
+        for line in herb.get("contraindications") or []:
+            if any(marker in line for marker in _TABOO_MARKERS):
+                return line
+        return ""
+
+    # ---------------- 列表（前端药材库 / 方剂页） ----------------
+    def list_herbs(self, query: str = "", page: int = 0, size: int = 24, tox: str = "") -> dict:
+        items = self._api.kg["nodes"]["herb"]
+        if query:
+            items = [h for h in items if query in h["name"] or query in (h.get("latin") or "")]
+        if tox == "toxic":
+            items = [h for h in items if h.get("toxic")]
+        elif tox == "safe":
+            items = [h for h in items if not h.get("toxic")]
+        total = len(items)
+        start = max(0, page) * max(1, size)
+        return {"total": total, "page": page, "size": size,
+                "items": [self._slim_herb(h) for h in items[start:start + size]]}
+
+    def list_formulas(self, query: str = "", page: int = 0, size: int = 24) -> dict:
+        items = self._api.kg["nodes"]["formula"]
+        if query:
+            items = [f for f in items if query in f["name"]]
+        total = len(items)
+        start = max(0, page) * max(1, size)
+        return {"total": total, "page": page, "size": size,
+                "items": [self._slim_formula(f) for f in items[start:start + size]]}
+
+    def get_formula(self, formula_id: str) -> dict | None:
+        formula = self._api.formula_by_id.get(formula_id)
+        if formula is None:
+            return None
+        herb_ids = self._formula_herbs.get(formula_id, [])
+        return {
+            "formula_id": formula["id"],
+            "name": formula["name"],
+            "source": formula.get("source"),
+            "indications": formula.get("indications"),
+            "contraindications": formula.get("contraindications"),
+            "has_taboo": bool(formula.get("contraindications")),
+            "herb_count": len(herb_ids),
+            "herb_list": [
+                {"herb_id": hid,
+                 "name": self._api.herb_by_id[hid]["name"],
+                 "part": self._api.herb_by_id[hid].get("part")}
+                for hid in herb_ids if hid in self._api.herb_by_id
+            ],
+        }
+
+    def _slim_herb(self, herb: dict) -> dict:
+        return {
+            "herb_id": herb["id"],
+            "name": herb["name"],
+            "latin_name": herb.get("latin"),
+            "part": herb.get("part"),
+            "toxic": bool(herb.get("toxic")),
+            "toxicity": herb.get("toxicity"),
+            "effects": herb.get("efficacy") or [],
+        }
+
+    def _slim_formula(self, formula: dict) -> dict:
+        herbs = [self._api.herb_by_id[x]["name"]
+                 for x in self._formula_herbs.get(formula["id"], [])
+                 if x in self._api.herb_by_id]
+        return {
+            "formula_id": formula["id"],
+            "name": formula["name"],
+            "composition": herbs,
+            "has_taboo": bool(formula.get("contraindications")),
+            "contraindications": formula.get("contraindications"),
+        }
+
+
+_service: SnapshotKGService | None = None
+
+
+def get_service() -> SnapshotKGService:
+    """进程内单例（图谱只加载一次）。"""
+    global _service
+    if _service is None:
+        _service = SnapshotKGService()
+    return _service
