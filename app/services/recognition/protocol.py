@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, TypedDict
+from typing import TypedDict
 
 
 class Candidate(TypedDict):
@@ -38,7 +38,11 @@ class RecognizeResult(TypedDict):
 
 
 class RecognitionService(ABC):
-    """识别业务接口：两个用例——只识别、识别并挂接知识。"""
+    """识别业务接口：只产出识别结果（用例 A）。不写库、不建上下文、不查图谱。
+
+    用例 B（识别并挂接知识）的编排在 orchestrate.RecognitionOrchestrator，
+    由 runtime.RecognitionRuntime 装配，不属于本接口。
+    """
 
     @abstractmethod
     async def extract(
@@ -47,14 +51,4 @@ class RecognitionService(ABC):
         text: str | None = None,
         top_k: int = 3,
     ) -> RecognizeResult:
-        """用例 A：图片 → Top-K 候选 + 阈值判定。不写库、不建上下文。"""
-
-    @abstractmethod
-    async def recognize_and_attach(self, body: dict, principal: Any) -> dict:
-        """用例 B：识别 → 查图谱 → 建上下文 → 写记录（主链路 R1）。
-
-        分支约定：
-        - 拒识/候选：只写 recognize_record，不建上下文，context_id 为 null；
-        - 图谱可用：degraded=false，返回 card；
-        - 图谱不可用：degraded=true、card=null，识别结果照常返回。
-        """
+        """图片 → Top-K 候选 + 阈值判定。"""

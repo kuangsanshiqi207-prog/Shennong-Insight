@@ -8,73 +8,120 @@
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
+
+import numpy as np
+
+from app.core.exceptions import RecognizeBusy, RecognizeTimeout
 
 
 class ConcurrencyGuard:
     """信号量 + 线程池 + 排队/执行双超时。"""
 
     def __init__(self, max_workers: int, queue_wait_ms: int, timeout_s: float) -> None:
-        """保存参数并初始化 Semaphore / ThreadPoolExecutor。
-
-        TODO: 构造 asyncio.Semaphore(max_workers) 与 ThreadPoolExecutor(max_workers)。
-        """
-        raise NotImplementedError
+        self._max_workers = max_workers
+        self._sem = asyncio.Semaphore(max_workers)
+        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="infer")
+        self._queue_wait_s = queue_wait_ms / 1000.0
+        self._timeout_s = timeout_s
 
     async def run(self, fn: Callable[..., Any], *args: Any) -> Any:
-        """在线程池里执行 fn(*args)。
+        # 排队超时：拿不到名额直接 429
+        try:
+            await asyncio.wait_for(self._sem.acquire(), timeout=self._queue_wait_s)
+        except asyncio.TimeoutError:
+            raise RecognizeBusy() from None
 
-        实现要点：
-        - 抢名额：wait_for(sem.acquire(), queue_wait_ms/1000)，超时抛 RecognizeBusy（→429）
-        - 执行：run_in_executor，用 asyncio.shield 包住，避免超时把线程"取消"
-        - 超时：wait_for(shield(future), timeout_s)，超时抛 RecognizeTimeout（→504）
-        - 归还：future.add_done_callback(release)，**不要**在 finally 里提前还
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(self._pool, fn, *args)
+        # 名额在任务真正结束（future 完成）时才归还，超时也不提前还
+        future.add_done_callback(lambda _f: self._sem.release())
+        shield = asyncio.shield(future)
+        try:
+            return await asyncio.wait_for(shield, timeout=self._timeout_s)
+        except asyncio.TimeoutError:
+            raise RecognizeTimeout() from None
 
-        TODO: 按上述要点实现。
-        """
-        raise NotImplementedError
+    @property
+    def inflight(self) -> int:
+        # Semaphore 内部计数 0 表示名额用尽；私有属性但语义稳定
+        return self._max_workers - self._sem._value
 
     def shutdown(self) -> None:
-        """关闭线程池。TODO"""
-        raise NotImplementedError
+        self._pool.shutdown(wait=False, cancel_futures=False)
 
 
 class InferenceEngine:
     """模型持有者：lifespan 加载一次，请求期只调用 infer()。"""
+
+    #: 桩模式的类数，与 TCMP-300 一致；真模型由 ONNX 输出形状决定
+    _STUB_CLASSES = 300
 
     def __init__(self, settings: Any) -> None:
         self.settings = settings
         self.model_version = "unloaded"
         self._session: Any = None
         self._guard: ConcurrencyGuard | None = None
+        self._stub = False
 
     def load(self) -> None:
-        """在 lifespan 中调用一次，绝不在请求里加载。
+        """在 lifespan 中调用一次，绝不在请求里加载。"""
+        path = self.settings.model_path
+        if path and os.path.exists(path):
+            import onnxruntime as ort  # 延迟导入：mock/CI 环境不装 onnxruntime
 
-        实现要点：
-        - 有 SN_MODEL_PATH 且文件存在：onnxruntime.InferenceSession(
-              sess_options 设置 intra_op_num_threads = settings.onnx_intra_threads,
-              inter_op_num_threads = 1)
-        - 否则退化为桩实现：按图片内容确定性生成概率，并真实占用 CPU 数百毫秒，
-          用于在无模型环境下验证并发与超时
-
-        TODO: 实现加载；成功后写 model_version（取文件名或 "stub-x.y"）。
-        """
-        raise NotImplementedError
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = self.settings.onnx_intra_threads
+            opts.inter_op_num_threads = 1
+            self._session = ort.InferenceSession(path, sess_options=opts)
+            self.model_version = os.path.basename(path)
+        else:
+            self._stub = True
+            self.model_version = "stub-0.1"
+        self._guard = ConcurrencyGuard(
+            max_workers=self.settings.max_concurrency,
+            queue_wait_ms=self.settings.queue_wait_ms,
+            timeout_s=self.settings.infer_timeout_s,
+        )
 
     @property
     def ready(self) -> bool:
         """模型是否已就绪（/health/ready 使用）。"""
-        return self._session is not None
+        return self._session is not None or self._stub
 
     @property
     def inflight(self) -> int:
-        """当前在跑推理数。TODO: 从 guard 读取。"""
-        return 0
+        """当前在跑推理数。"""
+        return self._guard.inflight if self._guard is not None else 0
 
     async def infer(self, tensor: Any) -> Any:
-        """把张量交给并发守卫执行，返回模型输出（概率/ logits）。"""
-        raise NotImplementedError
+        """把张量交给并发守卫执行，返回模型输出（logits，shape (N, C)）。"""
+        if self._guard is None:
+            raise RuntimeError("InferenceEngine 未 load()，不能 infer()")
+        if self._stub:
+            return await self._guard.run(self._stub_infer, tensor)
+        input_name = self._session.get_inputs()[0].name
+        return await self._guard.run(self._run_onnx, tensor, input_name)
+
+    def _run_onnx(self, tensor: Any, input_name: str) -> Any:
+        output = self._session.run(None, {input_name: tensor})
+        return output[0]
+
+    def _stub_infer(self, tensor: Any) -> Any:
+        """无模型时确定性伪推理：真实占用 CPU 数百毫秒，用于验证并发与超时。"""
+        x = np.asarray(tensor, dtype=np.float32)
+        n = x.shape[0]
+        time.sleep(0.3)
+        digest = int(hashlib.md5(x.tobytes()).hexdigest(), 16)
+        logits = np.zeros((n, self._STUB_CLASSES), dtype=np.float32)
+        for i in range(n):
+            logits[i, (digest + i) % self._STUB_CLASSES] = 12.0
+        return logits
 
     def close(self) -> None:
         """释放模型与线程池。"""

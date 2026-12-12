@@ -8,9 +8,10 @@ pydantic>=2.7
 PyJWT>=2.8
 numpy>=1.26
 pillow>=10.0
+python-multipart>=0.0.9  # FastAPI 文件/表单上传
 
 # ---- 可选：真模型 / 真存储（mock 模式不需要） ----
-# onnxruntime>=1.18        # 真 ONNX 推理
+# onnxruntime>=1.18        # 真 ONNX 推理（仅识别开发者安装，mock 模式不需要）
 sqlalchemy[asyncio]>=2.0  # models/ 表映射 + 异步会话（含 greenlet）
 # asyncpg>=0.29            # PostgreSQL 异步驱动（repositories 接入后再启用）
 # pgvector>=0.2            # 向量列

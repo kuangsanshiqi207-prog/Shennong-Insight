@@ -51,7 +51,8 @@ class Settings:
     login_lock_seconds: int = _i("SN_LOGIN_LOCK_SECONDS", 600)
 
     # 识别（并发模型见 服务端架构设计-FastAPI.md §3.1）
-    model_path: str = _s("SN_MODEL_PATH", "")
+    model_path: str = _s("SN_MODEL_PATH", "models/resnet50_fp32.onnx")
+    labels_path: str = _s("SN_LABELS_PATH", "app/services/recognition/labels.json")
     onnx_intra_threads: int = _i("SN_ONNX_INTRA_THREADS", 2)
     max_concurrency: int = _i("SN_MAX_CONCURRENCY", 2)
     queue_wait_ms: int = _i("SN_QUEUE_WAIT_MS", 150)

@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.user.qa import router as qa_router
+from app.api.routes.user.recognize import router as recognize_router
 from app.services.rag.runtime import QaRuntime
 from app.core.config import settings
 from app.core.context import get_request_id, set_request_id
@@ -26,18 +27,47 @@ from app.core.result import fail, ok
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """每进程装配一次问答服务，模拟模式不加载模型。"""
-    # TODO: 非 mock 模式在此加载 InferenceEngine(settings).load()，并把实例挂到 app.state
+    """每进程装配一次问答服务与识别运行时；mock 模式用假识别，不加载模型。"""
     app.state.qa = None
     try:
         app.state.qa = await run_in_threadpool(QaRuntime)
     except (OSError, ImportError, RuntimeError, ValueError, KeyError):
         logging.getLogger(__name__).exception("QA startup failed")
+
+    # 识别运行时：mock 用 MockRecognitionService，真模式加载 ONNX 模型；
+    # 两者都经 RecognitionRuntime 接会话上下文与图谱（可降级）。
+    engine = None
+    if settings.mock_mode:
+        from app.services.recognition.mock import MockRecognitionService
+
+        recognizer = MockRecognitionService()
+    else:
+        # 延迟导入：mock 模式不触碰 numpy/onnxruntime，保持轻量
+        from app.services.recognition.engine import InferenceEngine
+        from app.services.recognition.service import OnnxRecognitionService, load_labels
+
+        engine = InferenceEngine(settings)
+        engine.load()
+        labels = load_labels(settings.labels_path)
+        recognizer = OnnxRecognitionService(engine, settings, labels)
+
+    kg = None
+    if settings.kg_snapshot_dir:
+        from app.services.rag.kg_adapter import SnapshotKG
+
+        kg = SnapshotKG(settings.kg_snapshot_dir)
+
+    from app.services.recognition.runtime import RecognitionRuntime
+
+    app.state.recognition_runtime = RecognitionRuntime(recognizer, kg)
+    app.state.recognition_engine = engine
+
     try:
         yield
     finally:
         app.state.qa = None
-    # TODO: 关闭识别引擎与线程池（engine.close()）
+        if engine is not None:
+            engine.close()
 
 
 app = FastAPI(
@@ -76,6 +106,7 @@ async def _unexpected_error(request: Request, exc: Exception):
 
 # ---- 路由 ----
 app.include_router(qa_router, prefix="/v1")
+app.include_router(recognize_router, prefix="/v1")
 
 
 @app.exception_handler(RequestValidationError)
