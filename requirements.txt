@@ -18,6 +18,14 @@ redis>=5.0                # 会话上下文 / 限流 / 黑名单（integration/r
 # neo4j>=5.20              # 图谱
 httpx>=0.27               # LLM 客户端（integration/llm.py）
 
+# ---- 课程版 RAG（可选，详见 README 的联调约定） ----
+# 仅做语料清洗、切片、校验时使用 Python 标准库。SQLite 使用内置 sqlite3。
+# 本地检索复用上面的 numpy，无需部署 PostgreSQL、pgvector 或 Redis。
+# 保留 redis 和 sqlalchemy 供其他模块导入。模型文件、索引与 API 密钥不入库。
+# 仅 RAG 开发者在虚拟环境内另行安装以下两项，不要取消注释后强制全组安装。
+# sentence-transformers>=3,<7  # BAAI/bge-base-zh-v1.5，768 维，CPU
+# rank-bm25==0.2.2             # 关键词召回，计划与向量结果做 RRF 融合
+
 # ---- 开发与测试 ----
 pytest>=8.0
 pytest-asyncio>=0.23

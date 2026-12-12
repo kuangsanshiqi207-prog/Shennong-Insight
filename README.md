@@ -94,6 +94,54 @@ py -3.13 -m venv .venv
 uvicorn app.main:app --reload
 ```
 
+## 课程版 RAG 联调约定
+
+本阶段优先跑通单机问答。负责识别、图谱和前端的同学可以沿用上面的基础环境。
+本地古籍检索无需启动 PostgreSQL、pgvector 或 Redis。其他模块沿用各自的配置。
+
+| 环节 | 方案 | 进度 |
+|---|---|---|
+| 古籍预处理 | 七书原文 → 结构化 JSONL → 语义切片 → 去重和转引筛查 | 脚本可在本地运行 |
+| 文本向量 | BAAI/bge-base-zh-v1.5，768 维，CPU 推理，文档和查询共用模型 | 待构建索引 |
+| 检索 | NumPy 余弦相似度与 BM25 分别召回，RRF 按名次融合 | 待实现 |
+| 会话与历史 | 课程版计划用 Python 内置 SQLite，后续可接共享数据库 | 待接入 |
+| 问答 | KG / VECTOR / HYBRID / REFUSE 动态路由，DeepSeek 生成并校验出处 | 已定义服务协议，业务路由待挂载 |
+
+### 模块分工
+
+- 前端只提交一次提问。后端按 `RagService.ask(context_id, question)` 处理，返回回答、引用、拒答原因、路由和证据数量。独立古籍检索页面后续再做。
+- 识别模块提供 `plant_id`，图谱模块提供药材映射和可核验出处。一个植物可能对应多个药材，映射缺失时保留空值，不能按名称强行合并。
+- 图谱沿用 `KGService` 的卡片、方剂和禁忌接口。文本向量维度仅约束 RAG 检索，不影响图像特征和 Neo4j。
+- RAG 通过 `VectorService.search(query, top_k=5)` 取向量候选，在问答层融合关键词和图谱证据。证据不足时拒答，正常回答至少附一条可追溯原文。
+
+### 本地准备语料
+
+在仓库根目录运行。以下命令需要本地已有 `ops/scripts/validate_corpus.py`、`ops/data/sources.csv` 及对应的七本 TXT。仅使用 Python 标准库，不需要模型或 API Key。
+
+```powershell
+# 重新构建本地生成文件并校验
+.venv\Scripts\python.exe ops/scripts/validate_corpus.py --build
+# 仅复核已有数据
+.venv\Scripts\python.exe ops/scripts/validate_corpus.py
+```
+
+后续检索以 `ops/data/chunks/retrieval_candidates.jsonl` 为候选集。检查
+`ops/data/cleaned/validation.md` 和 `excluded.csv`，核实版本、授权及植物映射后再选入正式知识库。
+切片数量以本地校验结果为准。
+
+### 仅 RAG 开发者需要的依赖
+
+```powershell
+.venv\Scripts\python.exe -m pip install "sentence-transformers>=3,<7" "rank-bm25==0.2.2"
+```
+
+安装依赖不会自动生成索引。模型权重需单独准备，建议存放在仓库外。
+拟将向量矩阵、切片映射和版本清单保存在 `ops/data/embeddings/`。
+模型版本、切片或预处理规则变化后需重建对应索引。离线检索无需 API Key，调用 DeepSeek 需要网络和密钥。
+
+药典原件、识别清单、密钥、模型和生成数据均留在本地。请勿将其加入提交。
+当前课程版先验证查询流程，正式验收前需核对持久化和向量库要求。
+
 ## 分层职责
 
 | 目录 | 只做什么 | 不做什么 |
@@ -122,7 +170,7 @@ uvicorn app.main:app --reload
 | `app/api/routes/admin/` | 药材录入、索引重建 |
 | `app/services/kg/` | Neo4j 检索器 + mock |
 | `app/services/rag/` | 意图路由、融合、生成、流式 |
-| `app/services/vector/` | pgvector 检索 |
+| `app/services/vector/` | 本地 NumPy 向量检索，预留 pgvector |
 | `app/services/users/` | 注册、登录、历史 |
 | `app/services/admin/` | 药材录入、索引重建 |
 | `app/repositories/` | 8 张 PG 表的仓库 |
@@ -131,4 +179,4 @@ uvicorn app.main:app --reload
 
 ## 版本要求
 
-Python **≥ 3.11**（当前 3.13）。`requirements.txt` 里真模型/真存储的依赖默认注释，mock 模式不需要安装。
+Python **≥ 3.11**（当前 3.13）。`requirements.txt` 里基础依赖按快速开始安装，RAG 模型依赖按需安装。
