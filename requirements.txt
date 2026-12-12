@@ -11,8 +11,8 @@ pillow>=10.0
 
 # ---- 可选：真模型 / 真存储（mock 模式不需要） ----
 # onnxruntime>=1.18        # 真 ONNX 推理
-# sqlalchemy>=2.0          # repository 层
-# asyncpg>=0.29            # PostgreSQL 异步驱动
+sqlalchemy[asyncio]>=2.0  # models/ 表映射 + 异步会话（含 greenlet）
+# asyncpg>=0.29            # PostgreSQL 异步驱动（repositories 接入后再启用）
 # pgvector>=0.2            # 向量列
 # redis>=5.0               # 会话上下文
 # neo4j>=5.20              # 图谱
