@@ -107,3 +107,13 @@ app.mount("/", StaticFiles(directory="web", html=True), name="web")
 ### 问答意图识别
 
 网页先检查安全限制和明确的意图。仅在 course-llm 模式配置模型密钥后，含糊的提问才会额外发送问题、当前药材或方剂名称及选项进行分类，可能多产生一次调用。模型只能从预设标签中选择，不能提供药名或修改检索语料。分类超时（8 秒）、无效或未配置时保留已有来源约束，无法确定的问题会请求澄清。离线模式不会调用模型。
+
+### 古籍别名核对
+
+在项目根目录运行 `.venv/Scripts/python -m ops.scripts.review_aliases`，生成仅供检查的 `ops/data/cleaned/alias_review.csv`（重新运行会覆盖）。候选只说明文本中存在相关标记，可能涉及其他植物。核对上下文后，在 `ops/data/alias_sources.csv` 中按切片编号、篇名和空格分隔的别名记录，再重新启动网页。加载时检查原文匹配；严格模式仍过滤待核授权的切片。文本核对不代表现代物种鉴定。可试问“甘草的别名”“国老是什么药材？”以及“《本草纲目》中甘草的别名”。
+
+### 别名批处理
+
+默认运行 `python -m ops.scripts.alias_batch` 离线演练 100 条。模拟标签不用于评价，结果存入 ops/data/cleaned/alias_batch/offline。确认可以向 DeepSeek 发送待核片段后，使用 `python -m ops.scripts.alias_batch --live --allow-pending`，每批 10 条，交互输入密钥。检查 live/report_100.json 的 controls 和逐条证据后，追加 --all 可继续剩余批次。仅在允许额外费用时加 --retry，每批至多多试一次。请求失败时用相同命令续跑，不要同时启动多个实例。
+
+脚本只使用 deepseek-flash。预算按每百万输入 2 元、输出 8 元保守估算，忽略缓存和时段折扣，单独为本脚本的 live/progress.sqlite3 累计预留 5 元。接口无用量时保留预估值。估算不等于平台硬限额，价格变化时需更新脚本。不要删除进度库，否则去重与预算记录都会重置。输出不会自动写入正式索引。
