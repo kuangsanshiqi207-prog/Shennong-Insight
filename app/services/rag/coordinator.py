@@ -234,6 +234,7 @@ class RetrievalCoordinator:
             result["reason"] = "EVIDENCE_NOT_FOUND"
             return result
         result.update(zip(tasks, values, strict=True))
+        result["missing_books"] = list(self._missing_books)
         result["evidence_count"] = len(result["passages"])
         result["reason"] = "RETRIEVED" if result["passages"] else "FACTS_ONLY"
         return result

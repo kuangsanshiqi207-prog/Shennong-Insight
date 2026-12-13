@@ -1,7 +1,7 @@
 """Select verbatim passages for offline course QA."""
 import re
 
-from .generation import Draft, Paragraph, Reference, unsafe
+from .generation import MAX_ANSWER_CHARS, MAX_REFS, Draft, Paragraph, Reference, unsafe
 
 TOPICS = (
     ("别名|什么名字|叫什么|异名|又叫|又称|别称|古称", "【释名】|一名|又名|别名|亦名"),

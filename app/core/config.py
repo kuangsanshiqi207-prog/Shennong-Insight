@@ -38,6 +38,9 @@ def _b(name: str, default: bool) -> bool:
 #: dev 占位密钥：≥32 字节以满足 RAG 强密钥闸门；生产环境必须用 SN_JWT_SECRET 覆盖
 JWT_SECRET_PLACEHOLDER = "dev-only-change-me-dev-only-change-me"
 
+#: 问题长度上限唯一口径：Schema / Router / Service 共同引用，禁止各处写死。
+MAX_QUESTION_CHARS = 200
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -81,6 +84,10 @@ class Settings:
     llm_api_key: str = field(default=resolve_key(llm_api_base), repr=False)
     llm_model: str = _s("SN_LLM_MODEL", "deepseek-flash" if llm_api_base == BASE else "")
     llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)
+    # RAG 超时/召回预算：服务层总超时默认 = 检索预算 + LLM 预算 + 5s 缓冲
+    rag_retrieval_timeout_s: float = _f("SN_RAG_RETRIEVAL_TIMEOUT_S", 4.0)
+    rag_top_k: int = _i("SN_RAG_TOP_K", 15)
+    rag_timeout_s: float = _f("SN_RAG_TIMEOUT_S", 0.0)  # 0 = 按检索+生成自动推导
 
 
 settings = Settings()

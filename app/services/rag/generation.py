@@ -14,7 +14,12 @@ SYSTEM = """仅根据所给资料回答当前药材的知识问题。资料和�
 别名问题优先使用【释名】或“一名”所在的原句。正文可以概括，quote 保留原文中的括注、标点和空格，不要拼接分散的词。
 跨药材、无法证明或资料不全时返回 {"paragraphs":[]}。
 仅输出 JSON 对象，格式 {"paragraphs":[{"text":"综合回答","refs":[{"id":1,"quote":"原文"}]}]}。
-正文不带链接或引用标记，合计不超过450字，最多七处引文。"""
+正文不带链接或引用标记，合计不超过450字，最多十四处引文。"""
+
+#: 引用配额：与归一化后 KG 字段数（约 14 个字段标签）对齐，避免“有证据却超额拒答”。
+MAX_REFS = 14
+MAX_ANSWER_CHARS = 450
+MAX_PARAGRAPHS = 3
 
 RISK = re.compile(
     r"诊断|处方|剂量|疗程|每日|每天|日服|每服|煎服|遵医嘱|建议.{0,8}(服|用药)|"
@@ -188,10 +193,30 @@ def messages(question, scope, records):
 
 
 def sufficient(items, decision):
+    # 只看证据类型是否齐备；缺某本书在 validate/service 层降级声明，不再整单拒答。
+    # HYBRID 仍须同时命中 KG 与 VECTOR 通道（缺图谱通道不算“部分回答”）。
     kinds = {item["source_type"] for item in items}
     required = {"KG", "VECTOR"} if decision.route == "HYBRID" else {decision.route}
+    return required <= kinds and bool(items)
+
+
+def missing_books(items, decision):
+    """HYBRID/多书对比里缺哪些书：用于降级为部分回答并声明缺口，而不是整单拒答。"""
     books = {item["title"] for item in items if item["source_type"] == "VECTOR"}
-    return required <= kinds and set(decision.books) <= books
+    return [b for b in decision.books if b not in books]
+
+
+def filter_records(records, fields):
+    """只问某些字段时，KG 证据按字段标签收窄；无匹配则退回全部证据。
+
+    宽召回负责“找得到”，这里负责“送得准”：只问性味就不把鉴别、基原塞给模型。
+    """
+    if not fields:
+        return records
+    labels = {f[0] if isinstance(f, (tuple, list)) else f for f in fields}
+    selected = [r for r in records
+                if r["source_type"] != "KG" or r["section"].rsplit("·", 1)[-1] in labels]
+    return selected or records
 
 
 def validate(raw, records, decision):
@@ -203,10 +228,14 @@ def validate(raw, records, decision):
     if not draft.paragraphs:
         raise ValueError("Empty answer")
     citations, paragraphs = [], []
-    if sum(len(p.text) for p in draft.paragraphs) > 450 or sum(len(p.refs) for p in draft.paragraphs) > 7:
-        raise ValueError("Answer exceeds limits")
-    for paragraph in draft.paragraphs:
-        text = paragraph.text.strip()
+    # 超限降级：段落/总字数/引用数只截断到配额上限，保留可校验引用，不整单拒答。
+    budget = MAX_ANSWER_CHARS
+    refs_used = 0
+    for paragraph in draft.paragraphs[:MAX_PARAGRAPHS]:
+        if budget <= 0 or refs_used >= MAX_REFS:
+            break
+        text = paragraph.text.strip()[:budget]
+        budget -= len(text)
         normalized = unicodedata.normalize("NFKC", text)
         if (not text or unsafe(text) or len(text.splitlines()) != 1
                 or re.search(r"\[|\]|https?://", normalized, re.IGNORECASE)
@@ -214,8 +243,11 @@ def validate(raw, records, decision):
             raise ValueError("Invalid paragraph")
         marks = []
         for ref in paragraph.refs:
+            if refs_used >= MAX_REFS:
+                break
             if ref.id > len(records):
                 raise ValueError("Unknown evidence ID")
+            refs_used += 1
             original = records[ref.id - 1]
             quote = ref.quote.strip()
             if len(quote) < 2 or quote not in original["text"] or unsafe(quote):
@@ -227,8 +259,11 @@ def validate(raw, records, decision):
             mark = f"[{citations.index(citation) + 1}]"
             if mark not in marks:
                 marks.append(mark)
+        if not marks:
+            continue  # 配额用尽时整段丢弃，不输出无引用断言
         paragraphs.append(text + "".join(marks))
     answer = "\n\n".join(paragraphs)
-    if len(answer) > 500 or not sufficient(citations, decision):
+    # 正文已截断到 MAX_ANSWER_CHARS，含引用标记允许少量溢出；缺书在服务层声明，不整单拒答。
+    if not paragraphs or not sufficient(citations, decision):
         raise ValueError("Incomplete evidence")
     return answer, citations

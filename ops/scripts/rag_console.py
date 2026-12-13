@@ -3,6 +3,7 @@ import argparse
 import os
 from time import perf_counter
 
+from app.core.config import MAX_QUESTION_CHARS
 from app.services.rag.router import BOOKS, Scope, plan
 
 HELP = """直接输入问题，例如：甘草有哪些别名？
@@ -56,8 +57,8 @@ class Console:
 
     def ask(self, question):
         self.last = []
-        if len(question) > 200:
-            raise ValueError("问题限 200 字")
+        if len(question) > MAX_QUESTION_CHARS:
+            raise ValueError(f"问题限 {MAX_QUESTION_CHARS} 字")
         scope = Scope(self.entry or "全文检索", entries=(self.entry,) if self.entry else ())
         decision = plan(question, scope)
         if decision.reason not in ("", "MAPPING_REQUIRED"):

@@ -59,15 +59,16 @@ async def run(args):
         coordinator = RetrievalCoordinator(None, engine)
         local = GroundedRagService(store, coordinator, mode="local")
         service = GroundedRagService(store, coordinator, llm, diagnostic=diagnostic,
-                                     mode="local" if args.local else "course-llm", timeout=45)
+                                     mode="local" if args.local else "course-llm")
         print("药材", args.entry, "|", "BGE + BM25" if engine.vector else "BM25")
         question = EXAMPLE if args.demo else args.question
         while True:
             q = question or input("请输入问题（/quit 退出）> ").strip()
             if q == "/quit":
                 break
-            if not q.strip() or len(q) > 200:
-                print("问题长度须为 1 至 200 字。")
+            from app.core.config import MAX_QUESTION_CHARS
+            if not q.strip() or len(q) > MAX_QUESTION_CHARS:
+                print(f"问题长度须为 1 至 {MAX_QUESTION_CHARS} 字。")
             else:
                 print("问题", q)
                 try:

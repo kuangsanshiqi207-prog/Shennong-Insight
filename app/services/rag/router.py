@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from app.core.config import MAX_QUESTION_CHARS
 from app.services.context.scope import Scope
 
 BOOKS = (

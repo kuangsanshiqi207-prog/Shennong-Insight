@@ -3,12 +3,15 @@ import asyncio
 
 import httpx
 
+from app.core.config import MAX_QUESTION_CHARS, settings
 from app.core.exceptions import ContextExpired, InvalidParam, QaTimeout, RagUnavailable
 from app.integration.llm import LLMClient
 from app.services.context.store import ContextStore
 
 from .extract import excerpts
-from .generation import evidence, messages, sufficient, unsafe, validate
+from .generation import (citations_of, evidence, filter_records, messages,
+                         missing_books, sufficient, unsafe, validate)
+from .intent import FIELDS, requested_fields
 from .protocol import RagService
 from .router import plan
 
@@ -25,17 +28,24 @@ def refusal(route, reason, count=0):
                 "route": route, "evidence_count": count}
 
 
+def default_timeout():
+    """服务层总超时：显式配置优先，否则检索预算 + LLM 预算 + 缓冲。"""
+    if settings.rag_timeout_s > 0:
+        return settings.rag_timeout_s
+    return settings.rag_retrieval_timeout_s + settings.llm_timeout_s + 5.0
+
+
 class GroundedRagService(RagService):
-    def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=5.0, mode="strict", diagnostic=None):
+    def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=None, mode="strict", diagnostic=None):
         self.diagnostic = diagnostic
         self.mode = mode
         self.contexts = contexts
         self.coordinator = coordinator
         self.llm = llm if llm is not None else LLMClient()
-        self.timeout = timeout
+        self.timeout = default_timeout() if timeout is None else timeout
 
     async def ask(self, context_id: str, question: str) -> dict:
-        if not context_id.strip() or not question.strip() or len(question) > 200:
+        if not context_id.strip() or not question.strip() or len(question) > MAX_QUESTION_CHARS:
             raise InvalidParam()
         try:
             async with asyncio.timeout(self.timeout):

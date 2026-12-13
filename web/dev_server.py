@@ -214,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict) or not isinstance(payload.get("question"), str):
             return self._json({"message": "INVALID_QUESTION"}, 400)
         question = payload["question"].strip()
-        if not 1 <= len(question) <= 200:
+        if not 1 <= len(question) <= MAX_QUESTION_CHARS:
             return self._json({"message": "INVALID_QUESTION"}, 400)
         previous = payload.get("entry")
         if not isinstance(previous, str):

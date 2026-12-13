@@ -2,11 +2,13 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.config import MAX_QUESTION_CHARS
+
 
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     context_id: str = Field(min_length=1, max_length=36, pattern=r"\S")
-    question: str = Field(min_length=1, max_length=200, pattern=r"\S")
+    question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS, pattern=r"\S")
 
 
 class Citation(BaseModel):
