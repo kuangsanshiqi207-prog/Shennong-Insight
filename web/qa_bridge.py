@@ -8,7 +8,8 @@ from app.core.config import settings
 from app.integration.llm import LLMClient
 from app.services.context.scope import Scope
 from app.services.rag.aliases import AliasIndex
-from app.services.rag.coordinator import RetrievalCoordinator
+from app.services.rag.coordinator import RetrievalCoordinator, entry_variants
+from app.services.rag.generation import evidence as kg_evidence
 from app.services.rag.generation import unsafe
 from app.services.rag.intent import FIELDS, FORMULA, HERB, classify, requested_fields
 from app.services.rag.retrieval import local_retriever
@@ -21,66 +22,85 @@ def readable_nature(raw):
     return f"味{match[1]}，性{match[2]}" if match else f"性味为“{raw}”"
 
 
+def _raw_text(value):
+    if isinstance(value, (list, tuple)):
+        return "、".join(str(v).strip() for v in value if v is not None and str(v).strip())
+    return str(value or "").strip()
+
+
 def describe_card(card, fields):
-    parts, evidence, missing = [], [], []
+    """复用 RAG 的真实 KG 归一化（generation.evidence），不再自维护一套字段拼接。
+
+    返回 (fact 句, citation snippet 多行, missing 标签列表, 选中证据记录)，与旧签名兼容地多返回记录。
+    """
+    records = kg_evidence({"passages": [], "facts": [card]})
+    wanted = []
     for key in fields:
         label = FIELDS[key][0]
+        if label not in wanted:
+            wanted.append(label)
+    selected, seen_labels = [], set()
+    for record in records:
+        label = record["section"].rsplit("·", 1)[-1]
+        if label in wanted and label not in seen_labels:
+            selected.append(record)
+            seen_labels.add(label)
+    missing = []
+    for key in fields:
+        label = FIELDS[key][0]
+        if label in seen_labels or label in missing:
+            continue
         raw = card.get(key)
         if key == "harvest" and not raw:
             raw = card.get("seasons")
-        value = (
-            "、".join(str(v) for v in raw if v)
-            if isinstance(raw, list)
-            else str(raw or "")
-        )
-        value = value.strip().rstrip("。")
-        if not value or value in ("暂无", "未知", "未记载", "暂无数据"):
-            missing.append(label)
-            continue
-        if unsafe(value):
-            missing.append(label + "（包含用量信息，未展示）")
-            continue
-        evidence.append(label + " · " + value)
-        if key == "nature":
+        note = "（包含用量信息，未展示）" if unsafe(_raw_text(raw)) else ""
+        missing.append(label + note)
+    parts, evidence_lines = [], []
+    for record in selected:
+        label = record["section"].rsplit("·", 1)[-1]
+        value = record["text"].strip().rstrip("。")
+        evidence_lines.append(label + " · " + value)
+        if label == "性味":
             phrase = readable_nature(value)
-        elif key == "meridian":
+        elif label == "归经":
             phrase = "归" + value.removesuffix("经") + "经"
-        elif key == "effects":
+        elif label == "功效":
             phrase = "传统功效包括" + value
-        elif key == "indications":
+        elif label == "主治":
             phrase = "主治条目包括" + value
-        elif key == "toxicity":
+        elif label == "毒性":
             phrase = "在图谱中的毒性标注为“" + value + "”，该标注不能作为用药安全保证"
-        elif key == "identification" and len(value) > 160:
+        elif label == "鉴别" and len(value) > 160:
             phrase = "的鉴别资料较长，可展开参考来源查看图谱原文"
         else:
             phrase = label + "记载为“" + value + "”"
         parts.append(
             (
                 "的"
-                if not parts
-                and key not in ("nature", "meridian", "toxicity", "identification")
+                if not parts and label not in ("性味", "归经", "毒性", "鉴别")
                 else ""
             )
             + phrase
         )
-    return "，".join(parts), "\n".join(evidence), missing
+    return "，".join(parts), "\n".join(evidence_lines), missing, selected
 
 
 def classic_answer(name, sources):
     sentences = []
+    nature_seen = False
     for i, source in enumerate(sources, 1):
         quote = source["snippet"]
         book = f"《{source['title']}》"
-        if "【释名】" in quote or "一名" in quote:
-            line = f"{book}的{name}篇中有相关称谓，具体指代待核，请展开来源查看原文。"
-        elif quote.startswith(("【气味】", "味")):
+        if quote.startswith(("【气味】", "味")) and not nature_seen:
+            nature_seen = True
             text = quote.removeprefix("【气味】").rstrip("。")
-            line = f"{book}将{name}的性味记为“{text}”。"
             if len(sources) > 1:
-                line = (
-                    f"就性味而言，{book}记作" if i == 1 else f"{book}则记作"
-                ) + f"“{text}”。"
+                line = f"就性味而言，{book}记作“{text}”。"
+            else:
+                line = f"{book}将{name}的性味记为“{text}”。"
+        elif "【释名】" in quote:
+            text = re.sub(r"^【[^】]+】", "", quote)
+            line = f"{book}的{name}篇中有相关称谓，具体指代待核：“{text}”"
         else:
             text = re.sub(r"^【[^】]+】", "", quote)
             line = f"关于{name}，{book}中有这样的记载：“{text}”"
@@ -110,7 +130,21 @@ class WebQA:
             or self.engine.include_pending
             and r["license"] == "pending"
         )
-        self.coordinator = RetrievalCoordinator(None, self.engine)
+        self.coordinator = RetrievalCoordinator(kg, self.engine)
+
+    def entries_for(self, name, herb=None):
+        """药名 -> 已收录古籍篇名候选（药名变体 + 图谱植物名/别名）。
+
+        图谱药名「女贞子」对应古籍篇名「女贞/女贞实」，精确匹配为空时
+        不应误报“请先确认药材和药用部位”而挡住纯古籍查询。
+        """
+        extra = []
+        if herb:
+            extra.extend(herb.get("aliases") or ())
+            m = re.search(r"植物([㐀-鿿]+?)(?:[A-Za-z]|的|。|$)", herb.get("origin_plant") or herb.get("origin") or "")
+            if m:
+                extra.append(m.group(1))
+        return tuple(c for c in entry_variants(name, extra) if c in self.names)
 
     def resolve(self, question, previous):
         text = question
@@ -284,6 +318,28 @@ class WebQA:
                 )
                 return result
             return self.aliases.answer(next(iter(entries)), (), alias)
+        # 两味药都在问题里（如“丁香和郁金配伍禁忌吗”）：直接走 RAG 的真实配伍校验，
+        # 不再被 resolve() 的“多命中返回 None”挡成单味药追问。
+        if re.search(r"配伍|相克|相反|同服|同用|一起[用吃服]|能不能一起|可以一起", question) and not unsafe(question):
+            ordered = sorted(
+                (question.index(n), n)
+                for n in self.herbs
+                if len(n) >= 2 and n in question
+            )
+            pair_candidates = [n for _, n in ordered]
+            # “它和郁金…”：以当前会话药材为第一味
+            if "它" in question and previous in self.herbs and pair_candidates:
+                pair_candidates = [previous] + [n for n in pair_candidates if n != previous]
+            if len(pair_candidates) >= 2:
+                first = pair_candidates[0]
+                service = GroundedRagService(
+                    None, self.coordinator, mode=settings.rag_mode
+                )
+                result = await service.answer_scope(
+                    Scope(first, self.herbs[first]["id"], (first,)), question
+                )
+                result["entry"] = first
+                return result
         name = self.resolve(question, previous)
         # Single-herb label lookup only. Pairwise compatibility stays blocked.
         if name and re.fullmatch(
@@ -321,15 +377,14 @@ class WebQA:
                 question + " " + HERB[intent] if len(question) < 190 else question
             )
         herb = self.herbs.get(name)
-        scope = Scope(
-            name, herb["id"] if herb else None, (name,) if name in self.names else ()
-        )
+        entries = self.entries_for(name, herb)
+        scope = Scope(name, herb["id"] if herb else None, entries)
         if (
-            scope.entries
+            entries
             and re.search("什么名字|叫什么|别称|生长|长在哪|形态|产地", question)
             and not re.search("药典|现代|图谱", question)
         ):
-            scope = Scope(name, entries=(name,))
+            scope = Scope(name, entries=entries)
         route = plan(question, scope)
         if (
             intent == "alias"
@@ -363,26 +418,14 @@ class WebQA:
                 query = re.sub(
                     "《?(?:中国)?药典》?|药典|现代|图谱|方剂|成药|哪些方", "", question
                 )
-            if (
-                (
-                    route.route == "HYBRID"
-                    or (
-                        settings.rag_mode == "local"
-                        and len(route.books) > 1
-                        and re.search("如何记载|区别|异同|对比", query)
-                    )
-                )
-                and not requested_fields(query)
-                and not re.search(
-                    "别名|异名|又叫|叫什么|性味|功效|产地|形态|主治|生长|炮制|作用|原文",
-                    query,
-                )
-            ):
-                query = " ".join(route.books) + name + "的性味在古籍中如何记载？"
+            # 泛问（如何记载/区别/对比）保留原问题：由 extract 按方面多句摘录，
+            # 不再改写成单一“性味如何记载”（那会把问题理解收窄）。
             service = GroundedRagService(
-                None, self.coordinator, mode=settings.rag_mode, timeout=45
+                None, self.coordinator, mode=settings.rag_mode
             )
-            result = await service.answer_scope(Scope(name, entries=(name,)), query)
+            result = await service.answer_scope(
+                Scope(name, herb["id"] if herb else None, entries), query
+            )
             if result["refused"] and intent == "alias":
                 return self.alias_lookup(name, herb, question)
             if result["refused"]:
@@ -397,7 +440,7 @@ class WebQA:
             fields = requested_fields(question)
             if not fields:
                 fields = ["nature"] if result else ["nature", "effects"]
-            fact, snippet, missing = describe_card(card, fields)
+            fact, snippet, missing, selected = describe_card(card, fields)
             if not fact:
                 unavailable = refusal("KG", "EVIDENCE_NOT_FOUND")
                 unavailable.update(
@@ -413,23 +456,27 @@ class WebQA:
                     "reason": "OK",
                     "evidence_count": 0,
                 }
-            result["citations"].append(
-                {
-                    "source_type": "KG",
-                    "title": "中国药典",
-                    "section": "2020年版·一部·" + name,
-                    "doc_id": scope.herb_id,
-                    "chunk_id": None,
-                    "snippet": snippet,
-                }
-            )
+            base = len(result["citations"])
+            for offset, record in enumerate(selected):
+                result["citations"].append(
+                    {
+                        "source_type": "KG",
+                        "title": record["title"],
+                        "section": record["section"],
+                        "doc_id": record["doc_id"],
+                        "chunk_id": None,
+                        "snippet": snippet if len(selected) == 1 else record["text"],
+                    }
+                )
             result["answer"] += (
                 "\n\n" if result["answer"] else ""
-            ) + f"{name}{fact}。[{len(result['citations'])}]"
+            ) + f"{name}{fact}。" + "".join(
+                f"[{base + i + 1}]" for i in range(len(selected))
+            )
             if missing:
                 result["answer"] += "未能展示的项目有" + "、".join(missing) + "。"
             if set(fields) & {"contraindications", "toxicity", "indications"}:
                 result["answer"] += "以上为药典图谱资料，个人用药请咨询医师或药师。"
-            result["evidence_count"] += 1
+            result["evidence_count"] += len(selected)
         result.update(entry=name, route=route.route)
         return result

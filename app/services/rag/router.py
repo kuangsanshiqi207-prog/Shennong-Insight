@@ -22,19 +22,27 @@ class Plan:
     books: tuple[str, ...] = ()
     formulas: bool = False
     reason: str = ""
+    # 配伍意图: "" 非配伍 | "single" 单味药禁忌标签 | "pair" 两味药组合校验
+    compat: str = ""
 
 
 def plan(question: str, scope: Scope) -> Plan:
     q = question.strip()
-    if not 1 <= len(q) <= 200:
-        raise ValueError("Question must contain 1–200 characters")
+    if not 1 <= len(q) <= MAX_QUESTION_CHARS:
+        raise ValueError(f"Question must contain 1–{MAX_QUESTION_CHARS} characters")
     if re.search(
         r"诊断|剂量|用量|疗程|几[克钱天次]|多少[克钱天]|开方|开个?药方|配个?药方|开一?副|(?:推荐|适合我|我该用|我能用|帮我配|给我配|怎么配).{0,12}(?:药方|方剂|方子|成药)|怎么[吃服用]|能不能吃|处方|配药",
         q,
     ):
         return Plan("REFUSE", reason="MEDICAL_ADVICE")
-    if re.search(r"配伍禁忌|相克|一起[用吃服]|同服", q):
-        return Plan("REFUSE", reason="TABOO_RULES_UNAVAILABLE")
+    if re.search(r"配伍禁忌|配伍|相克|相反|同服|一起[用吃服]|能不能一起|可以一起|同用", q):
+        if not scope.name.strip():
+            return Plan("REFUSE", reason="SCOPE_REQUIRED")
+        if not scope.herb_id:
+            return Plan("REFUSE", reason="MAPPING_REQUIRED")
+        pair_hint = bool(re.search(r"(?:和|与|跟|及)", q))
+        together = bool(re.search(r"一起[用吃服]|同服|同用|能不能一起|可以一起", q))
+        return Plan("KG", compat="pair" if pair_hint or together else "single")
     if not scope.name.strip():
         return Plan("REFUSE", reason="SCOPE_REQUIRED")
     # Mask longer titles before checking substrings.
@@ -56,11 +64,10 @@ def plan(question: str, scope: Scope) -> Plan:
         route = "VECTOR" if scope.entries else "KG"
     else:
         route = "KG" if scope.herb_id else "VECTOR"
-    if (
-        route in ("KG", "HYBRID")
-        and not scope.herb_id
-        or route in ("VECTOR", "HYBRID")
-        and not scope.entries
-    ):
+    # 现代图谱缺 herb_id -> MAPPING_REQUIRED（需确认药材对应关系）；
+    # 纯古籍缺篇名条目 -> ENTRY_REQUIRED，不向用户索要药用部位。
+    if route in ("KG", "HYBRID") and not scope.herb_id:
         return Plan("REFUSE", reason="MAPPING_REQUIRED")
+    if route in ("VECTOR", "HYBRID") and not scope.entries:
+        return Plan("REFUSE", reason="ENTRY_REQUIRED")
     return Plan(route, books, formulas)

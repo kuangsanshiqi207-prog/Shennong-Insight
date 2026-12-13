@@ -17,6 +17,7 @@ def refusal(route, reason, count=0):
     text = {
         "MEDICAL_ADVICE": "不能提供诊断或用药方案，请咨询执业中医师。",
         "MAPPING_REQUIRED": "请先确认当前药材和药用部位。",
+        "ENTRY_REQUIRED": "当前知识库未收录该药材的古籍条目，暂时无法核实原文记载。",
         "TABOO_RULES_UNAVAILABLE": "缺少可核实的配伍依据，请咨询执业中医师。",
         "SOURCE_UNAVAILABLE": "当前知识库没有所指定的文献。",
     }.get(reason, "当前没有足够的可核验证据。")
@@ -48,18 +49,41 @@ class GroundedRagService(RagService):
             raise QaTimeout() from exc
 
     async def answer_scope(self, scope, question):
+        resolve_scope = getattr(self.coordinator, "resolve_scope", None)
+        if resolve_scope is not None:
+            scope = await resolve_scope(scope)
         decision = plan(question, scope)
         if decision.route == "REFUSE":
             return refusal("REFUSE", decision.reason)
         if unsafe(question):
             return refusal("REFUSE", "MEDICAL_ADVICE")
+        if decision.compat == "pair":
+            return await self._answer_pair(scope, question)
         data = await self.coordinator.retrieve(question, scope)
         if data["reason"] == "UPSTREAM_TIMEOUT":
             raise QaTimeout()
         if data["reason"] == "UPSTREAM_ERROR":
             raise RagUnavailable()
         records = evidence(data, include_pending=self.mode in ("local", "course-llm"))
+        # 按问题意图字段收窄 KG 证据（只问性味就不送鉴别/基原）；古籍证据不受影响。
+        wanted = [FIELDS[k] for k in requested_fields(question)]
+        records = filter_records(records, wanted)
+        missing = data.get("missing_books") or missing_books(records, decision)
         route = decision.route
+        if decision.compat == "single":
+            selected = [r for r in records if r["section"].rsplit("·", 1)[-1] == "禁忌"]
+            if data["preview"] or not selected:
+                result = refusal(route, "EVIDENCE_NOT_FOUND")
+                result["answer"] = f"当前图谱没有收录{scope.name}的配伍禁忌信息，不能据此判断。"
+                return result
+            answer = (
+                f"图谱记载，{scope.name}的配伍禁忌条目包括："
+                + "".join(r["text"].rstrip("。") + "。" for r in selected)
+                + "".join(f"[{i + 1}]" for i in range(len(selected)))
+                + "以上为药典图谱资料，仅供文献学习，个人用药请咨询医师或药师。"
+            )
+            return {"answer": answer, "citations": citations_of(selected), "refused": False,
+                    "reason": "OK", "route": route, "evidence_count": len(selected)}
         if data["preview"] or not sufficient(records, decision):
             return refusal(route, "EVIDENCE_NOT_FOUND")
         try:
@@ -80,5 +104,49 @@ class GroundedRagService(RagService):
                 reason = exc.args[0] if type(exc) is ValueError and exc.args else None
                 self.diagnostic(reason, len(records))
             return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
-        return {"answer": answer, "citations": citations, "refused": False, "reason": "OK",
+        # HYBRID 缺某本书时降级为部分回答并声明缺口，不整单拒答。
+        if missing:
+            answer += "\n\n注：当前知识库未检索到《" + "》《".join(missing) + "》中该药材的条目，以上为已核实来源的部分回答。"
+            result_reason = "PARTIAL"
+        else:
+            result_reason = "OK"
+        return {"answer": answer, "citations": citations, "refused": False, "reason": result_reason,
                     "route": route, "evidence_count": len(records)}
+
+    async def _answer_pair(self, scope, question):
+        if unsafe(question):
+            return refusal("REFUSE", "MEDICAL_ADVICE")
+        data = await self.coordinator.retrieve(question, scope)
+        if data["reason"] == "UPSTREAM_TIMEOUT":
+            raise QaTimeout()
+        if data["reason"] == "UPSTREAM_ERROR":
+            raise RagUnavailable()
+        pair = data.get("compat") or {}
+        unresolved = pair.get("unresolved") or []
+        if unresolved:
+            result = refusal("KG", "CLARIFY")
+            result["answer"] = (
+                "未能在图谱中确认" + "、".join(unresolved)
+                + "对应的药材，请确认准确药名后再核查配伍禁忌。"
+            )
+            return result
+        records = evidence(data, include_pending=False)
+        names = pair.get("names") or [scope.name]
+        if not records:
+            result = refusal("KG", "EVIDENCE_NOT_FOUND")
+            result["answer"] = (
+                "在当前图谱可核查的配伍条文中，未查到"
+                + "与".join(names)
+                + "的禁忌记录；未查到不等于可以安全同用，请咨询执业中医师或药师。"
+            )
+            return result
+        sentences = []
+        for hit, record in zip(data.get("taboo") or [], records, strict=False):
+            pair_names = hit.get("pair_names") or names
+            sentences.append(
+                f"图谱记载，{'与'.join(pair_names)}配伍时：{record['text'].rstrip('。')}。"
+                f"[{len(sentences) + 1}]"
+            )
+        answer = "".join(sentences) + "以上仅供文献学习，不能据此决定个人用药；如需用药请咨询执业中医师或药师。"
+        return {"answer": answer, "citations": citations_of(records), "refused": False,
+                "reason": "OK", "route": "KG", "evidence_count": len(records)}
