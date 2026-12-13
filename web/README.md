@@ -6,16 +6,17 @@
 
 | 文件 | 说明 |
 |---|---|
-| `index.html` | 页面结构（四个页签 + 详情弹层） |
+| `index.html` | 页面结构（五个页签 + 详情弹层） |
 | `style.css` | 淘宝风格样式（主色 `#ff5000`） |
 | `app.js` | 交互逻辑（fetch + 渲染） |
-| `dev_server.py` | **本地开发服务器**（零依赖，读 `app/services/kg` 的图谱） |
+| `dev_server.py` | **本地开发服务器**（加载图谱与古籍检索服务） |
 | `README.md` | 本文件 |
 
 ## 本地跑起来
 
 ```bash
 # 在项目根目录执行
+python -m pip install -r requirements.txt
 python web/dev_server.py            # → http://127.0.0.1:8091
 ```
 
@@ -48,7 +49,7 @@ python web/dev_server.py --port 9000
 | GET | `/api/formulas?q=&page=&size=` | 方剂列表 |
 | GET | `/api/formula/{formula_id}` | 方剂详情（含 `herb_list`） |
 | POST | `/api/recognize` | 识别（当前 mock） |
-| POST | `/api/qa` | 问答（基于图谱规则） |
+| POST | `/api/qa` | 问答，传 question 和可选的上轮 entry，返回 answer 与 citations |
 
 ## 切换到 FastAPI 后端
 
@@ -86,9 +87,23 @@ app.mount("/", StaticFiles(directory="web", html=True), name="web")
 | 项 | 说明 |
 |---|---|
 | 识别是 mock | `dev_server.py` 固定返回薄荷；真模型接入后替换 `_recognize` |
-| 问答是规则拼装 | 不含 LLM，接入后替换 `_qa` |
+| 问答 | 直接复用 Python RAG 服务，不依赖另一个 FastAPI 进程 |
 | 无鉴权 | 开发服务器不校验 token，生产需接 JWT |
 
 ## 数据规模
 
 614 药材 / 802 方剂 / 5808 节点 / 14442 边，来源《中国药典》2020 年版·一部。
+
+### 智能问答联调
+
+默认在本地用 BM25 和可选 BGE 检索古籍，展示原文、书名和章节。示例依次输入“甘草有哪些别名？”“人参的别名”“《神农本草经》怎么描述它的性味？”。打开药材卡片或输入新药名会切换范围。药典卡片与古籍证据分开展示；未指定对比维度时，古今对照默认从性味入手。
+
+若允许向模型服务发送待核片段，可在启动前设置 SN_RAG_MODE=course-llm 和 SN_LLM_API_BASE、SN_LLM_API_KEY、SN_LLM_MODEL。可能产生费用，仅用于本地开发。默认 local 不发送片段。
+
+### 古籍知识库
+
+点击书封限定书目，再次点击取消。空搜索按原顺序浏览，输入“甘草 蜜草”匹配同时出现两个词的片段。按篇名和词频排序，每页 10 条。可展开查看完整切片和编号。接口 `GET /api/classics?q=甘草&book=本草纲目&page=0`，页码从 0 开始。复用 RAG 的候选语料，无需外部模型。
+
+### 问答意图识别
+
+网页先检查安全限制和明确的意图。仅在 course-llm 模式配置模型密钥后，含糊的提问才会额外发送问题、当前药材或方剂名称及选项进行分类，可能多产生一次调用。模型只能从预设标签中选择，不能提供药名或修改检索语料。分类超时（8 秒）、无效或未配置时保留已有来源约束，无法确定的问题会请求澄清。离线模式不会调用模型。

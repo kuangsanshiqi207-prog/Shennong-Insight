@@ -6,8 +6,7 @@ const PAGE_SIZE = 24;
 const state = {
   herbs: { page: 0, q: "", tox: "", total: 0 },
   formulas: { page: 0, q: "", total: 0 },
-  currentHerb: null,
-  contextId: null,
+  selection: null,
 };
 
 /* ---------- 登录态 ---------- */
@@ -81,6 +80,8 @@ document.querySelectorAll(".tab").forEach((el) => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
     document.querySelectorAll(".tab-panel").forEach((x) => x.classList.remove("active"));
     el.classList.add("active");
+    document.getElementById("searchInput").placeholder = el.dataset.tab === "classics"
+      ? "搜索古籍片段，如：甘草 蜜草" : "搜索药材，如：人参、桑叶、地黄";
     document.getElementById("tab-" + el.dataset.tab).classList.add("active");
   });
 });
@@ -98,6 +99,11 @@ document.getElementById("libSearch").addEventListener("input", (e) => {
 
 function doSearch() {
   const q = document.getElementById("searchInput").value.trim();
+  if (document.getElementById("tab-classics").classList.contains("active")) {
+    document.getElementById("bookQuery").value = q;
+    document.getElementById("bookForm").requestSubmit();
+    return;
+  }
   if (!q) return;
   document.querySelector('.tab[data-tab="library"]').click();
   document.getElementById("libSearch").value = q;
@@ -217,7 +223,7 @@ function closeModal() { modal.classList.add("hidden"); }
 async function openHerb(herbId) {
   try {
     const data = await apiGet("/herb/" + encodeURIComponent(herbId));
-    state.currentHerb = data;
+    selectSubject({kind: "herb", name: data.name, id: herbId});
     renderHerbDetail(data);
     modal.classList.remove("hidden");
   } catch (e) {
@@ -301,6 +307,7 @@ function renderHerbDetail(h) {
 async function openFormula(formulaId) {
   try {
     const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
+    selectSubject({kind: "formula", name: f.name, id: formulaId});
     modalContent.innerHTML = `
       <div class="detail-title">${f.name}</div>
       <div class="detail-latin">出处：${f.source || "—"}</div>
@@ -395,8 +402,6 @@ recognizeBtn.addEventListener("click", async () => {
     if (!res.ok || json.code !== 0) {
       throw new Error(json.message || json.error || "HTTP " + res.status);
     }
-    const data = json.data;
-    state.contextId = data.context_id || null;
     renderRecognizeResult(json);
     recognizeStatus.textContent = "";
   } catch (e) {
@@ -462,43 +467,64 @@ const qaInput = document.getElementById("qaInput");
 document.getElementById("qaSend").addEventListener("click", askQuestion);
 qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter") askQuestion(); });
 
+const defaultHint = qaInput.placeholder;
+function selectSubject(subject) {
+  state.selection = subject;
+  document.getElementById("qaContext").hidden = !subject;
+  const formula = subject?.kind === "formula";
+  document.getElementById("qaKind").textContent = formula ? "当前方剂" : "当前药材";
+  document.getElementById("qaName").textContent = subject?.name || "";
+  document.getElementById("qaHint").textContent = formula ? "可追问组成、出处" : "可追问别名、性味、相关方剂";
+  qaInput.placeholder = !subject ? defaultHint : formula ? "例如：它由哪些药材组成？" : "例如：它有哪些别名？";
+}
+document.getElementById("qaClear").addEventListener("click", () => {
+  selectSubject(null);
+  qaInput.focus();
+});
+
 function addQaMsg(text, who, cite) {
   const div = document.createElement("div");
   div.className = "qa-msg " + who;
   div.textContent = text;
   if (cite) {
-    const s = document.createElement("span");
-    s.className = "cite";
-    s.textContent = cite;
-    div.appendChild(s);
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "查看参考来源";
+    const source = document.createElement("div");
+    source.textContent = cite;
+    details.className = "cite";
+    details.append(summary, source);
+    div.appendChild(details);
   }
   qaHistory.appendChild(div);
   qaHistory.scrollTop = qaHistory.scrollHeight;
 }
 
-function formatCitations(cites) {
-  if (!cites || !cites.length) return "";
-  return "出处：" + cites.map((c) => {
-    const head = [c.title, c.section].filter(Boolean).join("·");
-    const snip = c.snippet ? (c.snippet.length > 40 ? c.snippet.slice(0, 40) + "…" : c.snippet) : "";
-    return snip ? `${head}（${snip}）` : head;
-  }).join("；");
-}
-
 async function askQuestion() {
   const q = qaInput.value.trim();
-  if (!q) return;
+  const send = document.getElementById("qaSend");
+  if (!q || send.disabled) return;
+  send.disabled = true;
+  send.textContent = "检索中…";
   qaInput.value = "";
   addQaMsg(q, "user");
-  if (!state.contextId) {
-    addQaMsg("请先在「拍照识药」识别一张药材图片，再问我关于它的问题。", "bot");
-    return;
-  }
   try {
-    const data = await envelopePost("/qa", { context_id: state.contextId, question: q });
-    addQaMsg(data.answer || "（无回答）", "bot", formatCitations(data.citations));
+    const subject = state.selection;
+    const res = await apiPost("/qa", {
+      question: q,
+      entry: subject?.kind === "herb" ? subject.name : undefined,
+      formula_id: subject?.kind === "formula" ? subject.id : undefined,
+    });
+    const data = res.data || res;
+    if (data.entry && state.selection === subject) selectSubject({kind: "herb", name: data.entry});
+    const sources = (data.citations || []).map((c, i) =>
+      typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
+    addQaMsg(data.answer || "（无回答）", "bot", sources.join("\n\n"));
   } catch (e) {
     addQaMsg("问答服务暂不可用：" + e.message, "bot");
+  } finally {
+    send.disabled = false;
+    send.textContent = "发送";
   }
 }
 

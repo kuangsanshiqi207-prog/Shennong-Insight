@@ -3,7 +3,6 @@
 单一入口 http://127.0.0.1:8090
   默认（静态 + /api/herbs、/api/formulas 等） -> 图谱 dev_server :8091
   /api/recognize                                 -> FastAPI 真识别后端 :8000（游客/用户 JWT）
-  /api/qa                                        -> FastAPI 真问答后端 :8000（游客/用户 JWT）
   /api/auth/*                                    -> FastAPI 账号接口 :8000（透传用户 JWT）
 
 用法：
@@ -49,11 +48,6 @@ class Proxy(BaseHTTPRequestHandler):
 
         if self.path.startswith("/api/recognize"):
             url = UPSTREAM_APP + "/v1/recognize"
-            headers = {"Authorization": self.headers.get("Authorization") or f"Bearer {TOKEN}"}
-            if self.headers.get("Content-Type"):
-                headers["Content-Type"] = self.headers["Content-Type"]
-        elif self.path.startswith("/api/qa"):
-            url = UPSTREAM_APP + "/v1/qa/ask"
             headers = {"Authorization": self.headers.get("Authorization") or f"Bearer {TOKEN}"}
             if self.headers.get("Content-Type"):
                 headers["Content-Type"] = self.headers["Content-Type"]

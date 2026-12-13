@@ -1,4 +1,4 @@
-﻿"""Question answering with a session-scoped context store supplied by the caller."""
+"""Question answering with a session-scoped context store supplied by the caller."""
 import asyncio
 
 import httpx
@@ -25,7 +25,8 @@ def refusal(route, reason, count=0):
 
 
 class GroundedRagService(RagService):
-    def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=5.0, mode="strict"):
+    def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=5.0, mode="strict", diagnostic=None):
+        self.diagnostic = diagnostic
         self.mode = mode
         self.contexts = contexts
         self.coordinator = coordinator
@@ -40,13 +41,13 @@ class GroundedRagService(RagService):
                 scope = await self.contexts.resolve(context_id)
                 if scope is None:
                     raise ContextExpired()
-                result = await self._answer(scope, question.strip())
+                result = await self.answer_scope(scope, question.strip())
                 await self.contexts.record(context_id, question, result)
                 return result
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise QaTimeout() from exc
 
-    async def _answer(self, scope, question):
+    async def answer_scope(self, scope, question):
         decision = plan(question, scope)
         if decision.route == "REFUSE":
             return refusal("REFUSE", decision.reason)
@@ -73,7 +74,11 @@ class GroundedRagService(RagService):
             raise RagUnavailable() from exc
         try:
             answer, citations = validate(raw, records, decision)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as exc:
+            if self.diagnostic is not None:
+                # Never print raw model output or validation payloads.
+                reason = exc.args[0] if type(exc) is ValueError and exc.args else None
+                self.diagnostic(reason, len(records))
             return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
         return {"answer": answer, "citations": citations, "refused": False, "reason": "OK",
                     "route": route, "evidence_count": len(records)}

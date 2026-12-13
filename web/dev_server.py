@@ -24,6 +24,9 @@ sys.path.insert(0, ROOT)
 
 from app.services.kg.service import SnapshotKGService  # noqa: E402
 
+from web.classics import Classics  # noqa: E402
+from web.qa_bridge import WebQA  # noqa: E402
+
 SERVICE = SnapshotKGService()
 API = SERVICE._api
 
@@ -133,6 +136,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def _api_get(self, path, qs):
+        if path == "/api/classics":
+            try:
+                data = self.server.classics.search(qs.get("q", [""])[0].strip(),
+                                                   qs.get("book", [""])[0], qs.get("page", ["0"])[0])
+            except ValueError:
+                return self._json({"message": "INVALID_SEARCH"}, 400)
+            return self._json(data)
         if path == "/api/stats":
             return self._json({"herbs": len(HERBS), "formulas": len(FORMULAS)})
 
@@ -225,43 +235,27 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def _qa(self, payload):
-        question = (payload.get("question") or "").strip()
-        herb_id = payload.get("herb_id")
-        if not question:
-            return self._json({"code": 400, "message": "EMPTY_QUESTION"}, 400)
-
-        # 问题里的药材名优先
-        hits = [h for h in HERBS if h["name"] and len(h["name"]) >= 2 and h["name"] in question]
-        herb = max(hits, key=lambda h: len(h["name"])) if hits else None
-        if not herb and herb_id:
-            herb = HERB_BY_ID.get(herb_id)
-
-        if herb:
-            card = asyncio.run(SERVICE.get_card(herb["id"]))
-            answer = (
-                f"关于「{card['name']}」：\n"
-                f"· 性味：{card.get('nature') or '暂无'}\n"
-                f"· 功效：{'、'.join(card.get('effects') or []) or '暂无'}\n"
-                f"· 主治：{'、'.join(card.get('indications') or []) or '暂无'}\n"
-            )
-            if card.get("contraindications"):
-                answer += f"· 注意：{'；'.join(card['contraindications'])}\n"
-            answer += "\n（依据《中国药典》2020年版·一部；具体用药请咨询执业中医师。）"
-            citation = f"《中国药典》2020年版·一部·{card['name']}"
-        else:
-            answer = "暂时没能在图谱中找到与问题对应的药材。可以试试直接说出药材名。"
-            citation = ""
-
-        self._json({
-            "code": 0, "message": "ok",
-            "data": {
-                "answer": answer, "citations": [citation] if citation else [],
-                "refused": False, "reason": "",
-                "route": "KG" if herb else "REFUSE",
-                "evidence_count": 1 if herb else 0,
-            },
-            "request_id": uuid.uuid4().hex, "timestamp": "",
-        })
+        if not isinstance(payload, dict) or not isinstance(payload.get("question"), str):
+            return self._json({"message": "INVALID_QUESTION"}, 400)
+        question = payload["question"].strip()
+        if not 1 <= len(question) <= 200:
+            return self._json({"message": "INVALID_QUESTION"}, 400)
+        previous = payload.get("entry")
+        if not isinstance(previous, str):
+            previous = HERB_BY_ID.get(str(payload.get("herb_id")), {}).get("name")
+        try:
+            if payload.get("formula_id") is not None:
+                formula = FORMULA_BY_ID.get(str(payload["formula_id"]))
+                if not formula:
+                    return self._json({"message": "UNKNOWN_FORMULA"}, 400)
+                data = asyncio.run(self.server.qa.ask_formula(question, formula_detail(formula)))
+            else:
+                data = asyncio.run(self.server.qa.ask(question, previous))
+        except Exception:
+            import logging
+            logging.exception("Web QA failed")
+            return self._json({"message": "QA_UNAVAILABLE"}, 503)
+        self._json({"code": 0, "message": "ok", "data": data, "request_id": uuid.uuid4().hex})
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), fmt % args))
@@ -274,6 +268,8 @@ def main():
     args = ap.parse_args()
 
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
+    httpd.qa = WebQA(SERVICE, HERBS)
+    httpd.classics = Classics(httpd.qa.engine)
     print(f"[神农智鉴 web] http://{args.host}:{args.port}")
     try:
         httpd.serve_forever()
