@@ -46,18 +46,21 @@ class OnnxRecognitionService:
         text: str | None = None,
         top_k: int = 3,
     ) -> RecognizeResult:
-        """四步：预处理 → 推理 → 后处理 → 判定。"""
+        """预处理 → 推理 → 置信度加权融合 → 判定（C1 单图 / C2 多图融合）。"""
         started = time.perf_counter()
         tensor = self._preprocess(images)
         logits = await self.engine.infer(tensor)
-        results = self._postprocess(logits, top_k)
+        probs = np.atleast_2d(self._softmax(np.asarray(logits, dtype=np.float32)))
+        fused, weights, fusion_degraded = self._fuse(probs)
+        results = self._top_k(fused, top_k)
         refused, reason = self._decide(results)
-        per_image = self._per_image(images, results)
+        per_image = self._per_image(probs, weights, top_k)
         return {
             "refused": refused,
             "reason": reason,
             "results": results,
             "per_image": per_image,
+            "fusion_degraded": fusion_degraded,
             "model_version": self.engine.model_version,
             "latency_ms": int((time.perf_counter() - started) * 1000),
         }
@@ -95,12 +98,33 @@ class OnnxRecognitionService:
         top = (h - size) // 2
         return img.crop((left, top, left + size, top + size))
 
-    def _postprocess(self, logits: Any, top_k: int) -> list[Candidate]:
-        """logits (N,C) → Top-K 候选列表。"""
-        probs = self._softmax(np.asarray(logits, dtype=np.float32))
-        fused = probs.mean(axis=0) if probs.ndim == 2 else probs  # 多图融合：v0 简单平均
-        top_k = max(1, min(top_k, len(fused)))
-        order = np.argsort(fused)[::-1][:top_k]
+    def _fuse(self, probs: np.ndarray) -> tuple[np.ndarray, list[float], bool]:
+        """C2 置信度加权融合：每图权重 = 该图 top-1 置信度，加权平均得融合概率。
+
+        返回 (融合概率向量, 各图权重, fusion_degraded)。
+        - 单图：无融合，权重 [1.0]，fusion_degraded=True。
+        - 多图 top-1 类分歧且融合置信度反而不如最好单图：回退最好单图，fusion_degraded=True。
+        """
+        n = probs.shape[0]
+        if n == 1:
+            return probs[0], [1.0], True
+
+        top1_conf = [float(np.max(p)) for p in probs]
+        total = sum(top1_conf)
+        weights = [w / total for w in top1_conf] if total > 0 else [1.0 / n] * n
+        fused = np.sum(np.asarray(weights, dtype=np.float32)[:, None] * probs, axis=0)
+
+        per_image_top1 = [int(np.argmax(p)) for p in probs]
+        if len(set(per_image_top1)) > 1 and float(np.max(fused)) < max(top1_conf):
+            best = int(np.argmax(top1_conf))
+            return probs[best], [1.0 if i == best else 0.0 for i in range(n)], True
+
+        return fused, weights, False
+
+    def _top_k(self, probs: np.ndarray, top_k: int) -> list[Candidate]:
+        """概率向量 → Top-K 候选列表。"""
+        top_k = max(1, min(top_k, len(probs)))
+        order = np.argsort(probs)[::-1][:top_k]
         results: list[Candidate] = []
         for idx in order:
             label = self.labels[int(idx)]
@@ -108,7 +132,7 @@ class OnnxRecognitionService:
                 "plant_id": label["plant_id"],
                 "herb_id": label.get("herb_id"),
                 "name": label.get("name", ""),
-                "confidence": round(float(fused[idx]), 4),
+                "confidence": round(float(probs[idx]), 4),
                 "part": label.get("part"),
             })
         return results
@@ -126,6 +150,13 @@ class OnnxRecognitionService:
             return (False, None)
         return (True, "LOW_CONFIDENCE")
 
-    def _per_image(self, images: list[bytes], results: list[Candidate]) -> list[PerImage]:
-        """单图结果（v0：各图复用融合结果，多图逐图推理留待 C2）。"""
-        return [{"image_id": str(i), "results": results} for i in range(len(images))]
+    def _per_image(self, probs: np.ndarray, weights: list[float], top_k: int) -> list[PerImage]:
+        """逐图单图结果 + 融合权重（S2：可解释的融合依据）。"""
+        return [
+            {
+                "image_id": str(i),
+                "results": self._top_k(probs[i], top_k),
+                "weight": round(weights[i], 4),
+            }
+            for i in range(probs.shape[0])
+        ]

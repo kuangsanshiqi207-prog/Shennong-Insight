@@ -20,10 +20,11 @@ class Candidate(TypedDict):
 
 
 class PerImage(TypedDict):
-    """单图结果，供前端解释融合权重。"""
+    """单图结果 + 融合权重，供前端解释融合依据（S2）。"""
 
     image_id: str
     results: list[Candidate]
+    weight: float
 
 
 class RecognizeResult(TypedDict):
@@ -33,6 +34,7 @@ class RecognizeResult(TypedDict):
     reason: str | None           # LOW_CONFIDENCE | NOT_IN_VOCAB | NOT_A_HERB
     results: list[Candidate]     # 候选列表，按置信度降序，最多 3 个
     per_image: list[PerImage]
+    fusion_degraded: bool        # 融合是否降级（单图 / 强分歧回退到最好单图）
     model_version: str
     latency_ms: int
 

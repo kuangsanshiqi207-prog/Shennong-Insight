@@ -42,14 +42,17 @@ class MockRecognitionService:
     ) -> RecognizeResult:
         started = time.perf_counter()
         results = [_MINT, _OCTMINT][: max(1, min(top_k, 2))]
+        n = len(images)
+        weight = round(1.0 / n, 4) if n else 0.0
         per_image: list[PerImage] = [
-            {"image_id": str(i), "results": results} for i in range(len(images))
+            {"image_id": str(i), "results": results, "weight": weight} for i in range(n)
         ]
         return {
             "refused": False,
             "reason": None,
             "results": results,
             "per_image": per_image,
+            "fusion_degraded": n <= 1,
             "model_version": "mock-0.1",
             "latency_ms": int((time.perf_counter() - started) * 1000),
         }

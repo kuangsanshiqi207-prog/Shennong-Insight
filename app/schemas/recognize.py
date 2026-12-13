@@ -15,6 +15,7 @@ class RecognizeCandidate(BaseModel):
 class PerImage(BaseModel):
     image_id: str
     results: list[RecognizeCandidate]
+    weight: float = 0.0
 
 
 class HerbCard(BaseModel):
@@ -50,6 +51,7 @@ class RecognizeData(BaseModel):
     reason: str | None = None
     results: list[RecognizeCandidate]
     per_image: list[PerImage]
+    fusion_degraded: bool = False
     model_version: str
     latency_ms: int
     context_id: str | None = None
