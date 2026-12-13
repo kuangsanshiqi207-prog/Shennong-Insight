@@ -31,6 +31,8 @@ document.querySelectorAll(".tab").forEach((el) => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
     document.querySelectorAll(".tab-panel").forEach((x) => x.classList.remove("active"));
     el.classList.add("active");
+    document.getElementById("searchInput").placeholder = el.dataset.tab === "classics"
+      ? "搜索古籍片段，如：甘草 蜜草" : "搜索药材，如：人参、桑叶、地黄";
     document.getElementById("tab-" + el.dataset.tab).classList.add("active");
   });
 });
@@ -48,6 +50,11 @@ document.getElementById("libSearch").addEventListener("input", (e) => {
 
 function doSearch() {
   const q = document.getElementById("searchInput").value.trim();
+  if (document.getElementById("tab-classics").classList.contains("active")) {
+    document.getElementById("bookQuery").value = q;
+    document.getElementById("bookForm").requestSubmit();
+    return;
+  }
   if (!q) return;
   document.querySelector('.tab[data-tab="library"]').click();
   document.getElementById("libSearch").value = q;

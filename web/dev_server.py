@@ -24,6 +24,7 @@ sys.path.insert(0, ROOT)
 
 from app.services.kg.service import SnapshotKGService  # noqa: E402
 
+from web.classics import Classics  # noqa: E402
 from web.qa_bridge import WebQA  # noqa: E402
 
 SERVICE = SnapshotKGService()
@@ -135,6 +136,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def _api_get(self, path, qs):
+        if path == "/api/classics":
+            try:
+                data = self.server.classics.search(qs.get("q", [""])[0].strip(),
+                                                   qs.get("book", [""])[0], qs.get("page", ["0"])[0])
+            except ValueError:
+                return self._json({"message": "INVALID_SEARCH"}, 400)
+            return self._json(data)
         if path == "/api/stats":
             return self._json({"herbs": len(HERBS), "formulas": len(FORMULAS)})
 
@@ -261,6 +269,7 @@ def main():
 
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     httpd.qa = WebQA(SERVICE, HERBS)
+    httpd.classics = Classics(httpd.qa.engine)
     print(f"[神农智鉴 web] http://{args.host}:{args.port}")
     try:
         httpd.serve_forever()

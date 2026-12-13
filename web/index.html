@@ -28,6 +28,7 @@
     <a class="tab active" data-tab="recognize">📷 拍照识药</a>
     <a class="tab" data-tab="library">🌿 药材库</a>
     <a class="tab" data-tab="formula">💊 方剂</a>
+    <a class="tab" data-tab="classics">📚 知识库</a>
     <a class="tab" data-tab="qa">💬 智能问答</a>
   </div>
 </nav>
@@ -98,6 +99,19 @@
     </div>
   </section>
 
+  <section id="tab-classics" class="tab-panel">
+    <div class="section-head"><h2>古籍知识库</h2><span id="bookCount"></span></div>
+    <div id="bookShelf" role="group" aria-label="选择古籍"></div>
+    <form id="bookForm" role="search">
+      <input id="bookQuery" type="search" aria-label="搜索古籍片段" maxlength="100" placeholder="搜索药名、篇名或原文，多个关键词用空格分隔">
+      <button type="submit">搜索</button>
+    </form>
+    <div class="book-tools"><button id="bookReset">全部古籍</button><span id="bookStatus" role="status"></span></div>
+    <div id="bookHits"></div>
+    <div id="bookPager" hidden><button id="bookPrev">上一页</button><span id="bookPage"></span><button id="bookNext">下一页</button></div>
+    <p class="book-note">展示系统收录的古籍切片，非完整校勘本。原文可能有缺字，版本与授权待核，仅供本地学习参考。</p>
+  </section>
+
   <!-- ========== 问答 ========== -->
   <section id="tab-qa" class="tab-panel">
     <div class="section-head"><h2>智能问答</h2></div>
@@ -129,9 +143,10 @@
 
 <footer class="footer">
   <p>本结果仅供学习参考，不构成诊疗建议。</p>
-  <p class="muted">数据来源：《中国药典》2020年版·一部</p>
+  <p class="muted">数据来源：《中国药典》2020年版·一部及七本古籍</p>
 </footer>
 
 <script src="app.js"></script>
+<script src="classics.js"></script>
 </body>
 </html>
