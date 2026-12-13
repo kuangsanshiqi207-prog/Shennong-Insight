@@ -1,6 +1,5 @@
 # 统一换行符，避免 Windows/Linux 来回改整文件
 * text=auto eol=lf
-
 # 二进制文件不做文本转换
 *.png binary
 *.jpg binary
@@ -8,6 +7,6 @@
 *.doc binary
 *.pptx binary
 *.xlsx binary
-
 # Preserve original GB18030 bytes for SHA-256 verification
 ops/data/raw/classics/*.txt binary
+*.onnx filter=lfs diff=lfs merge=lfs -text
