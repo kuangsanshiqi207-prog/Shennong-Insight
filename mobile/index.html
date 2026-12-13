@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f7d5d">
+<title>神农智鉴 · 移动端</title>
+<style>
+  :root{
+    --green:#2f7d5d; --green-d:#25684c; --green-l:#e6f0ec;
+    --red:#c0392b; --amber:#b9770e; --bg:#f4f6f5;
+    --card:#ffffff; --line:#e6ebe8; --muted:#8a938e; --text:#22302a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--text); font-size:15px; line-height:1.6;
+  }
+  .app{max-width:520px; margin:0 auto; min-height:100vh; display:flex; flex-direction:column;}
+
+  /* 顶栏 */
+  header{
+    position:sticky; top:0; z-index:10; background:var(--green); color:#fff;
+    padding:calc(env(safe-area-inset-top,0px) + 12px) 16px 12px;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  header h1{font-size:17px; margin:0; font-weight:600;}
+  header .who{font-size:13px; opacity:.95; cursor:pointer;}
+
+  /* 主区 */
+  main{flex:1; padding:16px 16px calc(70px + env(safe-area-inset-bottom,0px));}
+  .screen{display:none;}
+  .screen.active{display:block;}
+
+  .card{background:var(--card); border-radius:12px; padding:16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.04);}
+  .hint{color:var(--muted); font-size:13px; margin:0 0 12px;}
+
+  /* 按钮 */
+  .btn{display:block; width:100%; border:none; border-radius:10px; padding:13px; font-size:16px;
+       font-weight:600; cursor:pointer; background:var(--green); color:#fff;}
+  .btn:disabled{background:#b9c4be; cursor:not-allowed;}
+  .btn.ghost{background:var(--green-l); color:var(--green-d);}
+  .btn.secondary{background:#fff; color:var(--green-d); border:1px solid var(--green);}
+  .row{display:flex; gap:10px;}
+  .row .btn{flex:1;}
+
+  /* 图片选择 */
+  .picker{display:flex; gap:10px; margin-bottom:12px;}
+  .thumbs{display:flex; flex-wrap:wrap; gap:8px; margin:12px 0;}
+  .thumb{position:relative; width:72px; height:72px; border-radius:8px; overflow:hidden; border:1px solid var(--line);}
+  .thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+  .thumb .x{position:absolute; top:0; right:0; width:20px; height:20px; line-height:20px; text-align:center;
+            background:rgba(0,0,0,.55); color:#fff; font-size:13px; cursor:pointer;}
+
+  .field{display:flex; justify-content:space-between; gap:12px; padding:6px 0; font-size:14px;}
+  .field .k{color:var(--muted); flex-shrink:0;}
+  .field .v{text-align:right;}
+  .chips{display:flex; flex-wrap:wrap; gap:6px;}
+  .chip{background:var(--green-l); color:var(--green-d); border-radius:6px; padding:2px 9px; font-size:13px;}
+  .chip.warn{background:#fdecea; color:var(--red);}
+
+  /* 结果候选 */
+  .cand{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line);}
+  .cand:last-child{border-bottom:none;}
+  .cand .nm{font-weight:600; min-width:56px;}
+  .cand .pt{color:var(--muted); font-size:12px; min-width:40px;}
+  .bar{flex:1; height:8px; background:var(--line); border-radius:5px; overflow:hidden;}
+  .bar .fill{height:100%; background:var(--green); border-radius:5px;}
+  .cand .pct{font-size:13px; color:var(--green-d); min-width:52px; text-align:right;}
+
+  .top1{background:var(--green-l); border-radius:12px; padding:16px; text-align:center; margin-bottom:12px;}
+  .top1 .big{font-size:26px; font-weight:700; color:var(--green-d);}
+  .top1 .sub{color:var(--muted); font-size:13px; margin-top:2px;}
+
+  .notice{background:#fdecea; color:var(--red); border-radius:10px; padding:14px; font-size:14px;}
+
+  /* 问答 */
+  .ctx{display:flex; align-items:center; justify-content:space-between; background:var(--green-l);
+       border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:14px;}
+  .ctx .lbl{color:var(--muted);}
+  .chat{display:flex; flex-direction:column; gap:10px; margin-bottom:12px;}
+  .msg{max-width:82%; padding:10px 13px; border-radius:12px; font-size:14px; white-space:pre-wrap; word-break:break-word;}
+  .msg.user{align-self:flex-end; background:var(--green); color:#fff; border-bottom-right-radius:4px;}
+  .msg.bot{align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:4px;}
+  .cite{margin-top:8px; font-size:12px; color:var(--muted); border-left:3px solid var(--green); padding-left:8px;}
+  .cite b{color:var(--text);}
+  .refused{background:#fdecea; color:var(--red);}
+
+  .composer{display:flex; gap:8px;}
+  .composer input{flex:1; border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; outline:none;}
+  .composer input:focus{border-color:var(--green);}
+  .composer button{width:76px; border:none; border-radius:10px; background:var(--green); color:#fff; font-size:15px; cursor:pointer;}
+  .composer button:disabled{background:#b9c4be;}
+
+  /* 我的 */
+  .profile{text-align:center; padding:20px 16px;}
+  .avatar{width:64px; height:64px; border-radius:50%; background:var(--green); color:#fff; font-size:28px;
+          line-height:64px; margin:0 auto 10px;}
+  .profile .name{font-size:18px; font-weight:600;}
+  .profile .acct{color:var(--muted); font-size:13px;}
+
+  /* 底部导航 */
+  nav.tabbar{position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--line);
+             display:flex; padding-bottom:env(safe-area-inset-bottom,0px); z-index:10; max-width:520px; margin:0 auto;}
+  nav.tabbar button{flex:1; background:none; border:none; padding:10px 0; font-size:13px; color:var(--muted); cursor:pointer;}
+  nav.tabbar button.active{color:var(--green); font-weight:700;}
+
+  /* 弹层 */
+  .mask{position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:50; padding:24px;}
+  .mask.show{display:flex;}
+  .dialog{background:#fff; border-radius:14px; padding:22px; width:100%; max-width:360px;}
+  .dialog h2{margin:0 0 16px; font-size:18px;}
+  .dialog input{width:100%; border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; margin-bottom:12px; outline:none;}
+  .dialog input:focus{border-color:var(--green);}
+  .dialog .err{color:var(--red); font-size:13px; margin-bottom:10px; min-height:18px;}
+  .dialog .switch{color:var(--green); font-size:14px; text-align:center; cursor:pointer; margin-top:12px;}
+  .muted{color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>神农智鉴</h1>
+    <span class="who" id="headerWho"></span>
+  </header>
+
+  <main>
+    <!-- 识别 -->
+    <section id="screen-recognize" class="screen active">
+      <div class="card">
+        <p class="hint">拍摄或选择中药材照片（最多 4 张）</p>
+        <div class="row">
+          <button class="btn secondary" id="btnCamera">拍照</button>
+          <button class="btn secondary" id="btnGallery">相册多选</button>
+        </div>
+        <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+        <input type="file" id="galleryInput" accept="image/*" multiple hidden>
+        <div class="thumbs" id="thumbs"></div>
+        <div class="field">
+          <span class="k">返回数量 top_k</span>
+          <select id="topK" style="padding:6px 10px;border-radius:8px;border:1px solid var(--line);">
+            <option value="1">1</option>
+            <option value="3" selected>3</option>
+            <option value="5">5</option>
+            <option value="10">10</option>
+          </select>
+        </div>
+        <button class="btn" id="btnRecognize" disabled>开始识别</button>
+        <p class="hint" id="recognizeStatus" style="margin-top:10px;"></p>
+      </div>
+      <div id="recognizeResult"></div>
+    </section>
+
+    <!-- 问答 -->
+    <section id="screen-qa" class="screen">
+      <div class="ctx" id="qaCtx">
+        <span>当前药材：<b id="qaHerb">尚未识别</b></span>
+        <span class="muted" style="font-size:12px;" id="qaCtxId"></span>
+      </div>
+      <div class="chat" id="chat"></div>
+      <div class="composer">
+        <input id="qaInput" placeholder="输入追问，如：它有哪些禁忌？">
+        <button id="qaSend">发送</button>
+      </div>
+    </section>
+
+    <!-- 我的 -->
+    <section id="screen-me" class="screen">
+      <div id="meArea"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="recognize" class="active">识别</button>
+    <button data-tab="qa">问答</button>
+    <button data-tab="me">我的</button>
+  </nav>
+</div>
+
+<!-- 登录/注册弹层 -->
+<div class="mask" id="authMask">
+  <div class="dialog">
+    <h2 id="authTitle">登录</h2>
+    <input id="authAccount" placeholder="账号（字母/数字/下划线）" autocomplete="username">
+    <input id="authPassword" type="password" placeholder="密码（至少 6 位）" autocomplete="current-password">
+    <input id="authNickname" placeholder="昵称（注册时选填）" hidden>
+    <div class="err" id="authError"></div>
+    <button class="btn" id="authSubmit">登录</button>
+    <div class="switch" id="authSwitch">还没有账号？立即注册</div>
+  </div>
+</div>
+
+<script>
+/* ================= 基础 ================= */
+const API = "/v1";
+const TOKEN_KEY = "sn_mobile_token";
+const USER_KEY = "sn_mobile_user";
+
+const state = { files: [], lastContext: null, lastHerb: null, authMode: "login", chat: [] };
+
+const token = () => localStorage.getItem(TOKEN_KEY) || "";
+const user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; } };
+function setAuth(t, u) { localStorage.setItem(TOKEN_KEY, t); localStorage.setItem(USER_KEY, JSON.stringify(u)); renderMe(); }
+function clearAuth() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); renderMe(); }
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+/* 信封接口：后端成功码 code===0，data 为载荷 */
+async function call(path, { method = "POST", json, form } = {}) {
+  const opt = { method, headers: {} };
+  if (token()) opt.headers["Authorization"] = "Bearer " + token();
+  if (form) { opt.body = form; }            // FormData：交给浏览器自动设 multipart 边界
+  else { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(json || {}); }
+  let res, data;
+  try {
+    res = await fetch(API + path, opt);
+    data = await res.json();
+  } catch (e) {
+    throw new Error("网络或服务不可用");
+  }
+  if (!res.ok || !data || data.code !== 0) {
+    throw new Error((data && (data.message || data.error)) || ("HTTP " + res.status));
+  }
+  return data.data;
+}
+
+function toast(msg) {
+  const el = document.getElementById("recognizeStatus");
+  el.textContent = msg;
+  el.style.color = "var(--red)";
+  setTimeout(() => { el.style.color = ""; }, 3000);
+}
+
+/* ================= Tab ================= */
+document.querySelectorAll("nav.tabbar button").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll("nav.tabbar button").forEach(x => x.classList.remove("active"));
+    document.querySelectorAll(".screen").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    document.getElementById("screen-" + b.dataset.tab).classList.add("active");
+    if (b.dataset.tab === "qa") renderChat();
+  });
+});
+function goto(tab) { document.querySelector(`nav.tabbar button[data-tab="${tab}"]`).click(); }
+
+/* ================= 识别 ================= */
+const thumbs = document.getElementById("thumbs");
+document.getElementById("btnCamera").addEventListener("click", () => document.getElementById("cameraInput").click());
+document.getElementById("btnGallery").addEventListener("click", () => document.getElementById("galleryInput").click());
+document.getElementById("cameraInput").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
+document.getElementById("galleryInput").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
+
+function addFiles(list) {
+  for (const f of list) {
+    if (!f.type.startsWith("image/")) { toast("请选择图片文件"); continue; }
+    if (state.files.length >= 4) { toast("最多 4 张图片"); break; }
+    state.files.push(f);
+  }
+  renderThumbs();
+}
+function renderThumbs() {
+  thumbs.innerHTML = "";
+  state.files.forEach((f, i) => {
+    const d = document.createElement("div");
+    d.className = "thumb";
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(f);
+    const x = document.createElement("span");
+    x.className = "x"; x.textContent = "×";
+    x.addEventListener("click", () => { state.files.splice(i, 1); renderThumbs(); });
+    d.append(img, x);
+    thumbs.appendChild(d);
+  });
+  document.getElementById("btnRecognize").disabled = state.files.length === 0;
+}
+
+document.getElementById("btnRecognize").addEventListener("click", async () => {
+  if (!token()) { toast("请先到「我的」登录"); goto("me"); return; }
+  const btn = document.getElementById("btnRecognize");
+  const status = document.getElementById("recognizeStatus");
+  btn.disabled = true; status.style.color = ""; status.textContent = "识别中…";
+
+  const fd = new FormData();
+  for (const f of state.files) fd.append("files", f, f.name);
+  fd.append("top_k", document.getElementById("topK").value);
+
+  try {
+    const data = await call("/recognize", { method: "POST", form: fd });
+    status.textContent = "";
+    renderRecognize(data);
+  } catch (e) {
+    status.textContent = "识别失败：" + e.message;
+  } finally {
+    btn.disabled = state.files.length === 0;
+  }
+});
+
+function chips(arr) {
+  if (!arr || !arr.length) return '<span class="muted">暂无</span>';
+  return '<div class="chips">' + arr.map(x => `<span class="chip">${esc(x)}</span>`).join("") + "</div>";
+}
+
+function renderRecognize(d) {
+  const box = document.getElementById("recognizeResult");
+
+  if (d.refused) {
+    state.lastContext = null; state.lastHerb = null;
+    box.innerHTML = `<div class="notice">未能识别：${esc(d.reason || "置信度不足")}</div>`;
+    return;
+  }
+
+  const results = d.results || [];
+  const card = d.card;
+  state.lastContext = d.context_id || null;
+  state.lastHerb = (card && card.name) || (results[0] && results[0].name) || null;
+  updateQaCtx();
+
+  const top = results[0];
+  box.innerHTML = `
+    ${top ? `<div class="top1"><div class="big">${esc(top.name)}</div>
+      <div class="sub">置信度 ${(top.confidence * 100).toFixed(1)}% · 用时 ${d.latency_ms || 0}ms</div></div>` : ""}
+
+    ${results.length ? `<div class="card"><h3 style="margin:0 0 6px;">候选列表</h3>
+      ${results.map(r => `
+        <div class="cand">
+          <span class="nm">${esc(r.name)}</span>
+          <span class="pt">${esc(r.part || "")}</span>
+          <div class="bar"><div class="fill" style="width:${(r.confidence * 100).toFixed(0)}%"></div></div>
+          <span class="pct">${(r.confidence * 100).toFixed(1)}%</span>
+        </div>`).join("")}
+    </div>` : ""}
+
+    ${card ? `<div class="card">
+      <h3 style="margin:0 0 6px;">${esc(card.name)}${card.latin_name ? ` <span class="muted" style="font-size:13px">${esc(card.latin_name)}</span>` : ""}</h3>
+      ${card.toxic ? `<div class="chips" style="margin-bottom:8px;"><span class="chip warn">${esc(card.toxicity || "有毒")}</span></div>` : ""}
+      <div class="field"><span class="k">性味</span><span class="v">${esc(card.nature || "—")}</span></div>
+      <div class="field"><span class="k">归经</span><span class="v">${(card.meridian || []).join("、") || "—"}</span></div>
+      <div class="field"><span class="k">功效</span></div>${chips(card.effects)}
+      <div class="field" style="margin-top:8px;"><span class="k">主治</span></div>${chips(card.indications)}
+      ${(card.contraindications || []).length ? `<div class="field" style="margin-top:8px;"><span class="k">禁忌</span></div><div class="chips">${card.contraindications.map(x => `<span class="chip warn">${esc(x)}</span>`).join("")}</div>` : ""}
+      ${card.source ? `<div class="field"><span class="k">来源</span><span class="v">${esc(card.source)}</span></div>` : ""}
+      ${d.context_id ? `<button class="btn ghost" style="margin-top:12px;" id="btnFollow">去追问这味药 →</button>` : ""}
+    </div>` : ""}
+  `;
+
+  const follow = document.getElementById("btnFollow");
+  if (follow) follow.addEventListener("click", () => goto("qa"));
+}
+
+/* ================= 问答 ================= */
+function updateQaCtx() {
+  document.getElementById("qaHerb").textContent = state.lastHerb || "尚未识别";
+  document.getElementById("qaCtxId").textContent = state.lastContext ? "上下文已就绪" : "";
+}
+
+function addMsg(text, who, opts) {
+  state.chat.push(Object.assign({ text, who }, opts || {}));
+  renderChat();
+}
+function renderChat() {
+  const box = document.getElementById("chat");
+  if (!state.chat.length) {
+    box.innerHTML = `<div class="msg bot">识别一株药材后，可在这里针对它追问性味、主治、禁忌等。</div>`;
+    return;
+  }
+  box.innerHTML = state.chat.map(m => {
+    const cls = m.refused ? " refused" : "";
+    const cite = m.citeHtml || "";
+    return `<div class="msg ${m.who}${cls}">${esc(m.text)}${cite}</div>`;
+  }).join("");
+  box.scrollTop = box.scrollHeight;
+}
+
+async function askQuestion() {
+  const input = document.getElementById("qaInput");
+  const q = input.value.trim();
+  const send = document.getElementById("qaSend");
+  if (!q) return;
+  if (!token()) { toast("请先到「我的」登录"); goto("me"); return; }
+  if (!state.lastContext) { toast("请先到「识别」拍照识别"); goto("recognize"); return; }
+
+  addMsg(q, "user");
+  input.value = ""; send.disabled = true;
+  try {
+    const d = await call("/qa/ask", { method: "POST", json: { context_id: state.lastContext, question: q } });
+    if (d.refused) {
+      addMsg("（未回答）" + (d.reason || ""), "bot", { refused: true });
+    } else {
+      const cites = (d.citations || []).map((c, i) =>
+        `<div class="cite"><b>[${i + 1}] 《${esc(c.title)}》${esc(c.section || "")}</b><br>${esc(c.snippet || "")}</div>`).join("");
+      addMsg(d.answer || "（无回答）", "bot", { citeHtml: cites });
+    }
+  } catch (e) {
+    addMsg("问答失败：" + e.message, "bot");
+  } finally {
+    send.disabled = false;
+  }
+}
+
+document.getElementById("qaSend").addEventListener("click", askQuestion);
+document.getElementById("qaInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) askQuestion(); });
+
+/* ================= 我的 / 登录 ================= */
+function renderMe() {
+  const area = document.getElementById("meArea");
+  const u = user();
+  document.getElementById("headerWho").textContent = u ? (u.nickname || u.account) : "未登录";
+  if (u && token()) {
+    area.innerHTML = `
+      <div class="card profile">
+        <div class="avatar">${esc((u.nickname || u.account).charAt(0).toUpperCase())}</div>
+        <div class="name">${esc(u.nickname || u.account)}</div>
+        <div class="acct">账号：${esc(u.account)} · ${esc(u.role || "user")}</div>
+        <button class="btn ghost" style="margin-top:16px;" id="btnLogout">退出登录</button>
+      </div>`;
+    document.getElementById("btnLogout").addEventListener("click", doLogout);
+  } else {
+    area.innerHTML = `
+      <div class="card">
+        <p class="hint">登录后可拍照识别药材，并针对识别结果追问。</p>
+        <div class="row">
+          <button class="btn" id="btnLogin">登录</button>
+          <button class="btn secondary" id="btnRegister">注册</button>
+        </div>
+      </div>`;
+    document.getElementById("btnLogin").addEventListener("click", () => openAuth("login"));
+    document.getElementById("btnRegister").addEventListener("click", () => openAuth("register"));
+  }
+}
+
+const authMask = document.getElementById("authMask");
+function openAuth(mode) {
+  state.authMode = mode;
+  const isLogin = mode === "login";
+  document.getElementById("authTitle").textContent = isLogin ? "登录" : "注册";
+  document.getElementById("authSubmit").textContent = isLogin ? "登录" : "注册并登录";
+  document.getElementById("authNickname").hidden = isLogin;
+  document.getElementById("authSwitch").textContent = isLogin ? "还没有账号？立即注册" : "已有账号？去登录";
+  document.getElementById("authError").textContent = "";
+  document.getElementById("authAccount").value = "";
+  document.getElementById("authPassword").value = "";
+  document.getElementById("authNickname").value = "";
+  authMask.classList.add("show");
+  document.getElementById("authAccount").focus();
+}
+document.getElementById("authSwitch").addEventListener("click", () => openAuth(state.authMode === "login" ? "register" : "login"));
+authMask.addEventListener("click", e => { if (e.target === authMask) authMask.classList.remove("show"); });
+
+document.getElementById("authSubmit").addEventListener("click", async () => {
+  const account = document.getElementById("authAccount").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const nickname = document.getElementById("authNickname").value.trim();
+  const err = document.getElementById("authError");
+  err.textContent = "";
+  try {
+    const payload = state.authMode === "login"
+      ? { account, password }
+      : { account, password, nickname: nickname || null };
+    const data = await call(state.authMode === "login" ? "/auth/login" : "/auth/register", { json: payload });
+    setAuth(data.token, data.user);
+    authMask.classList.remove("show");
+  } catch (e) {
+    err.textContent = e.message;
+  }
+});
+
+async function doLogout() {
+  try { await call("/auth/logout", { json: {} }); } catch (e) { /* token 已失效也照常清本地 */ }
+  clearAuth();
+}
+
+/* ================= 启动 ================= */
+renderMe();
+updateQaCtx();
+renderChat();
+</script>
+</body>
+</html>
