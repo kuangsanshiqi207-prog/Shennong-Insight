@@ -149,6 +149,13 @@ class Handler(BaseHTTPRequestHandler):
             headers = {"Authorization": self.headers.get("Authorization") or f"Bearer {TOKEN}"}
             if self.headers.get("Content-Type"):
                 headers["Content-Type"] = self.headers["Content-Type"]
+        elif self.path.startswith("/api/qa"):
+            # 智能问答统一走 FastAPI 正式链路 /v1/qa/ask（与移动端一致），
+            # 不再走本地 qa_bridge 的旧编排，避免两套通路结果不一致。
+            url = UPSTREAM_APP + "/v1/qa/ask"
+            headers = {"Authorization": self.headers.get("Authorization") or f"Bearer {TOKEN}"}
+            if self.headers.get("Content-Type"):
+                headers["Content-Type"] = self.headers["Content-Type"]
         else:  # /api/auth/*
             url = UPSTREAM_APP + "/v1/auth/" + self.path[len("/api/auth/"):]
             headers = {k: v for k, v in self.headers.items()
@@ -241,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"code": 404, "message": "NOT_FOUND"}, 404)
 
     def do_POST(self):
-        if self.path.startswith("/api/recognize") or self.path.startswith("/api/auth/"):
+        if self.path.startswith("/api/recognize") or self.path.startswith("/api/auth/") or self.path.startswith("/api/qa"):
             return self._forward_to_app("POST")
 
         parsed = urlparse(self.path)

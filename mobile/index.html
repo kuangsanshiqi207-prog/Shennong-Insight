@@ -155,8 +155,10 @@
     <!-- 问答 -->
     <section id="screen-qa" class="screen">
       <div class="ctx" id="qaCtx">
-        <span>当前药材：<b id="qaHerb">尚未识别</b></span>
+        <span style="display:flex;align-items:center;gap:6px;min-width:0;"><img id="qaThumb" alt="识别图片" style="width:28px;height:28px;object-fit:cover;border-radius:6px;display:none;"><span><span id="qaCtxLabel">识别上下文</span>：<b id="qaHerb">未选择</b></span></span>
         <span class="muted" style="font-size:12px;" id="qaCtxId"></span>
+        <button type="button" id="btnClearCtx" style="border:0;background:transparent;color:#b9770e;cursor:pointer;font-size:13px;display:none;">清除 ×</button>
+        <button type="button" id="btnNewChat" style="border:1px solid #b9c4be;background:#fff;color:#25684c;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;">＋ 新建对话</button>
       </div>
       <div class="chat" id="chat"></div>
       <div class="composer">
@@ -197,7 +199,7 @@ const API = "/v1";
 const TOKEN_KEY = "sn_mobile_token";
 const USER_KEY = "sn_mobile_user";
 
-const state = { files: [], lastContext: null, lastHerb: null, authMode: "login", chat: [] };
+const state = { files: [], lastContext: null, lastHerb: null, lastConf: null, lastKg: null, thumbUrl: "", recogHerb: null, recogConf: null, recogKg: null, authMode: "login", chat: [] };
 
 const token = () => localStorage.getItem(TOKEN_KEY) || "";
 const user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; } };
@@ -307,7 +309,7 @@ function renderRecognize(d) {
   const box = document.getElementById("recognizeResult");
 
   if (d.refused) {
-    state.lastContext = null; state.lastHerb = null;
+    state.lastContext = null; state.lastHerb = null; state.lastConf = null; state.lastKg = null; state.thumbUrl = ""; state.recogHerb = null; state.recogConf = null; state.recogKg = null;
     box.innerHTML = `<div class="notice">未能识别：${esc(d.reason || "置信度不足")}</div>`;
     return;
   }
@@ -315,18 +317,22 @@ function renderRecognize(d) {
   const results = d.results || [];
   const card = d.card;
   state.lastContext = d.context_id || null;
-  state.lastHerb = (card && card.name) || (results[0] && results[0].name) || null;
+  state.lastHerb = (results[0] && results[0].herb_name) || (card && card.name) || (results[0] && results[0].name) || null;
+  state.lastConf = results[0] && results[0].confidence != null ? results[0].confidence : null;
+  state.lastKg = !!card;
+  state.recogHerb = state.lastHerb; state.recogConf = state.lastConf; state.recogKg = state.lastKg; // 识别上下文固定展示
+  state.thumbUrl = state.files[0] ? URL.createObjectURL(state.files[0]) : "";
   updateQaCtx();
 
   const top = results[0];
   box.innerHTML = `
     ${top ? `<div class="top1"><div class="big">${esc(top.name)}</div>
-      <div class="sub">置信度 ${(top.confidence * 100).toFixed(1)}% · 用时 ${d.latency_ms || 0}ms</div></div>` : ""}
+      <div class="sub">置信度 ${(top.confidence * 100).toFixed(1)}% · 用时 ${d.latency_ms || 0}ms${top.herb_name && top.herb_name !== top.name ? " · 对应药材：" + esc(top.herb_name) : ""}</div></div>` : ""}
 
     ${results.length ? `<div class="card"><h3 style="margin:0 0 6px;">候选列表</h3>
       ${results.map(r => `
         <div class="cand">
-          <span class="nm">${esc(r.name)}</span>
+          <span class="nm">${esc(r.name)}${r.herb_name && r.herb_name !== r.name ? `<small class="muted" style="display:block;font-size:11px;">药材：${esc(r.herb_name)}</small>` : ""}</span>
           <span class="pt">${esc(r.part || "")}</span>
           <div class="bar"><div class="fill" style="width:${(r.confidence * 100).toFixed(0)}%"></div></div>
           <span class="pct">${(r.confidence * 100).toFixed(1)}%</span>
@@ -334,16 +340,26 @@ function renderRecognize(d) {
     </div>` : ""}
 
     ${card ? `<div class="card">
+      ${(() => { const m = results.find(x => x.herb_id && card.herb_id && x.herb_id === card.herb_id); const pn = (m && m.name) || card.plant || ""; return (pn && pn !== card.name) ? `<div style="border:1px solid #f0c9a6;background:#fdf3e7;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;line-height:1.7;color:#7a3a12;">📌 <b>名实对应说明：</b>识别植物「${esc(pn)}」在图谱中对应药材「${esc(card.name)}」${card.part ? "（药用部位：" + esc(card.part) + "）" : ""}${card.plant ? "，基原植物：" + esc(card.plant) : ""}。植物名与药材名不同是正常对应关系，下方是该药材的图谱卡片，并非检索错误。</div>` : ""; })()}
       <h3 style="margin:0 0 6px;">${esc(card.name)}${card.latin_name ? ` <span class="muted" style="font-size:13px">${esc(card.latin_name)}</span>` : ""}</h3>
+      ${card.plant && card.plant !== card.name ? `<div class="field"><span class="k">基原植物</span><span class="v">${esc(card.plant)}</span></div>` : ""}
       ${card.toxic ? `<div class="chips" style="margin-bottom:8px;"><span class="chip warn">${esc(card.toxicity || "有毒")}</span></div>` : ""}
       <div class="field"><span class="k">性味</span><span class="v">${esc(card.nature || "—")}</span></div>
       <div class="field"><span class="k">归经</span><span class="v">${(card.meridian || []).join("、") || "—"}</span></div>
       <div class="field"><span class="k">功效</span></div>${chips(card.effects)}
       <div class="field" style="margin-top:8px;"><span class="k">主治</span></div>${chips(card.indications)}
       ${(card.contraindications || []).length ? `<div class="field" style="margin-top:8px;"><span class="k">禁忌</span></div><div class="chips">${card.contraindications.map(x => `<span class="chip warn">${esc(x)}</span>`).join("")}</div>` : ""}
+      ${card.part ? `<div class="field"><span class="k">药用部位</span><span class="v">${esc(card.part)}</span></div>` : ""}
+      ${card.processing ? `<div class="field"><span class="k">炮制</span><span class="v">${esc(card.processing)}</span></div>` : ""}
+      ${card.storage ? `<div class="field"><span class="k">贮藏</span><span class="v">${esc(card.storage)}</span></div>` : ""}
+      ${card.harvest ? `<div class="field"><span class="k">采收</span><span class="v">${esc(card.harvest)}</span></div>` : ""}
+      ${card.identification ? `<div class="field" style="margin-top:8px;"><span class="k">鉴别 / 性状</span></div><p class="muted" style="font-size:13px;line-height:1.7;margin:4px 0;">${esc(card.identification)}</p>` : ""}
       ${card.source ? `<div class="field"><span class="k">来源</span><span class="v">${esc(card.source)}</span></div>` : ""}
-      ${d.context_id ? `<button class="btn ghost" style="margin-top:12px;" id="btnFollow">去追问这味药 →</button>` : ""}
-    </div>` : ""}
+    </div>` : `<div class="card" style="border:1px dashed #e5b98a;background:#fdf6ee;">
+      <h3 style="margin:0 0 6px;color:#94401a;">未关联到知识图谱</h3>
+      <p class="muted" style="margin:0;">识别结果已展示在上方候选列表，并已进入问答上下文（问答页顶部会显示识别图片、药名与置信度）。该药材暂无图谱卡片，问答将按药名检索古籍条目；图谱类问题可能无法核实，请以古籍原文为准。</p>
+    </div>`}
+    ${d.context_id ? `<button class="btn ghost" style="margin-top:12px;" id="btnFollow">去追问这味药 →</button>` : ""}
   `;
 
   const follow = document.getElementById("btnFollow");
@@ -352,9 +368,19 @@ function renderRecognize(d) {
 
 /* ================= 问答 ================= */
 function updateQaCtx() {
-  document.getElementById("qaHerb").textContent = state.lastHerb || "尚未识别";
-  document.getElementById("qaCtxId").textContent = state.lastContext ? "上下文已就绪" : "";
+  // 固定展示识别上下文，不随每轮提问命中的药材改变
+  document.getElementById("qaCtxLabel").textContent = "识别上下文";
+  document.getElementById("qaHerb").textContent = state.recogHerb || "未识别";
+  document.getElementById("qaCtxId").textContent = state.recogHerb ? ((state.recogConf != null ? "置信度 " + (state.recogConf * 100).toFixed(1) + "%" : "上下文已就绪") + (state.recogKg === false ? " · 未关联图谱" : "")) : "";
+  const thumb = document.getElementById("qaThumb");
+  if (state.thumbUrl && state.recogHerb) { thumb.src = state.thumbUrl; thumb.style.display = ""; } else thumb.style.display = "none";
+  document.getElementById("btnClearCtx").style.display = state.recogHerb ? "" : "none";
 }
+document.getElementById("btnClearCtx")?.addEventListener("click", () => {
+  state.lastContext = null; state.lastHerb = null; state.lastConf = null; state.lastKg = null; state.thumbUrl = ""; state.recogHerb = null; state.recogConf = null; state.recogKg = null;
+  updateQaCtx();
+  document.getElementById("qaInput").focus();
+});
 
 function addMsg(text, who, opts) {
   state.chat.push(Object.assign({ text, who }, opts || {}));
@@ -363,7 +389,7 @@ function addMsg(text, who, opts) {
 function renderChat() {
   const box = document.getElementById("chat");
   if (!state.chat.length) {
-    box.innerHTML = `<div class="msg bot">识别一株药材后，可在这里针对它追问性味、主治、禁忌等。</div>`;
+    box.innerHTML = `<div class="msg bot">可以直接提问，如“甘草有哪些别名？”，也可以识别药材后追问它的性味、主治、禁忌等。</div>`;
     return;
   }
   box.innerHTML = state.chat.map(m => {
@@ -374,18 +400,40 @@ function renderChat() {
   box.scrollTop = box.scrollHeight;
 }
 
+document.getElementById("btnNewChat")?.addEventListener("click", () => {
+  if (document.getElementById("qaSend").disabled) return;
+  state.chat = [];
+  state.lastContext = null;
+  state.lastHerb = null;
+  state.lastConf = null;
+  state.lastKg = null;
+  state.thumbUrl = "";
+  state.recogHerb = null;
+  state.recogConf = null;
+  state.recogKg = null;
+  document.getElementById("qaInput").value = "";
+  renderChat();
+  updateQaCtx();
+  document.getElementById("qaInput").focus();
+});
+
 async function askQuestion() {
   const input = document.getElementById("qaInput");
   const q = input.value.trim();
   const send = document.getElementById("qaSend");
   if (!q) return;
   if (!token()) { toast("请先到「我的」登录"); goto("me"); return; }
-  if (!state.lastContext) { toast("请先到「识别」拍照识别"); goto("recognize"); return; }
 
   addMsg(q, "user");
   input.value = ""; send.disabled = true;
   try {
-    const d = await call("/qa/ask", { method: "POST", json: { context_id: state.lastContext, question: q } });
+    const d = await call("/qa/ask", { method: "POST", json: { context_id: state.lastContext || undefined, entry: state.lastHerb || undefined, question: q } });
+    if (d.context_id) state.lastContext = d.context_id;
+    if (d.entry) {
+      if (d.entry !== state.lastHerb) { state.lastConf = null; state.lastKg = null; }
+      state.lastHerb = d.entry;
+      updateQaCtx();
+    } // 实际命中只更新后续追问的软提示，不改识别上下文条
     if (d.refused) {
       addMsg("（未回答）" + (d.reason || ""), "bot", { refused: true });
     } else {

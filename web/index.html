@@ -119,13 +119,21 @@
     <div class="section-head"><h2>智能问答</h2></div>
     <div class="qa-layout">
     <aside class="qa-side">
-      <h3>历史会话</h3>
+      <div class="qa-side-head">
+        <h3>历史会话</h3>
+        <button type="button" id="qaNew">＋ 新建对话</button>
+      </div>
       <div id="qaThreads" aria-label="切换会话"></div>
       <small id="qaStorage">仅保存在当前浏览器</small>
     </aside>
     <div class="qa-box">
       <div class="qa-heading"><strong id="qaTitle">自由问答</strong>
         <button type="button" id="qaErase">清空本会话</button>
+      </div>
+      <div id="qaRecogCtx" class="qa-recog-ctx" hidden>
+        <img id="qaRecogImg" alt="识别图片预览" hidden>
+        <span class="qa-recog-text"><span id="qaRecogLabel">📷 识别上下文</span>：<strong id="qaRecogName"></strong> <span id="qaRecogConf" class="qa-recog-conf"></span><small>未写药名的问题将默认围绕它回答，写了药名则以问题为准</small></span>
+        <button type="button" id="qaRecogClear" aria-label="清除识别上下文">清除 ×</button>
       </div>
       <div id="qaHistory" class="qa-history">
         <div class="qa-msg bot">可以直接问“甘草有哪些别名？”，也可以指定书名，或打开药材或方剂详情后追问。古籍摘录仅供文献学习。</div>

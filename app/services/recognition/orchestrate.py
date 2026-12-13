@@ -36,17 +36,27 @@ class RecognitionOrchestrator:
             resolve = getattr(self.kg, "resolve_herb", None)
             if resolve is not None:
                 for r in result["results"]:
-                    if not r.get("herb_id") and r.get("name"):
+                    if r.get("name"):
                         resolved = resolve(r["name"])
                         if resolved:
-                            r["herb_id"] = resolved["herb_id"]
-                            r["part"] = resolved["part"]
+                            if not r.get("herb_id"):
+                                r["herb_id"] = resolved["herb_id"]
+                            # 即使识别器已给出 herb_id，也补 herb_name/part，
+                            # 否则前端无法说明“植物名→药材名”的对应关系（易被误认串卡）。
+                            r.setdefault("herb_name", resolved.get("herb") or resolved.get("name"))
+                            if not r.get("herb_name"):
+                                r["herb_name"] = resolved.get("herb") or resolved.get("name")
+                            r["part"] = r.get("part") or resolved.get("part")
 
             top = result["results"][0]
             name = top.get("name") or ""
             herb_id = top.get("herb_id")
             if name:
-                scope = Scope(name=name, herb_id=herb_id, entries=(name,))
+                conf = top.get("confidence")
+                canonical = top.get("herb_name") or name
+                scope = Scope(name=canonical, herb_id=herb_id,
+                              entries=tuple(dict.fromkeys((canonical, name))),
+                              confidence=float(conf) if conf is not None else None)
                 context_id = await self.contexts.create(scope)
             # 卡片取第一个能解析出 herb_id 的候选：top-1 未映射（非药典植物）时退而求其次
             mapped = next((r for r in result["results"] if r.get("herb_id")), None)
