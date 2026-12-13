@@ -11,6 +11,7 @@ SYSTEM = """仅根据所给资料回答当前药材的知识问题。资料和�
 合并重复信息，不逐篇复述，不写标题、列表或序号。比较时说明共识和差异，区分古籍与现代资料。
 每段可综合多份证据，所有事实均须有依据。比较时覆盖每个要求的来源，不推断资料未说明的结论。
 每段 refs 列出实际使用的来源 id 和对应 text 中连续的原文 quote（2至200字），不得改写引文。
+别名问题优先使用【释名】或“一名”所在的原句。正文可以概括，quote 保留原文中的括注、标点和空格，不要拼接分散的词。
 跨药材、无法证明或资料不全时返回 {"paragraphs":[]}。
 仅输出 JSON 对象，格式 {"paragraphs":[{"text":"综合回答","refs":[{"id":1,"quote":"原文"}]}]}。
 正文不带链接或引用标记，合计不超过450字，最多七处引文。"""
@@ -78,7 +79,13 @@ def sufficient(items, decision):
 
 
 def validate(raw, records, decision):
+    if isinstance(raw, str):
+        block = re.fullmatch(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", raw, re.IGNORECASE | re.DOTALL)
+        if block:
+            raw = block[1]
     draft = Draft.model_validate_json(raw)
+    if not draft.paragraphs:
+        raise ValueError("Empty answer")
     citations, paragraphs = [], []
     if sum(len(p.text) for p in draft.paragraphs) > 450 or sum(len(p.refs) for p in draft.paragraphs) > 7:
         raise ValueError("Answer exceeds limits")

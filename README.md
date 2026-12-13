@@ -177,6 +177,21 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 药典原件、识别清单、密钥、模型和生成数据均留在本地。请勿将其加入提交。
 当前课程版先验证查询流程，正式验收前需核对持久化和向量库要求。
 
+### 看最终回答和引用
+
+在项目根目录运行，默认使用甘草篇。终端按指定篇名检索古籍，不调用图谱或识别服务。自定义问题请与篇名保持一致。
+
+```powershell
+# 真实检索，固定模拟回答，演示跨书引用格式
+.venv/Scripts/python -m ops.scripts.qa_console
+# 离线摘录，自定义篇名和问题
+.venv/Scripts/python -m ops.scripts.qa_console --local --entry 人参 "《神农本草经》怎么描述它的性味？"
+# 真实生成，每次提问会向 DeepSeek 发送问题和检索片段（含待核语料），可能计费
+.venv/Scripts/python -m ops.scripts.qa_console --live --entry 甘草
+```
+
+`--live` 依次读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY 或提示隐藏输入，固定使用 DeepSeek 官方接口。可通过 SN_LLM_MODEL 选择模型。两种自定义模式省略问题即可连续提问，输入 /quit 退出。引用编号对应下方书名、篇章和原文。
+
 ### 本地古籍检索调试台
 
 在仓库根目录运行以下命令。连续提问复用已加载的索引。
