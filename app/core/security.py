@@ -11,13 +11,15 @@ from dataclasses import dataclass
 
 import jwt
 
+from app.integration.redis import get_sync_redis, redis_enabled
+
 from .config import JWT_SECRET_PLACEHOLDER, settings
-from .constants import JwtClaim, Role
+from .constants import JwtClaim, RedisKey, Role
 from .exceptions import TokenRevoked, Unauthorized
 
 ALGORITHM = "HS256"
 
-#: 骨架用内存集合；生产替换为 Redis（key 见 constants.RedisKey.JWT_BLACKLIST）
+#: 进程内黑名单兜底；配置 Redis 后以 Redis 为权威，本地集合始终同步写入，连接失败时降级到本地
 _revoked: set[str] = set()
 
 
@@ -27,6 +29,7 @@ class Principal:
     user_id: str | None = None
     session_id: str | None = None
     jti: str | None = None
+    exp: int | None = None
 
     @property
     def logged_in(self) -> bool:
@@ -73,7 +76,7 @@ def decode_token(token: str) -> Principal:
         raise Unauthorized("token 无效") from exc
 
     jti = payload.get(JwtClaim.JTI)
-    if jti in _revoked:
+    if is_revoked(jti):
         raise TokenRevoked("token 已登出")
 
     role = payload.get(JwtClaim.ROLE, Role.GUEST)
@@ -82,17 +85,43 @@ def decode_token(token: str) -> Principal:
         user_id=payload.get(JwtClaim.SUB) if role != Role.GUEST else None,
         session_id=payload.get(JwtClaim.SID),
         jti=jti,
+        exp=payload.get(JwtClaim.EXP),
     )
 
 
 def revoke(principal: Principal) -> None:
-    """登出：把 jti 放进黑名单（生产用 Redis，TTL 设为 token 剩余有效期）。"""
-    if principal.jti:
-        _revoked.add(principal.jti)
+    """登出：把 jti 放进黑名单，TTL 设为 token 剩余有效期。"""
+    if not principal.jti:
+        return
+    _revoked.add(principal.jti)  # 本地兜底始终写，Redis 不可用时仍能吊销
+    if redis_enabled():
+        r = get_sync_redis()
+        if r is not None:
+            try:
+                r.set(RedisKey.jwt_blacklist(principal.jti), "1", ex=_remaining_ttl(principal))
+            except Exception:
+                pass  # Redis 不可用：本地集合已兜底
+
+
+def _remaining_ttl(principal: Principal) -> int:
+    if principal.exp:
+        return max(1, int(principal.exp) - int(time.time()))
+    return settings.jwt_ttl_user
 
 
 def is_revoked(jti: str | None) -> bool:
-    return bool(jti) and jti in _revoked
+    if not jti:
+        return False
+    if jti in _revoked:
+        return True
+    if redis_enabled():
+        r = get_sync_redis()
+        if r is not None:
+            try:
+                return bool(r.exists(RedisKey.jwt_blacklist(jti)))
+            except Exception:
+                return False  # Redis 不可用：本地集合已兜底
+    return False
 
 
 def ensure_jwt_secret() -> None:

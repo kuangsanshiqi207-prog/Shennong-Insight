@@ -2,7 +2,7 @@
 
 与 context/store.py 同风格：每次操作自开自关连接，由路由经 run_in_threadpool 调用。
 密码用 PBKDF2-HMAC-SHA256 加盐哈希（标准库，无额外依赖）。
-登录失败锁定为进程内计数（生产应换 Redis，见 constants.RedisKey.LOGIN_FAIL）。
+登录失败锁定：配置 Redis（SN_REDIS_URL）时走 Redis 跨进程计数，否则降级进程内计数。
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.core.config import settings
-from app.core.constants import Message
+from app.core.constants import Message, RedisKey
 from app.core.exceptions import (
     AccountExists,
     AccountOrPasswordInvalid,
@@ -27,6 +27,8 @@ from app.core.exceptions import (
     LoginLocked,
 )
 from app.core.security import issue_token
+from app.integration.redis import get_sync_redis, redis_enabled
+from app.integration.sqlite import connect
 
 from .protocol import UserService
 
@@ -83,7 +85,7 @@ class SqliteUserService(UserService):
         self._failures: dict[str, list[float]] = {}
 
     def _open(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.path, timeout=5)
+        return connect(self.path, timeout=5)
 
     # ---- 工具 ----
     @staticmethod
@@ -114,18 +116,43 @@ class SqliteUserService(UserService):
         token, ttl = issue_token(role=row["role"], user_id=row["user_id"])
         return {"token": token, "expires_in": ttl, "user": self._row_to_user(row)}
 
-    # ---- 登录锁定（进程内，生产换 Redis）----
+    # ---- 登录锁定（优先 Redis 跨进程计数，不可用时降级进程内）----
     def _locked(self, account: str) -> bool:
+        if redis_enabled():
+            r = get_sync_redis()
+            if r is not None:
+                try:
+                    raw = r.get(RedisKey.login_fail(account))
+                    if raw is not None:
+                        return int(raw) >= settings.login_fail_limit
+                except Exception:
+                    pass  # Redis 不可用：回退进程内
         now = time.time()
         recent = [t for t in self._failures.get(account, []) if now - t < settings.login_lock_seconds]
         self._failures[account] = recent
         return len(recent) >= settings.login_fail_limit
 
     def _record_failure(self, account: str) -> None:
-        self._failures.setdefault(account, []).append(time.time())
+        self._failures.setdefault(account, []).append(time.time())  # 进程内兜底始终记
+        if redis_enabled():
+            r = get_sync_redis()
+            if r is not None:
+                try:
+                    key = RedisKey.login_fail(account)
+                    if r.incr(key) == 1:
+                        r.expire(key, settings.login_lock_seconds)
+                except Exception:
+                    pass
 
     def _clear_failures(self, account: str) -> None:
         self._failures.pop(account, None)
+        if redis_enabled():
+            r = get_sync_redis()
+            if r is not None:
+                try:
+                    r.delete(RedisKey.login_fail(account))
+                except Exception:
+                    pass
 
     # ---- UserService 实现 ----
     def register(self, account: str, password: str, nickname: str | None = None) -> dict:

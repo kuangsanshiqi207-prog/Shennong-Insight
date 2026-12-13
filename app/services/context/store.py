@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sqlite3
 import time
 from contextlib import closing
 from dataclasses import asdict
@@ -15,6 +14,7 @@ from uuid import uuid4
 
 from app.core.config import settings
 from app.core.exceptions import ContextExpired
+from app.integration.sqlite import connect
 
 from .scope import Scope
 
@@ -44,7 +44,7 @@ class LocalContexts:
             """)
 
     def _open(self):
-        return sqlite3.connect(self.path, timeout=1)
+        return connect(self.path, timeout=1)
 
     async def create(self, scope: Scope):
         uid = str(uuid4())

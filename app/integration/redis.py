@@ -1,29 +1,55 @@
 """Redis 客户端：上下文 / 登录失败 / JWT 黑名单 / 限流 / 幂等。
 
 与 session.py 同理：Redis 也是外部系统，FastAPI 不管，这里是自己的胶水。
-连接惰性建立：mock 模式（SN_REDIS_URL 为空）不会真连。
+连接惰性建立：未配置（SN_REDIS_URL 为空）不会真连。
+
+两个客户端：
+- ``RedisClient``（async，redis.asyncio）：供事件循环里的异步路径（上下文/限流/幂等）使用；
+- ``get_sync_redis``（sync，redis.Redis）：供同步路径（JWT 黑名单、登录失败计数）使用，
+  这两条路径运行在线程池 / 同步依赖里，无法 await。
 
 本文件只做「存取」，不写业务规则——阈值、窗口、锁定时长等由各 service 决定。
+「未配置或连接失败时回退本地存储」的降级逻辑也在 service / security 层，不在这里。
 key 模板统一在 core/constants.py 的 RedisKey 里。
 """
 from __future__ import annotations
 
+from redis import Redis as SyncRedis
 from redis import asyncio as aioredis
 
 from app.core.config import settings
 from app.core.constants import RedisKey
 
 _client: aioredis.Redis | None = None
+_sync_client: SyncRedis | None = None
 
 
 def _get_client() -> aioredis.Redis:
-    """惰性创建连接（首次用到 Redis 时才执行）。"""
+    """惰性创建异步连接（首次用到 Redis 时才执行）。"""
     global _client
     if _client is None:
         if not settings.redis_url:
             raise RuntimeError("SN_REDIS_URL 未配置，无法访问 Redis")
         _client = aioredis.from_url(settings.redis_url, decode_responses=True)
     return _client
+
+
+def redis_enabled() -> bool:
+    """是否配置了 Redis（SN_REDIS_URL 非空）。"""
+    return bool(settings.redis_url)
+
+
+def get_sync_redis() -> SyncRedis | None:
+    """惰性创建同步连接，供线程池/同步依赖里的路径（黑名单、登录失败）使用。
+
+    未配置 Redis 返回 None，调用方据此回退内存/SQLite；连接失败时由调用方捕获降级。
+    """
+    global _sync_client
+    if not settings.redis_url:
+        return None
+    if _sync_client is None:
+        _sync_client = SyncRedis.from_url(settings.redis_url, decode_responses=True)
+    return _sync_client
 
 
 class RedisClient:
