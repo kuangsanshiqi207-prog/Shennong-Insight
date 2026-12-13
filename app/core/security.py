@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import jwt
 
-from .config import settings
+from .config import JWT_SECRET_PLACEHOLDER, settings
 from .constants import JwtClaim, Role
 from .exceptions import TokenRevoked, Unauthorized
 
@@ -96,14 +96,14 @@ def is_revoked(jti: str | None) -> bool:
 
 
 def ensure_jwt_secret() -> None:
-    """非 dev 环境强制要求强密钥：缺省/过短则拒绝启动。
+    """非 dev 环境强制要求强密钥：占位默认值 / 过短则拒绝启动。
 
-    默认 `dev-only-change-me` 是公开占位值，一旦带上真数据暴露即等同可被伪造
+    默认 `JWT_SECRET_PLACEHOLDER` 是公开占位值，一旦带上真数据暴露即等同可被伪造
     任意 role 的 token，故生产（env != "dev"）必须在启动时显式配置。
     """
     if settings.env == "dev":
         return
-    if len(settings.jwt_secret.encode()) < 32:
+    if settings.jwt_secret == JWT_SECRET_PLACEHOLDER or len(settings.jwt_secret.encode()) < 32:
         raise RuntimeError(
-            "非 dev 环境必须通过 SN_JWT_SECRET 配置至少 32 字节的 JWT 密钥，禁止使用默认值。"
+            "非 dev 环境必须通过 SN_JWT_SECRET 配置至少 32 字节的 JWT 密钥，禁止使用默认占位值。"
         )

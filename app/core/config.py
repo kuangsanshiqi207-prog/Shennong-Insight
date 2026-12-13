@@ -33,6 +33,10 @@ def _b(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+#: dev 占位密钥：≥32 字节以满足 RAG 强密钥闸门；生产环境必须用 SN_JWT_SECRET 覆盖
+JWT_SECRET_PLACEHOLDER = "dev-only-change-me-dev-only-change-me"
+
+
 @dataclass(frozen=True)
 class Settings:
     # 基础
@@ -44,7 +48,7 @@ class Settings:
     mock_mode: bool = _b("SN_MOCK_MODE", False)
 
     # 鉴权
-    jwt_secret: str = _s("SN_JWT_SECRET", "dev-only-change-me")
+    jwt_secret: str = _s("SN_JWT_SECRET", JWT_SECRET_PLACEHOLDER)
     jwt_ttl_guest: int = _i("SN_JWT_TTL_GUEST", 7 * 24 * 3600)
     jwt_ttl_user: int = _i("SN_JWT_TTL_USER", 7 * 24 * 3600)
     jwt_ttl_admin: int = _i("SN_JWT_TTL_ADMIN", 8 * 3600)
