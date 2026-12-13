@@ -31,6 +31,7 @@
     <a class="tab" data-tab="formula">💊 方剂</a>
     <a class="tab" data-tab="classics">📚 知识库</a>
     <a class="tab" data-tab="qa">💬 智能问答</a>
+    <a class="tab" data-tab="admin">🛠 图谱管理</a>
   </div>
 </nav>
 
@@ -141,7 +142,142 @@
     </div>
   </section>
 
+  <!-- ========== 图谱管理 ========== -->
+  <section id="tab-admin" class="tab-panel">
+    <div class="admin-head">
+      <h2>图谱管理</h2>
+      <span class="muted" id="adminBackend"></span>
+      <button class="btn-ghost" id="adminRefresh" style="margin-left:auto">刷新</button>
+    </div>
+
+    <div id="adminStats" class="stat-cards"></div>
+
+    <div class="admin-switch">
+      <button class="admin-tab active" data-admin="triples">三元组</button>
+      <button class="admin-tab" data-admin="nodes">实体</button>
+      <button class="admin-tab" data-admin="log">变更日志</button>
+    </div>
+
+    <!-- 三元组 -->
+    <div id="pane-triples" class="admin-pane active">
+      <div class="filter-bar">
+        <input id="tFilterSubject" placeholder="主语 id（可空）">
+        <input id="tFilterPredicate" placeholder="谓词（可空）">
+        <input id="tFilterObject" placeholder="宾语 id（可空）">
+        <button class="btn-ghost" id="tSearch">查询</button>
+        <button class="btn-primary" id="tAdd" style="margin-left:auto">+ 新增三元组</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr>
+            <th>id</th><th>主语</th><th>谓词</th><th>宾语</th><th>来源</th><th>操作</th>
+          </tr></thead>
+          <tbody id="tBody"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button class="btn-ghost" id="tPrev">上一页</button>
+        <span class="muted" id="tPageInfo"></span>
+        <button class="btn-ghost" id="tNext">下一页</button>
+      </div>
+    </div>
+
+    <!-- 实体 -->
+    <div id="pane-nodes" class="admin-pane">
+      <div class="filter-bar">
+        <select id="nType">
+          <option value="">全部类型</option>
+          <option value="herb">药材</option>
+          <option value="formula">方剂</option>
+          <option value="symptom">症状</option>
+          <option value="efficacy">功效</option>
+          <option value="plant">植物</option>
+          <option value="part">部位</option>
+          <option value="season">产季</option>
+        </select>
+        <input id="nQuery" placeholder="按名称或 id 搜索">
+        <button class="btn-ghost" id="nSearch">查询</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>id</th><th>类型</th><th>名称</th><th>更新时间</th><th>操作</th></tr></thead>
+          <tbody id="nBody"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button class="btn-ghost" id="nPrev">上一页</button>
+        <span class="muted" id="nPageInfo"></span>
+        <button class="btn-ghost" id="nNext">下一页</button>
+      </div>
+    </div>
+
+    <!-- 变更日志 -->
+    <div id="pane-log" class="admin-pane">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>时间</th><th>动作</th><th>目标</th><th>操作人</th></tr></thead>
+          <tbody id="logBody"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button class="btn-ghost" id="logPrev">上一页</button>
+        <span class="muted" id="logPageInfo"></span>
+        <button class="btn-ghost" id="logNext">下一页</button>
+      </div>
+    </div>
+  </section>
+
 </main>
+
+<!-- ========== 三元组编辑弹层 ========== -->
+<div id="tripleModal" class="modal hidden">
+  <div class="modal-mask"></div>
+  <div class="modal-body" style="max-width:620px">
+    <button class="modal-close" id="tripleClose">×</button>
+    <div class="detail-title" id="tripleTitle">新增三元组</div>
+    <form id="tripleForm" autocomplete="off">
+      <div class="auth-field">
+        <label for="tfSubject">主语（节点 id）</label>
+        <input id="tfSubject" placeholder="如 ginseng-radix-et-rhizoma">
+      </div>
+      <div class="auth-field">
+        <label for="tfPredicate">谓词</label>
+        <select id="tfPredicate"></select>
+      </div>
+      <div class="auth-field">
+        <label for="tfObject">宾语（节点 id）</label>
+        <input id="tfObject" placeholder="如 sym-1109">
+      </div>
+      <div class="auth-field">
+        <label for="tfSource">来源 <span class="muted">（可空）</span></label>
+        <input id="tfSource" placeholder="如 人工核对">
+      </div>
+      <div id="tripleError" class="auth-error hidden"></div>
+      <button type="submit" class="btn-primary" id="tripleSubmit">保存</button>
+    </form>
+  </div>
+</div>
+
+<!-- ========== 实体编辑弹层 ========== -->
+<div id="nodeModal" class="modal hidden">
+  <div class="modal-mask"></div>
+  <div class="modal-body" style="max-width:720px">
+    <button class="modal-close" id="nodeClose">×</button>
+    <div class="detail-title" id="nodeTitle">实体详情</div>
+    <div class="detail-latin" id="nodeMeta"></div>
+    <div class="auth-field">
+      <label for="nfName">名称</label>
+      <input id="nfName">
+    </div>
+    <div id="nodeAttrs" class="attr-editor"></div>
+    <div id="nodeError" class="auth-error hidden"></div>
+    <button class="btn-primary" id="nodeSubmit">保存修改</button>
+    <div class="detail-section">
+      <h3>一阶邻域</h3>
+      <div id="nodeNeighbors" class="neighbor-list muted">加载中…</div>
+    </div>
+  </div>
+</div>
 
 <!-- ========== 登录 / 注册弹层 ========== -->
 <div id="authModal" class="modal hidden">
@@ -185,5 +321,6 @@
 
 <script src="app.js"></script>
 <script src="classics.js"></script>
+<script src="admin.js"></script>
 </body>
 </html>

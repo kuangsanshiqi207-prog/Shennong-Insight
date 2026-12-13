@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import os
 
+from app.integration.kg_store import KGStoreError
+
 from .kg_api import KnowledgeGraphAPI
 from .protocol import KGService
 
@@ -195,6 +197,72 @@ class SnapshotKGService(KGService):
             "has_taboo": bool(formula.get("contraindications")),
             "contraindications": formula.get("contraindications"),
         }
+
+    # ---------------- 三元库写接口 ----------------
+    @property
+    def store(self):
+        """底层三元组库；数据访问层未实现时恒为 None。"""
+        return self._api.store
+
+    def _require_store(self):
+        if self._api.store is None:
+            raise KGStoreError("三元库数据访问层尚未实现（app/repositories/）")
+        return self._api.store
+
+    def reload(self) -> None:
+        """写操作后刷新内存索引。"""
+        self._api.reload()
+
+    def stats(self) -> dict:
+        st = self._require_store()
+        data = st.stats()
+        data["backend"] = "sqlite" if self._api.store is not None else "json"
+        return data
+
+    def list_triples(self, **kw) -> dict:
+        return self._require_store().list_triples(**kw)
+
+    def list_nodes(self, **kw) -> dict:
+        return self._require_store().list_nodes(**kw)
+
+    def get_node(self, node_id: str) -> dict | None:
+        return self._require_store().get_node(node_id)
+
+    def neighbors(self, node_id: str) -> dict:
+        return self._require_store().neighbors(node_id)
+
+    def changelog(self, **kw) -> dict:
+        return self._require_store().changelog(**kw)
+
+    def add_triple(self, subject: str, predicate: str, object_: str,
+                   source: str = "", props: dict | None = None, actor: str = "") -> dict:
+        st = self._require_store()
+        row = st.add_triple(subject, predicate, object_, source, props, actor)
+        self.reload()
+        return row
+
+    def update_triple(self, triple_id: int, **kw) -> dict:
+        st = self._require_store()
+        row = st.update_triple(triple_id, **kw)
+        self.reload()
+        return row
+
+    def delete_triple(self, triple_id: int, actor: str = "") -> bool:
+        st = self._require_store()
+        ok = st.delete_triple(triple_id, actor)
+        if ok:
+            self.reload()
+        return ok
+
+    def update_node(self, node_id: str, **kw) -> dict:
+        st = self._require_store()
+        row = st.update_node(node_id, **kw)
+        self.reload()
+        return row
+
+    def export_graph(self) -> dict:
+        """导出成与原 JSON 同构的字典（用于备份/校验）。"""
+        return self._api.kg
 
 
 _service: SnapshotKGService | None = None

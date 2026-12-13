@@ -37,7 +37,7 @@ HERB_CARD_FIELDS = ["origin", "nature", "meridian", "effects", "indications",
 
 def _bigrams(s):
     s = re.sub(r"\s+", "", s or "")
-    return set(s[i:i + 2] for i in range(len(s) - 1))
+    return {s[i:i + 2] for i in range(len(s) - 1)}
 
 
 def _jaccard(a, b):
@@ -55,8 +55,10 @@ class KnowledgeGraphAPI:
             data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
         self.data_dir = data_dir
 
-        with open(os.path.join(data_dir, "knowledge_graph.json"), encoding="utf-8") as f:
-            self.kg = json.load(f)
+        # 三元库的数据访问层待实现于 app/repositories/；在此之前一律读 JSON 快照。
+        # 保留 self.store 供 service 判断"三元库是否启用"。
+        self.store = None
+        self.kg = self._load_json(data_dir)
 
         self.corpus = []
         corpus_path = os.path.join(data_dir, "vector_corpus_clean.jsonl")
@@ -70,6 +72,18 @@ class KnowledgeGraphAPI:
             with open(pi_path, encoding="utf-8") as f:
                 self.plant_index = json.load(f)
 
+        self._build_indexes()
+
+    @staticmethod
+    def _load_json(data_dir):
+        with open(os.path.join(data_dir, "knowledge_graph.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def reload(self):
+        """从三元库重新加载并重建内存索引（写操作后调用）。"""
+        if self.store is None:
+            return
+        self.kg = self.store.load_graph()
         self._build_indexes()
 
     # ---------------- 索引 ----------------
@@ -119,7 +133,7 @@ class KnowledgeGraphAPI:
             "toxicity": h.get("toxicity"),
             "origin": h.get("origin_plant"),
             "nature": h.get("nature"),
-            "meridian": h.get("meridians"),
+            "meridian": h.get("meridians") or [],
             "effects": h.get("efficacy") or [],
             "indications": h.get("indications") or [],
             "processing": h.get("processing"),
@@ -238,9 +252,10 @@ class KnowledgeGraphAPI:
         best = None
         for r in self.corpus:
             nm = r.get("name") or ""
-            if nm and len(nm) >= 2 and nm in text:
-                if best is None or len(nm) > len(best["name"]):
-                    best = r
+            if nm and len(nm) >= 2 and nm in text and (
+                best is None or len(nm) > len(best["name"])
+            ):
+                best = r
         match_type = "strong"
         if best is None:
             # 2) 退化为 bigram 相似度
@@ -291,9 +306,7 @@ class KnowledgeGraphAPI:
 
         # 3) 安全校验
         widgets = []
-        if node_type == "formula":
-            widgets = self._safety(node.get("contraindications"), user_profile, text)
-        elif node_type == "herb":
+        if node_type == "formula" or node_type == "herb":
             widgets = self._safety(node.get("contraindications"), user_profile, text)
 
         if widgets:
