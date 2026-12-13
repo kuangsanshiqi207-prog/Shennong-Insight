@@ -18,6 +18,7 @@
     </div>
     <div class="top-right">
       <span class="badge">仅供学习参考</span>
+      <div id="authArea" class="auth-area"></div>
     </div>
   </div>
 </header>
@@ -103,7 +104,7 @@
     <div class="section-head"><h2>智能问答</h2></div>
     <div class="qa-box">
       <div id="qaHistory" class="qa-history">
-        <div class="qa-msg bot">你好！我是神农智鉴。可以先在「药材库」打开一味药，再问我关于它的问题。</div>
+        <div class="qa-msg bot">你好！我是神农智鉴。请先在「拍照识药」识别一张药材图片，再问我关于它的问题。</div>
       </div>
       <div class="qa-input-row">
         <input id="qaInput" placeholder="追问药材知识，如：它能治头痛吗？">
@@ -113,6 +114,32 @@
   </section>
 
 </main>
+
+<!-- ========== 登录 / 注册弹层 ========== -->
+<div id="authModal" class="modal hidden">
+  <div class="modal-mask"></div>
+  <div class="modal-body auth-body">
+    <button id="authClose" class="modal-close">×</button>
+    <div class="detail-title" id="authTitle">登录</div>
+    <form id="authForm" autocomplete="off">
+      <div class="auth-field">
+        <label for="authAccount">账号</label>
+        <input id="authAccount" placeholder="字母、数字、下划线" autocomplete="username">
+      </div>
+      <div class="auth-field" id="authNicknameRow">
+        <label for="authNickname">昵称 <span class="muted">（可选）</span></label>
+        <input id="authNickname" placeholder="怎么称呼你" autocomplete="nickname">
+      </div>
+      <div class="auth-field">
+        <label for="authPassword">密码</label>
+        <input id="authPassword" type="password" placeholder="至少 6 位" autocomplete="current-password">
+      </div>
+      <div id="authError" class="auth-error hidden"></div>
+      <button type="submit" class="btn-primary" id="authSubmit">登录</button>
+    </form>
+    <p class="auth-switch"><button type="button" id="authSwitch" class="auth-switch-link">还没有账号？立即注册</button></p>
+  </div>
+</div>
 
 <!-- ========== 药材详情弹层 ========== -->
 <div id="modal" class="modal hidden">

@@ -47,6 +47,17 @@ class SnapshotKGService(KGService):
                 self._formula_herbs.setdefault(edge["from"], []).append(edge["to"])
 
     # ---------------- 读接口 ----------------
+    def resolve_herb(self, name: str, part: str | None = None) -> dict | None:
+        """植物名/药材名（或 plant_id）→ ``{"herb_id", "herb", "part"}``；未命中返回 None。
+
+        供识别模块把模型输出的植物名解析成可查卡的 herb_id。
+        """
+        node, info = self._api._resolve_herb(name, part)
+        if not node:
+            return None
+        return {"herb_id": node["id"], "herb": node["name"],
+                "part": (info or {}).get("part")}
+
     async def get_card(self, herb_id: str) -> dict | None:
         herb = self._api.herb_by_id.get(herb_id)
         if herb is None:

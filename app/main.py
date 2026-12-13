@@ -10,24 +10,26 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-
 from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 
+from app.api.routes.user.auth import router as auth_router
 from app.api.routes.user.qa import router as qa_router
 from app.api.routes.user.recognize import router as recognize_router
-from app.services.rag.runtime import QaRuntime
 from app.core.config import settings
 from app.core.context import get_request_id, set_request_id
 from app.core.enums import ErrorCode
 from app.core.exceptions import AppError
 from app.core.json import ApiJSONResponse
 from app.core.result import fail, ok
+from app.core.security import ensure_jwt_secret
+from app.services.rag.runtime import QaRuntime
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """每进程装配一次问答服务与识别运行时；mock 模式用假识别，不加载模型。"""
+    ensure_jwt_secret()
     app.state.qa = None
     try:
         app.state.qa = await run_in_threadpool(QaRuntime)
@@ -56,6 +58,11 @@ async def lifespan(app: FastAPI):
         from app.services.rag.kg_adapter import SnapshotKG
 
         kg = SnapshotKG(settings.kg_snapshot_dir)
+    else:
+        # 课程版：直接读 app/services/kg/data 的图谱 JSON，识别后据此解析 herb_id 并出卡
+        from app.services.kg.service import get_service
+
+        kg = get_service()
 
     from app.services.recognition.runtime import RecognitionRuntime
 
@@ -105,6 +112,7 @@ async def _unexpected_error(request: Request, exc: Exception):
 
 
 # ---- 路由 ----
+app.include_router(auth_router, prefix="/v1")
 app.include_router(qa_router, prefix="/v1")
 app.include_router(recognize_router, prefix="/v1")
 

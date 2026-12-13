@@ -41,7 +41,7 @@ class Settings:
     context_data_dir: str = _s("SN_CONTEXT_DATA_DIR", "ops/data/runtime")
     kg_snapshot_dir: str = _s("SN_KG_SNAPSHOT_DIR", "")
     rag_mode: str = _s("SN_RAG_MODE", "local")
-    mock_mode: bool = _b("SN_MOCK_MODE", True)
+    mock_mode: bool = _b("SN_MOCK_MODE", False)
 
     # 鉴权
     jwt_secret: str = _s("SN_JWT_SECRET", "dev-only-change-me")

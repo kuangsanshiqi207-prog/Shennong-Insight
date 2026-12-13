@@ -7,22 +7,72 @@ const state = {
   herbs: { page: 0, q: "", tox: "", total: 0 },
   formulas: { page: 0, q: "", total: 0 },
   currentHerb: null,
+  contextId: null,
 };
 
+/* ---------- 登录态 ---------- */
+const TOKEN_KEY = "sn_token";
+const USER_KEY = "sn_user";
+
+function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
+function currentUser() {
+  try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); }
+  catch { return null; }
+}
+function setAuth(token, user) {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  renderAuth();
+}
+function clearAuth() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+  renderAuth();
+}
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
 /* ---------- 请求封装 ---------- */
+function authHeaders(extra) {
+  const h = Object.assign({}, extra || {});
+  if (getToken()) h["Authorization"] = "Bearer " + getToken();
+  return h;
+}
 async function apiGet(path) {
-  const res = await fetch(API + path);
+  const res = await fetch(API + path, { headers: authHeaders() });
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.json();
 }
 async function apiPost(path, body) {
   const res = await fetch(API + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error("HTTP " + res.status);
   return res.json();
+}
+
+/* 后端信封接口：解析 {code,message,data}，code!==0 抛带 message 的错误 */
+async function envelopePost(path, body) {
+  const res = await fetch(API + path, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify(body || {}),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.code !== 0) throw new Error(json.message || json.error || "HTTP " + res.status);
+  return json.data;
+}
+async function envelopeGet(path) {
+  const res = await fetch(API + path, { headers: authHeaders() });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.code !== 0) throw new Error(json.message || json.error || "HTTP " + res.status);
+  return json.data;
 }
 
 /* ---------- Tab 切换 ---------- */
@@ -336,8 +386,17 @@ recognizeBtn.addEventListener("click", async () => {
   fd.append("top_k", "3");
 
   try {
-    const res = await fetch(API + "/recognize", { method: "POST", body: fd });
-    const json = await res.json();
+    const res = await fetch(API + "/recognize", {
+      method: "POST",
+      headers: authHeaders(),
+      body: fd,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json.code !== 0) {
+      throw new Error(json.message || json.error || "HTTP " + res.status);
+    }
+    const data = json.data;
+    state.contextId = data.context_id || null;
     renderRecognizeResult(json);
     recognizeStatus.textContent = "";
   } catch (e) {
@@ -417,24 +476,121 @@ function addQaMsg(text, who, cite) {
   qaHistory.scrollTop = qaHistory.scrollHeight;
 }
 
+function formatCitations(cites) {
+  if (!cites || !cites.length) return "";
+  return "出处：" + cites.map((c) => {
+    const head = [c.title, c.section].filter(Boolean).join("·");
+    const snip = c.snippet ? (c.snippet.length > 40 ? c.snippet.slice(0, 40) + "…" : c.snippet) : "";
+    return snip ? `${head}（${snip}）` : head;
+  }).join("；");
+}
+
 async function askQuestion() {
   const q = qaInput.value.trim();
   if (!q) return;
   qaInput.value = "";
   addQaMsg(q, "user");
+  if (!state.contextId) {
+    addQaMsg("请先在「拍照识药」识别一张药材图片，再问我关于它的问题。", "bot");
+    return;
+  }
   try {
-    const res = await apiPost("/qa", {
-      question: q,
-      herb_id: state.currentHerb ? state.currentHerb.herb_id : null,
-    });
-    const data = res.data || res;
-    addQaMsg(data.answer || "（无回答）", "bot",
-      data.citations && data.citations.length ? "出处：" + data.citations.join("；") : "");
+    const data = await envelopePost("/qa", { context_id: state.contextId, question: q });
+    addQaMsg(data.answer || "（无回答）", "bot", formatCitations(data.citations));
   } catch (e) {
     addQaMsg("问答服务暂不可用：" + e.message, "bot");
   }
 }
 
+/* ---------- 登录 / 注册 ---------- */
+const authModal = document.getElementById("authModal");
+const authForm = document.getElementById("authForm");
+const authTitle = document.getElementById("authTitle");
+const authNicknameRow = document.getElementById("authNicknameRow");
+const authSubmit = document.getElementById("authSubmit");
+const authSwitch = document.getElementById("authSwitch");
+const authError = document.getElementById("authError");
+let authMode = "login";
+
+function renderAuth() {
+  const area = document.getElementById("authArea");
+  const user = currentUser();
+  if (user && getToken()) {
+    area.innerHTML = `
+      <span class="user-name">${escapeHtml(user.nickname || user.account)}</span>
+      <button type="button" class="auth-btn ghost" id="logoutBtn">退出</button>
+    `;
+    document.getElementById("logoutBtn").addEventListener("click", doLogout);
+  } else {
+    area.innerHTML = `
+      <button type="button" class="auth-btn" id="loginBtn">登录</button>
+      <button type="button" class="auth-btn ghost" id="registerBtn">注册</button>
+    `;
+    document.getElementById("loginBtn").addEventListener("click", () => openAuth("login"));
+    document.getElementById("registerBtn").addEventListener("click", () => openAuth("register"));
+  }
+}
+
+function openAuth(mode) {
+  authMode = mode;
+  const isLogin = mode === "login";
+  authTitle.textContent = isLogin ? "登录" : "注册";
+  authSubmit.textContent = isLogin ? "登录" : "注册并登录";
+  authNicknameRow.classList.toggle("hidden", isLogin);
+  authSwitch.textContent = isLogin ? "还没有账号？立即注册" : "已有账号？去登录";
+  authError.classList.add("hidden");
+  authError.textContent = "";
+  authForm.reset();
+  authModal.classList.remove("hidden");
+  document.getElementById("authAccount").focus();
+}
+
+function closeAuth() { authModal.classList.add("hidden"); }
+
+async function submitAuth(e) {
+  e.preventDefault();
+  const account = document.getElementById("authAccount").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const nickname = document.getElementById("authNickname").value.trim();
+  authError.classList.add("hidden");
+  authSubmit.disabled = true;
+  try {
+    const payload = authMode === "login"
+      ? { account, password }
+      : { account, password, nickname: nickname || null };
+    const data = await envelopePost(authMode === "login" ? "/auth/login" : "/auth/register", payload);
+    setAuth(data.token, data.user);
+    closeAuth();
+  } catch (err) {
+    authError.textContent = err.message;
+    authError.classList.remove("hidden");
+  } finally {
+    authSubmit.disabled = false;
+  }
+}
+
+async function doLogout() {
+  try { await envelopePost("/auth/logout", {}); } catch (e) { /* token 已失效也照常清本地 */ }
+  clearAuth();
+}
+
+async function restoreSession() {
+  if (!getToken()) { renderAuth(); return; }
+  try {
+    const user = await envelopeGet("/auth/me");
+    setAuth(getToken(), user);
+  } catch (e) {
+    clearAuth();
+  }
+}
+
+document.getElementById("authClose").addEventListener("click", closeAuth);
+authModal.querySelector(".modal-mask").addEventListener("click", closeAuth);
+authSwitch.addEventListener("click", () => openAuth(authMode === "login" ? "register" : "login"));
+authForm.addEventListener("submit", submitAuth);
+
 /* ---------- 启动 ---------- */
+renderAuth();
+restoreSession();
 loadHerbs();
 loadFormulas();

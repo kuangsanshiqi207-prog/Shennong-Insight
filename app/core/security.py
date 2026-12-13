@@ -93,3 +93,17 @@ def revoke(principal: Principal) -> None:
 
 def is_revoked(jti: str | None) -> bool:
     return bool(jti) and jti in _revoked
+
+
+def ensure_jwt_secret() -> None:
+    """非 dev 环境强制要求强密钥：缺省/过短则拒绝启动。
+
+    默认 `dev-only-change-me` 是公开占位值，一旦带上真数据暴露即等同可被伪造
+    任意 role 的 token，故生产（env != "dev"）必须在启动时显式配置。
+    """
+    if settings.env == "dev":
+        return
+    if len(settings.jwt_secret.encode()) < 32:
+        raise RuntimeError(
+            "非 dev 环境必须通过 SN_JWT_SECRET 配置至少 32 字节的 JWT 密钥，禁止使用默认值。"
+        )

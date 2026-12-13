@@ -9,7 +9,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import require_login
 from app.core.context import get_request_id
-from app.core.exceptions import ModelNotReady, Unauthorized
+from app.core.exceptions import (
+    ImageTooLarge,
+    InvalidImage,
+    InvalidParam,
+    ModelNotReady,
+    Unauthorized,
+)
 from app.core.result import ok
 from app.core.security import Principal
 from app.schemas.recognize import RecognizeError, RecognizeResponse
@@ -17,6 +23,11 @@ from app.schemas.recognize import RecognizeError, RecognizeResponse
 router = APIRouter(
     prefix="/recognize", tags=["识别"], dependencies=[Security(HTTPBearer(auto_error=False))]
 )
+
+#: 单次识别输入上限（接口设计 FR-IMG-02/06）
+MAX_IMAGES = 4
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10MB
+MAX_TOP_K = 10
 
 
 @router.post(
@@ -39,11 +50,26 @@ async def recognize(
     else:
         raise Unauthorized()
 
+    if not files:
+        raise InvalidParam("至少上传一张图片")
+    if len(files) > MAX_IMAGES:
+        raise InvalidParam(f"单次最多上传 {MAX_IMAGES} 张图片")
+    if top_k is not None and not 1 <= top_k <= MAX_TOP_K:
+        raise InvalidParam(f"top_k 需在 1~{MAX_TOP_K} 之间")
+
+    images: list[bytes] = []
+    for f in files:
+        raw = await f.read()
+        if not raw:
+            raise InvalidImage("图片内容为空")
+        if len(raw) > MAX_IMAGE_BYTES:
+            raise ImageTooLarge(f"图片超过 {MAX_IMAGE_BYTES // (1024 * 1024)}MB 上限")
+        images.append(raw)
+
     runtime = getattr(request.app.state, "recognition_runtime", None)
     if runtime is None:
         raise ModelNotReady()
 
-    images = [await f.read() for f in files]
     service = await run_in_threadpool(runtime.service, owner)
     result = await service.recognize_and_attach(images, text=text, top_k=top_k)
     return ok(data=result, request_id=get_request_id())

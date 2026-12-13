@@ -32,15 +32,26 @@ class RecognitionOrchestrator:
         card = None
         degraded = True
         if not result["refused"] and result["results"]:
+            # labels.json 里 herb_id/part 全 null，用图谱把植物名解析成 herb_id + part
+            resolve = getattr(self.kg, "resolve_herb", None)
+            if resolve is not None:
+                for r in result["results"]:
+                    if not r.get("herb_id") and r.get("name"):
+                        resolved = resolve(r["name"])
+                        if resolved:
+                            r["herb_id"] = resolved["herb_id"]
+                            r["part"] = resolved["part"]
+
             top = result["results"][0]
             name = top.get("name") or ""
             herb_id = top.get("herb_id")
             if name:
                 scope = Scope(name=name, herb_id=herb_id, entries=(name,))
                 context_id = await self.contexts.create(scope)
-            # 图谱可用（kg 与 herb_id 齐备）才查询；否则降级、card 留空
-            if herb_id and self.kg is not None:
+            # 卡片取第一个能解析出 herb_id 的候选：top-1 未映射（非药典植物）时退而求其次
+            mapped = next((r for r in result["results"] if r.get("herb_id")), None)
+            if mapped and self.kg is not None:
                 degraded = False
-                card = await self.kg.get_card(herb_id)
+                card = await self.kg.get_card(mapped["herb_id"])
 
         return {**result, "context_id": context_id, "card": card, "degraded": degraded}
