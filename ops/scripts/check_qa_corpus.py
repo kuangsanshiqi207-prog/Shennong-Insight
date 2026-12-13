@@ -155,7 +155,7 @@ if __name__ == "__main__":
     root = Path("ops/data/runtime")
     root.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=root) as db:
-        os.environ.update(SN_MOCK_MODE="false", SN_RAG_MODE="local", SN_KG_SNAPSHOT_DIR="", SN_CONTEXT_DATA_DIR=db,
+        os.environ.update(SN_MOCK_MODE="false", SN_RAG_MODE="local", SN_CONTEXT_DATA_DIR=db,
                           SN_JWT_SECRET=secrets.token_hex(32), SN_LLM_API_KEY="",
                           SN_LLM_API_BASE="", HF_HUB_OFFLINE="1")
         run()

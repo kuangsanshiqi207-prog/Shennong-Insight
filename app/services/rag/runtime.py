@@ -43,14 +43,17 @@ class QaRuntime:
         if len(settings.jwt_secret.encode()) < 32:
             raise ValueError("Set SN_JWT_SECRET to a strong secret of at least 32 bytes")
 
-        from .kg_adapter import SnapshotKG
+        from app.services.kg.service import get_service
         from .retrieval import local_retriever
 
-        kg = SnapshotKG(settings.kg_snapshot_dir) if settings.kg_snapshot_dir else None
+        # 正式链路只接同事真实 KG 单例；旧 herb_table 快照已淘汰。
+        kg = get_service()
         if settings.rag_mode not in ("local", "course-llm", "strict"):
             raise ValueError("Unknown SN_RAG_MODE")
         retriever = local_retriever(include_pending=settings.rag_mode != "strict")
-        self.coordinator = RetrievalCoordinator(kg, retriever)
+        self.coordinator = RetrievalCoordinator(
+            kg, retriever, timeout=settings.rag_retrieval_timeout_s, top_k=settings.rag_top_k
+        )
 
     def service(self, owner):
         return GroundedRagService(contexts(owner), self.coordinator, self.llm,

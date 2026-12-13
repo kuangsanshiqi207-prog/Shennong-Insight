@@ -22,6 +22,7 @@ WEB_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(WEB_DIR)
 sys.path.insert(0, ROOT)
 
+from app.core.config import MAX_QUESTION_CHARS  # noqa: E402
 from app.services.kg.service import SnapshotKGService  # noqa: E402
 
 from web.classics import Classics  # noqa: E402

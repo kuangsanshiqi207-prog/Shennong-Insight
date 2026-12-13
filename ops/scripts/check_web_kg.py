@@ -52,8 +52,9 @@ def main():
             ("功效和主治", ["功效", "主治"]),
             ("性味归经", ["性味", "归经"]),
         ]:
-            snippet = ask(q, entry="甘草")["citations"][0]["snippet"]
-            if any(label + " · " not in snippet for label in labels):
+            # 新形状: 每字段一条 citation, label 在 section 末段, snippet 为该字段原文
+            cites = ask(q, entry="甘草")["citations"]
+            if not {c["section"].rsplit("·", 1)[-1] for c in cites} >= set(labels):
                 raise RuntimeError(q)
             checks += 1
         for name, q in [

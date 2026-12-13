@@ -251,7 +251,7 @@ $demo.context_id
 401 表示令牌无效，409 表示上下文已过期或不属于当前主体，422 表示参数错误，503 表示服务不可用，504 表示问答超时。
 游客会话默认 30 分钟，示例令牌不要提交或分享。
 
-真实模式设置 SN_MOCK_MODE=false、独立随机 SN_JWT_SECRET（至少 32 字节），按需配置 SN_BGE_DIR，按需设置 SN_KG_SNAPSHOT_DIR。默认的模拟模式仍使用示例数据。
+真实模式设置 SN_MOCK_MODE=false、独立随机 SN_JWT_SECRET（至少 32 字节），按需配置 SN_BGE_DIR。图谱问答直接读取真实 KG 服务（`app/services/kg/service.py`），不再使用旧快照目录。默认的模拟模式仍使用示例数据。
 
 | SN_RAG_MODE | 真实问答行为 |
 |---|---|

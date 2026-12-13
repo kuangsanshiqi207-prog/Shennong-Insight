@@ -53,16 +53,10 @@ async def lifespan(app: FastAPI):
         labels = load_labels(settings.labels_path)
         recognizer = OnnxRecognitionService(engine, settings, labels)
 
-    kg = None
-    if settings.kg_snapshot_dir:
-        from app.services.rag.kg_adapter import SnapshotKG
+    # 课程版：直接读 app/services/kg/data 的图谱 JSON，识别后据此解析 herb_id 并出卡
+    from app.services.kg.service import get_service
 
-        kg = SnapshotKG(settings.kg_snapshot_dir)
-    else:
-        # 课程版：直接读 app/services/kg/data 的图谱 JSON，识别后据此解析 herb_id 并出卡
-        from app.services.kg.service import get_service
-
-        kg = get_service()
+    kg = get_service()
 
     from app.services.recognition.runtime import RecognitionRuntime
 
