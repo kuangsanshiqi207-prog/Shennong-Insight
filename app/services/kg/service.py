@@ -1,14 +1,19 @@
-"""图谱服务实现：直接读本地 KG 快照，不依赖 Neo4j。
+"""图谱服务实现：三元库（SQLite）为权威存储，JSON 仅作播种与回退。
 
-数据来源（同目录 data/）：
-    knowledge_graph.json        完整图谱（5808 节点 / 14442 边）
-    vector_corpus_clean.jsonl   节点语料（语义检索）
-    plant_part_index.json       植物 → 候选药材
+存储分工：
+    app/repositories/triple.py  三元组与实体的读写（建表 / CRUD / 审计）
+    app/integration/kg_store.py 连接参数（路径 / PRAGMA / 结构约定）
+    data/kg.db                  运行时库（权威）
+    data/knowledge_graph.json   首次播种源 + 初始化失败时的回退快照
+    data/vector_corpus_clean.jsonl  节点语料（全句查询的语义匹配）
+    data/plant_part_index.json  植物 → 候选药材
 
 实现 KGService 的三个方法：
     get_card      herb_id → 知识卡片（缺失字段置 null 并归入 missing_fields）
     get_formulas  含该药材的经典方剂 Top-K（按 CONTAINS 边，不按热度）
     check_taboo   组合配伍禁忌（只用 INCOMPATIBLE_WITH 边，不拿方剂注意顶替）
+
+另提供三元库的增删改查（委托 repositories/triple.py）。
 """
 from __future__ import annotations
 
@@ -198,15 +203,15 @@ class SnapshotKGService(KGService):
             "contraindications": formula.get("contraindications"),
         }
 
-    # ---------------- 三元库写接口 ----------------
+    # ---------------- 三元库读写 ----------------
     @property
     def store(self):
-        """底层三元组库；数据访问层未实现时恒为 None。"""
+        """三元库仓储（app/repositories/triple.py）；初始化失败时为 None。"""
         return self._api.store
 
     def _require_store(self):
         if self._api.store is None:
-            raise KGStoreError("三元库数据访问层尚未实现（app/repositories/）")
+            raise KGStoreError("三元库不可用（kg.db 初始化失败，已回退 JSON）")
         return self._api.store
 
     def reload(self) -> None:

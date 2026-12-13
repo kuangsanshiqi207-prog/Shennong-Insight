@@ -1,10 +1,10 @@
-"""
-中医药知识图谱查询 API
+"""中医药知识图谱查询引擎
 ================================
 
-数据底座（同目录 data/ 下）：
-  - knowledge_graph.json      完整图谱：5803 节点 / 13710 关系边
-  - vector_corpus_clean.jsonl 节点语料：5803 条（用于语义检索）
+存储（分层见同目录「三元库说明.md」）：
+  - kg.db                     三元库，权威存储（仓储实现于 app/repositories/triple.py）
+  - knowledge_graph.json      首次播种源；三元库初始化失败时作为回退快照
+  - vector_corpus_clean.jsonl 节点语料：5808 条（全句查询的语义匹配）
   - plant_part_index.json     植物 → 候选药材（含部位）
 
 提供两个对外接口：
@@ -19,20 +19,9 @@
 import json
 import os
 import re
-
-KG_RELATIONS = [
-    "TREATS",            # 药材/方剂 -> 症状
-    "HAS_EFFICACY",      # 药材/方剂 -> 功效
-    "CONTAINS",          # 方剂 -> 药材
-    "FROM_PLANT",        # 药材 -> 植物
-    "HAS_PART",          # 药材 -> 部位
-    "INCOMPATIBLE_WITH", # 药材 -> 药材（十八反/十九畏）
-]
+import sqlite3
 
 PREGNANCY_KEYS = ["孕妇禁用", "孕妇忌服", "孕妇忌用", "孕妇慎用", "妊娠", "孕妇"]
-HERB_CARD_FIELDS = ["origin", "nature", "meridian", "effects", "indications",
-                    "processing", "dosage", "contraindications", "storage",
-                    "harvest", "identification"]
 
 
 def _bigrams(s):
@@ -55,10 +44,21 @@ class KnowledgeGraphAPI:
             data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
         self.data_dir = data_dir
 
-        # 三元库的数据访问层待实现于 app/repositories/；在此之前一律读 JSON 快照。
-        # 保留 self.store 供 service 判断"三元库是否启用"。
+        # 三元库优先；只在"库为空"或"库不可用"时才读 JSON 快照，
+        # 正常启动不再重复加载 4.4 MB 的图谱文件。
         self.store = None
-        self.kg = self._load_json(data_dir)
+        self.kg = None
+        try:
+            from app.repositories.triple import TripleRepository
+
+            repository = TripleRepository()
+            if repository.is_empty():
+                repository.import_graph(self._load_json(data_dir), replace=True)
+            self.kg = repository.load_graph()
+            self.store = repository
+        except (OSError, ValueError, KeyError, ImportError, sqlite3.Error):
+            self.store = None
+            self.kg = self._load_json(data_dir)
 
         self.corpus = []
         corpus_path = os.path.join(data_dir, "vector_corpus_clean.jsonl")

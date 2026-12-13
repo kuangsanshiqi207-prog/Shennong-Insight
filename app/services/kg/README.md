@@ -1,17 +1,28 @@
 # KG 模块（知识图谱）
 
-本目录是知识图谱模块的实现，**直接读本地 JSON 快照**，不依赖 Neo4j。
+本目录是知识图谱模块的实现：**三元库（SQLite）为权威存储**，JSON 仅作首次播种与回退。
+不依赖 Neo4j，也不依赖 PostgreSQL。
 
 ## 文件
 
 | 文件 | 说明 |
 |---|---|
 | `protocol.py` | 接口定义（原有，未改动） |
-| `service.py` | **实现类 `SnapshotKGService`**（新增） |
-| `kg_api.py` | 图谱查询核心类 `KnowledgeGraphAPI`（新增） |
-| `data/knowledge_graph.json` | 完整图谱：5808 节点 / 14442 边 |
+| `service.py` | **实现类 `SnapshotKGService`**（业务层，无 SQL） |
+| `kg_api.py` | 图谱查询引擎 `KnowledgeGraphAPI` |
+| `data/kg.db` | **三元库**（权威存储，已 gitignore） |
+| `data/knowledge_graph.json` | 首次播种源 + 初始化失败时的回退快照 |
 | `data/vector_corpus_clean.jsonl` | 节点语料 5808 条（语义检索） |
 | `data/plant_part_index.json` | 植物 → 候选药材（212 个植物名） |
+
+相关模块：
+
+| 位置 | 角色 |
+|---|---|
+| `app/repositories/triple.py` | 三元库数据访问层（建表 / CRUD / 审计） |
+| `app/integration/kg_store.py` | 连接参数（路径 / PRAGMA / 谓词与实体类型） |
+
+详细设计见同目录 [`三元库说明.md`](三元库说明.md)。
 
 ## 实现的方法
 
@@ -94,4 +105,8 @@ async def herb_card(herb_id: str, request: Request):
 
 ## 运行环境
 
-只依赖 Python 标准库（`json` / `os` / `re` / `abc`），**无需 numpy、无需数据库、无需联网**。
+只依赖 Python 标准库（`json` / `os` / `re` / `sqlite3` / `abc`），
+**无需 numpy、无需外部数据库服务、无需联网**。
+
+三元库用的是内置 `sqlite3`，单文件 `data/kg.db`；删掉它即回退纯 JSON，
+下次启动会自动从 `knowledge_graph.json` 重新播种。
