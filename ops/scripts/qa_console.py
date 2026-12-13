@@ -1,10 +1,11 @@
-﻿"""Inspect the final RAG answer and verified quotations without a web server."""
+"""Inspect the final RAG answer and verified quotations without a web server."""
 import argparse
 import asyncio
 import os
 import tempfile
-from getpass import getpass
 from pathlib import Path
+
+from app.core.deepseek_key import require_key
 
 EXAMPLE = "《本草纲目》和《神农本草经》中甘草有哪些别名？"
 
@@ -100,8 +101,7 @@ def main():
         parser.error("自定义问题或篇名请指定 --local 或 --live")
     if args.live:
         print("真实生成 | 每次提问会向 DeepSeek 发送问题和检索片段（含待核语料），可能计费。")
-        key = (os.getenv("SN_LLM_API_KEY") or os.getenv("DEEPSEEK_API_KEY") or
-               getpass("DeepSeek API Key（隐藏输入）: ")).strip()
+        key = require_key()
         if not key:
             parser.error("未输入密钥")
         os.environ.update(SN_LLM_API_BASE="https://api.deepseek.com", SN_LLM_API_KEY=key,

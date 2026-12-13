@@ -166,13 +166,8 @@ if __name__ == "__main__":
         os.environ.setdefault("SN_LLM_API_BASE", "https://api.deepseek.com")
         os.environ.setdefault("SN_LLM_MODEL", "deepseek-flash")
         if not os.getenv("SN_LLM_API_KEY"):
-            key = os.getenv("DEEPSEEK_API_KEY", "").strip()
-            if not key and os.isatty(0):
-                from getpass import getpass
-                print("One billable request with synthetic data only. Ctrl+C to cancel.")
-                key = getpass("DeepSeek API key (hidden): ").strip()
-            if not key:
-                raise SystemExit("Missing API key. Run --live in an interactive terminal.")
+            from app.core.deepseek_key import require_key
+            key = require_key()
             os.environ["SN_LLM_API_KEY"] = key
     root = Path("ops/data/runtime")
     root.mkdir(parents=True, exist_ok=True)

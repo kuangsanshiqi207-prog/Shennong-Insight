@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from app.core.deepseek_key import BASE, resolve_key
 
 
 def _s(name: str, default: str) -> str:
@@ -76,9 +78,9 @@ class Settings:
     oss_bucket: str = _s("SN_OSS_BUCKET", "")
 
     # 外部模型
-    llm_api_base: str = _s("SN_LLM_API_BASE", "")
-    llm_api_key: str = _s("SN_LLM_API_KEY", "")
-    llm_model: str = _s("SN_LLM_MODEL", "")
+    llm_api_base: str = _s("SN_LLM_API_BASE", BASE if rag_mode == "course-llm" else "")
+    llm_api_key: str = field(default=resolve_key(llm_api_base), repr=False)
+    llm_model: str = _s("SN_LLM_MODEL", "deepseek-flash" if llm_api_base == BASE else "")
     llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)
 
 

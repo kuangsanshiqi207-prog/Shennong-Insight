@@ -177,6 +177,12 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 药典原件、识别清单、密钥、模型和生成数据均留在本地。请勿将其加入提交。
 当前课程版先验证查询流程，正式验收前需核对持久化和向量库要求。
 
+### Windows 本机保存 DeepSeek 密钥
+
+在虚拟环境运行 `python -m ops.scripts.deepseek_key set`，按提示隐藏输入。使用 `status` 检查是否保存，`delete` 删除；再次运行 `set` 可更新。凭据名为 Shennong-Insight/DeepSeek，仅供当前 Windows 用户在本机使用。同一用户运行的其他程序也可能读取它。更新或删除后重启服务。
+
+官方接口优先读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY，其次读取本机凭据。自定义接口仅使用显式的 SN_LLM_API_KEY。Web 设置 SN_RAG_MODE=course-llm 后启动即可使用官方接口。保存本身不会发起请求，真实调用可能计费。
+
 ### 看最终回答和引用
 
 在项目根目录运行，默认使用甘草篇。终端按指定篇名检索古籍，不调用图谱或识别服务。自定义问题请与篇名保持一致。
@@ -190,7 +196,7 @@ $env:SN_BGE_DIR = 'D:/CodexData/models/bge-base-zh-v1.5'
 .venv/Scripts/python -m ops.scripts.qa_console --live --entry 甘草
 ```
 
-`--live` 依次读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY 或提示隐藏输入，固定使用 DeepSeek 官方接口。可通过 SN_LLM_MODEL 选择模型。两种自定义模式省略问题即可连续提问，输入 /quit 退出。引用编号对应下方书名、篇章和原文。
+`--live` 依次读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY、本机凭据或提示隐藏输入，固定使用 DeepSeek 官方接口。可通过 SN_LLM_MODEL 选择模型。两种自定义模式省略问题即可连续提问，输入 /quit 退出。引用编号对应下方书名、篇章和原文。
 
 ### 本地古籍检索调试台
 
@@ -281,7 +287,7 @@ FastAPI 使用进程内测试客户端，模型请求通过项目的 LLMClient �
 
 可选的 `--live` 会向 DeepSeek 发起 **一次可能计费的请求**。仅发送系统提示词和自编的甘草别名示例。
 脚本默认使用 https://api.deepseek.com 和 deepseek-flash，可用 SN_LLM_API_BASE 和 SN_LLM_MODEL 覆盖。
-依次读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY，未配置时在交互终端隐藏输入。本次输入只在脚本进程中有效。
+依次读取 SN_LLM_API_KEY、DEEPSEEK_API_KEY、本机凭据，未配置时在交互终端隐藏输入。本次输入只在脚本进程中有效。
 这些默认值只用于联调脚本，不会修改正式服务配置。不要将密钥写进代码或提交到仓库。
 
 ```powershell
