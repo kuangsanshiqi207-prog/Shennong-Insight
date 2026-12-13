@@ -1,13 +1,16 @@
 """Local web bridge. Conversation scope is supplied per request, never shared."""
 
+import json
 import re
+from pathlib import Path
 
 from app.core.config import settings
 from app.integration.llm import LLMClient
 from app.services.context.scope import Scope
+from app.services.rag.aliases import AliasIndex
 from app.services.rag.coordinator import RetrievalCoordinator
 from app.services.rag.generation import unsafe
-from app.services.rag.intent import FORMULA, HERB, classify
+from app.services.rag.intent import FIELDS, FORMULA, HERB, classify, requested_fields
 from app.services.rag.retrieval import local_retriever
 from app.services.rag.router import BOOKS, plan
 from app.services.rag.service import GroundedRagService, refusal
@@ -18,24 +21,59 @@ def readable_nature(raw):
     return f"味{match[1]}，性{match[2]}" if match else f"性味为“{raw}”"
 
 
+def describe_card(card, fields):
+    parts, evidence, missing = [], [], []
+    for key in fields:
+        label = FIELDS[key][0]
+        raw = card.get(key)
+        if key == "harvest" and not raw:
+            raw = card.get("seasons")
+        value = (
+            "、".join(str(v) for v in raw if v)
+            if isinstance(raw, list)
+            else str(raw or "")
+        )
+        value = value.strip().rstrip("。")
+        if not value or value in ("暂无", "未知", "未记载", "暂无数据"):
+            missing.append(label)
+            continue
+        if unsafe(value):
+            missing.append(label + "（包含用量信息，未展示）")
+            continue
+        evidence.append(label + " · " + value)
+        if key == "nature":
+            phrase = readable_nature(value)
+        elif key == "meridian":
+            phrase = "归" + value.removesuffix("经") + "经"
+        elif key == "effects":
+            phrase = "传统功效包括" + value
+        elif key == "indications":
+            phrase = "主治条目包括" + value
+        elif key == "toxicity":
+            phrase = "在图谱中的毒性标注为“" + value + "”，该标注不能作为用药安全保证"
+        elif key == "identification" and len(value) > 160:
+            phrase = "的鉴别资料较长，可展开参考来源查看图谱原文"
+        else:
+            phrase = label + "记载为“" + value + "”"
+        parts.append(
+            (
+                "的"
+                if not parts
+                and key not in ("nature", "meridian", "toxicity", "identification")
+                else ""
+            )
+            + phrase
+        )
+    return "，".join(parts), "\n".join(evidence), missing
+
+
 def classic_answer(name, sources):
     sentences = []
     for i, source in enumerate(sources, 1):
         quote = source["snippet"]
         book = f"《{source['title']}》"
-        aliases = []
-        if "【释名】" in quote:
-            names = re.sub("（[^（）]*）", "", quote.split("【释名】", 1)[1])
-            aliases = [
-                n
-                for n in names.rstrip("。").split("、")
-                if re.fullmatch("[㐀-鿿]{2,6}", n)
-            ]
-        elif "一名" in quote:
-            aliases = re.findall("一名([㐀-鿿]{2,6})(?=[，。、（])", quote)
-        if aliases:
-            examples = "、".join(dict.fromkeys(aliases[:5]))
-            line = f"{book}记载，{name}又叫{examples}。"
+        if "【释名】" in quote or "一名" in quote:
+            line = f"{book}的{name}篇中有相关称谓，具体指代待核，请展开来源查看原文。"
         elif quote.startswith(("【气味】", "味")):
             text = quote.removeprefix("【气味】").rstrip("。")
             line = f"{book}将{name}的性味记为“{text}”。"
@@ -58,11 +96,20 @@ class WebQA:
             else None
         )
         self.kg = kg
+        path = Path(__file__).resolve().parents[1] / "ops/data/regional_names.json"
+        self.regional = json.loads(path.read_text(encoding="utf-8-sig"))
         self.herbs = {h["name"]: h for h in herbs}
         self.engine = local_retriever(
             include_pending=settings.rag_mode in ("local", "course-llm")
         )
         self.names = set(self.engine.names)
+        self.aliases = AliasIndex(
+            r
+            for r in self.engine.rows
+            if r["license"] in ("公版", "授权")
+            or self.engine.include_pending
+            and r["license"] == "pending"
+        )
         self.coordinator = RetrievalCoordinator(None, self.engine)
 
     def resolve(self, question, previous):
@@ -94,7 +141,16 @@ class WebQA:
         question = FORMULA.get(intent, "")
         herbs = list(dict.fromkeys(item["name"] for item in formula["herb_list"]))
         source = formula.get("source")
-        if re.search("出处|来源|哪本|收录", question) and source:
+        if intent in ("indications", "caution"):
+            field = "indications" if intent == "indications" else "contraindications"
+            value = formula.get(field)
+            if not value or unsafe(str(value)):
+                result = refusal("KG", "EVIDENCE_NOT_FOUND")
+                result["answer"] = f"图谱中暂无可展示的{name}{question}记录。"
+                return result
+            answer = f"{name}的{question}条目记载为“{str(value).rstrip('。')}”。仅供文献学习。"
+            source = (source or "图谱") + " · " + str(value)
+        elif re.search("出处|来源|哪本|收录", question) and source:
             answer = f"{name}的资料来源是{source}。"
         elif (
             re.search("组成|成分|药材|哪些药|什么药|包含|有哪几味", question) and herbs
@@ -103,7 +159,7 @@ class WebQA:
         else:
             result = refusal("REFUSE", "FORMULA_SCOPE")
             result["answer"] = (
-                f"当前选择了{name}。可以询问它的组成或出处；如果想问其他药材，请先清除选择。"
+                f"当前选择了{name}。可以询问它的组成、功能与主治、注意事项或出处；如果想问其他药材，请先清除选择。"
             )
             return result
         citation = {
@@ -121,6 +177,58 @@ class WebQA:
             "evidence_count": 1,
             "reason": "OK",
             "refused": False,
+        }
+
+    def alias_lookup(self, name, herb, question):
+        herb = herb or {}
+        ancient = any(b in question for b in BOOKS) or re.search(
+            "古籍|古称|古代|古书|历代|古人", question
+        )
+        modern = re.search("药典|现代|图谱", question)
+        aliases = list(
+            dict.fromkeys(a for a in herb.get("aliases", []) if a and a != name)
+        )
+        extra = self.regional.get(name)
+        if not ancient and aliases:
+            title, doc = "中国药典", herb["id"]
+            text = f"药典图谱中，{name}的别名有" + "、".join(aliases) + "。"
+            snippet = "药材别名字段：" + "、".join(aliases)
+        elif (
+            not ancient
+            and not modern
+            and extra
+            and extra["species"] in (herb.get("origin_plant") or "")
+        ):
+            title, doc = extra["source"], extra["url"]
+            groups = [
+                f"在{area}，" + ("也" if i else "") + "叫" + "、".join(names)
+                for i, (area, names) in enumerate(extra["regions"].items())
+            ]
+            text = f"{name}的别名因地区而异。" + "；".join(groups) + "。"
+            snippet = f"{name}（{extra['species']}）地方别名 · {doc}"
+        else:
+            result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
+            result.update(
+                entry=name, answer=f"在当前查询范围内，暂时没有查到{name}可核实的别名。"
+            )
+            return result
+        return {
+            "answer": text + "[1]",
+            "entry": name,
+            "route": "KG",
+            "reason": "OK",
+            "refused": False,
+            "evidence_count": 1,
+            "citations": [
+                {
+                    "title": title,
+                    "doc_id": doc,
+                    "source_type": "KG",
+                    "section": " · " + name,
+                    "chunk_id": None,
+                    "snippet": snippet,
+                }
+            ],
         }
 
     async def formula_list(self, scope):
@@ -162,7 +270,29 @@ class WebQA:
         }
 
     async def ask(self, question, previous):
+        reverse = re.fullmatch(
+            r"(?:请问)?[“「]?([㐀-鿿]{2,8}?)[”」]?(?:是什么药材|是什么药|是哪味药|是谁的别名|是哪种药的别名|指什么|是什么)[？?。]?",
+            question,
+        )
+        if reverse and reverse[1] in self.aliases.reverse and not unsafe(question):
+            alias = reverse[1]
+            entries = self.aliases.reverse[alias]
+            if len(entries) > 1 or alias in self.herbs or alias in self.names:
+                result = refusal("REFUSE", "CLARIFY")
+                result["answer"] = (
+                    f"“{alias}”有多种可能的指代，请确认是否在问{'、'.join(sorted(entries))}的古籍别名。"
+                )
+                return result
+            return self.aliases.answer(next(iter(entries)), (), alias)
         name = self.resolve(question, previous)
+        # Single-herb label lookup only. Pairwise compatibility stays blocked.
+        if name and re.fullmatch(
+            r"(?:请问)?(?:它|"
+            + re.escape(name)
+            + r")?(?:的|有哪些|有什么)?配伍禁忌(?:有哪些|是什么)?[？?]?",
+            question,
+        ):
+            question = "禁忌"
         if not name or name not in self.herbs and name not in self.names:
             result = refusal("REFUSE", "MAPPING_REQUIRED")
             result["answer"] = "请一次指定一味药材，例如“甘草有哪些别名？”"
@@ -182,7 +312,11 @@ class WebQA:
                 answer=f"你想了解{name}的别名、性味、功效，还是哪些方剂含有它？",
             )
             return result
-        if intent in HERB and HERB[intent] not in question:
+        if (
+            intent in HERB
+            and HERB[intent] not in question
+            and intent not in requested_fields(question)
+        ):
             question = (
                 question + " " + HERB[intent] if len(question) < 190 else question
             )
@@ -197,6 +331,18 @@ class WebQA:
         ):
             scope = Scope(name, entries=(name,))
         route = plan(question, scope)
+        if (
+            intent == "alias"
+            and route.route == "VECTOR"
+            and not re.search("为什么|由来|含义|来历", question)
+        ):
+            indexed = self.aliases.answer(name, route.books)
+            if indexed:
+                return indexed
+            if name in self.aliases.forward:
+                return self.alias_lookup(name, herb, question)
+        if intent == "alias" and route.route in ("KG", "HYBRID", "REFUSE"):
+            return self.alias_lookup(name, herb, question)
         if route.route == "REFUSE" or unsafe(question):
             return refusal("REFUSE", route.reason or "MEDICAL_ADVICE")
         if route.formulas:
@@ -218,21 +364,27 @@ class WebQA:
                     "《?(?:中国)?药典》?|药典|现代|图谱|方剂|成药|哪些方", "", question
                 )
             if (
-                route.route == "HYBRID"
-                or (
-                    settings.rag_mode == "local"
-                    and len(route.books) > 1
-                    and re.search("如何记载|区别|异同|对比", query)
+                (
+                    route.route == "HYBRID"
+                    or (
+                        settings.rag_mode == "local"
+                        and len(route.books) > 1
+                        and re.search("如何记载|区别|异同|对比", query)
+                    )
                 )
-            ) and not re.search(
-                "别名|异名|又叫|叫什么|性味|功效|产地|形态|主治|生长|炮制|作用|原文",
-                query,
+                and not requested_fields(query)
+                and not re.search(
+                    "别名|异名|又叫|叫什么|性味|功效|产地|形态|主治|生长|炮制|作用|原文",
+                    query,
+                )
             ):
                 query = " ".join(route.books) + name + "的性味在古籍中如何记载？"
             service = GroundedRagService(
                 None, self.coordinator, mode=settings.rag_mode, timeout=45
             )
             result = await service.answer_scope(Scope(name, entries=(name,)), query)
+            if result["refused"] and intent == "alias":
+                return self.alias_lookup(name, herb, question)
             if result["refused"]:
                 result["entry"] = name
                 return result
@@ -242,18 +394,17 @@ class WebQA:
             card = await self.kg.get_card(scope.herb_id)
             if not card:
                 return refusal("KG", "EVIDENCE_NOT_FOUND")
-            nature = card.get("nature") or ""
-            effects = "、".join(card.get("effects") or [])
-            ask_effect = bool(re.search("功效|作用|主治", question))
-            ask_nature = bool(re.search("性味|气味|药性", question))
-            facts = []
-            if nature and (ask_nature or not ask_effect):
-                facts.append(readable_nature(nature))
-            if effects and (ask_effect or not ask_nature and not result):
-                facts.append(("传统功效包括" if facts else "的传统功效包括") + effects)
-            fact = "，".join(facts)
+            fields = requested_fields(question)
+            if not fields:
+                fields = ["nature"] if result else ["nature", "effects"]
+            fact, snippet, missing = describe_card(card, fields)
             if not fact:
-                return refusal("KG", "EVIDENCE_NOT_FOUND")
+                unavailable = refusal("KG", "EVIDENCE_NOT_FOUND")
+                unavailable.update(
+                    entry=name,
+                    answer=f"当前图谱没有收录{name}的{'、'.join(missing)}信息，不能据此判断。",
+                )
+                return unavailable
             if result is None:
                 result = {
                     "answer": "",
@@ -269,12 +420,16 @@ class WebQA:
                     "section": "2020年版·一部·" + name,
                     "doc_id": scope.herb_id,
                     "chunk_id": None,
-                    "snippet": "图谱字段汇总 · " + name + fact,
+                    "snippet": snippet,
                 }
             )
             result["answer"] += (
                 "\n\n" if result["answer"] else ""
-            ) + f"据《中国药典》记载，{name}{fact}。[{len(result['citations'])}]"
+            ) + f"{name}{fact}。[{len(result['citations'])}]"
+            if missing:
+                result["answer"] += "未能展示的项目有" + "、".join(missing) + "。"
+            if set(fields) & {"contraindications", "toxicity", "indications"}:
+                result["answer"] += "以上为药典图谱资料，个人用药请咨询医师或药师。"
             result["evidence_count"] += 1
         result.update(entry=name, route=route.route)
         return result
