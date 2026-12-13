@@ -24,11 +24,11 @@ WEB_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(WEB_DIR)
 sys.path.insert(0, ROOT)
 
-from app.core.config import MAX_QUESTION_CHARS  # noqa: E402
+from app.core.config import settings  # noqa: E402
 from app.services.kg.service import SnapshotKGService  # noqa: E402
+from app.services.rag.retrieval import local_retriever  # noqa: E402
 
 from web.classics import Classics  # noqa: E402
-from web.qa_bridge import WebQA  # noqa: E402
 
 SERVICE = SnapshotKGService()
 API = SERVICE._repo
@@ -156,6 +156,12 @@ class Handler(BaseHTTPRequestHandler):
             headers = {"Authorization": self.headers.get("Authorization") or f"Bearer {TOKEN}"}
             if self.headers.get("Content-Type"):
                 headers["Content-Type"] = self.headers["Content-Type"]
+        elif self.path.startswith("/api/kg"):
+            # 图谱管理读写都转发 /v1/kg/*；写操作需登录态，故透传 Authorization，
+            # 不注入游客 token 兜底（否则游客会误拿到 401 之前的静默降级）。
+            url = UPSTREAM_APP + "/v1/kg" + self.path[len("/api/kg"):]
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() in ("authorization", "content-type", "accept")}
         else:  # /api/auth/*
             url = UPSTREAM_APP + "/v1/auth/" + self.path[len("/api/auth/"):]
             headers = {k: v for k, v in self.headers.items()
@@ -171,6 +177,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/api/auth/"):
+            return self._forward_to_app("GET")
+        if self.path.startswith("/api/kg"):
             return self._forward_to_app("GET")
 
         parsed = urlparse(self.path)
@@ -248,43 +256,19 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"code": 404, "message": "NOT_FOUND"}, 404)
 
     def do_POST(self):
-        if self.path.startswith("/api/recognize") or self.path.startswith("/api/auth/") or self.path.startswith("/api/qa"):
+        if self.path.startswith("/api/recognize") or self.path.startswith("/api/auth/") or self.path.startswith("/api/qa") or self.path.startswith("/api/kg"):
             return self._forward_to_app("POST")
-
-        parsed = urlparse(self.path)
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else b""
-
-        if parsed.path.endswith("/qa"):
-            try:
-                payload = json.loads(body.decode("utf-8")) if body else {}
-            except json.JSONDecodeError:
-                return self._json({"code": 400, "message": "INVALID_JSON"}, 400)
-            return self._qa(payload)
         self._json({"code": 404, "message": "NOT_FOUND"}, 404)
 
-    def _qa(self, payload):
-        if not isinstance(payload, dict) or not isinstance(payload.get("question"), str):
-            return self._json({"message": "INVALID_QUESTION"}, 400)
-        question = payload["question"].strip()
-        if not 1 <= len(question) <= MAX_QUESTION_CHARS:
-            return self._json({"message": "INVALID_QUESTION"}, 400)
-        previous = payload.get("entry")
-        if not isinstance(previous, str):
-            previous = HERB_BY_ID.get(str(payload.get("herb_id")), {}).get("name")
-        try:
-            if payload.get("formula_id") is not None:
-                formula = FORMULA_BY_ID.get(str(payload["formula_id"]))
-                if not formula:
-                    return self._json({"message": "UNKNOWN_FORMULA"}, 400)
-                data = asyncio.run(self.server.qa.ask_formula(question, formula_detail(formula)))
-            else:
-                data = asyncio.run(self.server.qa.ask(question, previous))
-        except Exception:
-            import logging
-            logging.exception("Web QA failed")
-            return self._json({"message": "QA_UNAVAILABLE"}, 503)
-        self._json({"code": 0, "message": "ok", "data": data, "request_id": uuid.uuid4().hex})
+    def do_PUT(self):
+        if self.path.startswith("/api/kg"):
+            return self._forward_to_app("PUT")
+        self._json({"code": 404, "message": "NOT_FOUND"}, 404)
+
+    def do_DELETE(self):
+        if self.path.startswith("/api/kg"):
+            return self._forward_to_app("DELETE")
+        self._json({"code": 404, "message": "NOT_FOUND"}, 404)
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), fmt % args))
@@ -297,8 +281,7 @@ def main():
     args = ap.parse_args()
 
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
-    httpd.qa = WebQA(SERVICE, HERBS)
-    httpd.classics = Classics(httpd.qa.engine)
+    httpd.classics = Classics(local_retriever(include_pending=settings.rag_mode in ("local", "course-llm")))
     print(f"[神农智鉴 web] http://{args.host}:{args.port}")
     try:
         httpd.serve_forever()

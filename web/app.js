@@ -163,16 +163,16 @@ function renderHerbGrid(items) {
     return;
   }
   grid.innerHTML = items.map((h) => `
-    <div class="herb-card" data-id="${h.herb_id}">
-      <div class="name">${h.name}</div>
-      <div class="latin">${h.latin_name || ""}</div>
+    <div class="herb-card" data-id="${escapeHtml(h.herb_id)}">
+      <div class="name">${escapeHtml(h.name)}</div>
+      <div class="latin">${escapeHtml(h.latin_name || "")}</div>
       <div class="tags">
-        ${h.toxic ? `<span class="tag toxic">${h.toxicity || "有毒"}</span>`
+        ${h.toxic ? `<span class="tag toxic">${escapeHtml(h.toxicity || "有毒")}</span>`
                   : '<span class="tag safe">无毒</span>'}
-        ${h.part ? `<span class="tag">${h.part}</span>` : ""}
-        ${h.seasons && h.seasons.length ? `<span class="tag">${h.seasons.join("/")}采</span>` : ""}
+        ${h.part ? `<span class="tag">${escapeHtml(h.part)}</span>` : ""}
+        ${h.seasons && h.seasons.length ? `<span class="tag">${escapeHtml(h.seasons.join("/"))}采</span>` : ""}
       </div>
-      <div class="desc">${(h.effects || []).join("、") || "暂无功效数据"}</div>
+      <div class="desc">${escapeHtml((h.effects || []).join("、") || "暂无功效数据")}</div>
     </div>
   `).join("");
   grid.querySelectorAll(".herb-card").forEach((el) => {
@@ -205,10 +205,10 @@ async function loadFormulas() {
       grid.innerHTML = '<p class="muted">没有匹配的方剂</p>';
     } else {
       grid.innerHTML = data.items.map((f) => `
-        <div class="formula-card" data-id="${f.formula_id}">
-          <div class="name">${f.name}</div>
-          <div class="comp">${(f.composition || []).slice(0, 6).join("、")}${(f.composition || []).length > 6 ? "…" : ""}</div>
-          ${f.has_taboo ? `<div class="taboo">⚠ ${f.contraindications}</div>` : ""}
+        <div class="formula-card" data-id="${escapeHtml(f.formula_id)}">
+          <div class="name">${escapeHtml(f.name)}</div>
+          <div class="comp">${escapeHtml((f.composition || []).slice(0, 6).join("、"))}${(f.composition || []).length > 6 ? "…" : ""}</div>
+          ${f.has_taboo ? `<div class="taboo">⚠ ${escapeHtml(f.contraindications)}</div>` : ""}
         </div>
       `).join("");
       grid.querySelectorAll(".formula-card").forEach((el) => {
@@ -258,24 +258,24 @@ async function openHerb(herbId) {
 
 function field(k, v) {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "";
-  return `<div class="field"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  return `<div class="field"><span class="k">${escapeHtml(k)}</span><span class="v">${escapeHtml(v)}</span></div>`;
 }
 
 function chipList(arr) {
   if (!arr || !arr.length) return '<span class="muted">暂无数据</span>';
-  return `<div class="chip-list">${arr.map((x) => `<span class="chip">${x}</span>`).join("")}</div>`;
+  return `<div class="chip-list">${arr.map((x) => `<span class="chip">${escapeHtml(x)}</span>`).join("")}</div>`;
 }
 
 function renderHerbDetail(h) {
   const formulas = h.related_formulas || [];
   modalContent.innerHTML = `
-    <div class="detail-title">${h.name}</div>
-    <div class="detail-latin">${h.latin_name || ""} ${h.plant ? "· 基原：" + h.plant : ""}</div>
+    <div class="detail-title">${escapeHtml(h.name)}</div>
+    <div class="detail-latin">${escapeHtml(h.latin_name || "")} ${h.plant ? "· 基原：" + escapeHtml(h.plant) : ""}</div>
 
     <div class="tags">
-      ${h.toxic ? `<span class="tag toxic">${h.toxicity || "有毒"}</span>` : '<span class="tag safe">无毒</span>'}
-      ${h.part ? `<span class="tag">${h.part}</span>` : ""}
-      ${h.seasons && h.seasons.length ? `<span class="tag">${h.seasons.join("/")}采</span>` : ""}
+      ${h.toxic ? `<span class="tag toxic">${escapeHtml(h.toxicity || "有毒")}</span>` : '<span class="tag safe">无毒</span>'}
+      ${h.part ? `<span class="tag">${escapeHtml(h.part)}</span>` : ""}
+      ${h.seasons && h.seasons.length ? `<span class="tag">${escapeHtml(h.seasons.join("/"))}采</span>` : ""}
     </div>
 
     <div class="detail-section">
@@ -310,21 +310,21 @@ function renderHerbDetail(h) {
     ${h.identification ? `
     <div class="detail-section">
       <h3>鉴别</h3>
-      <p style="font-size:13px;color:#555;line-height:1.8">${h.identification}</p>
+      <p style="font-size:13px;color:#555;line-height:1.8">${escapeHtml(h.identification)}</p>
     </div>` : ""}
 
     <div class="detail-section">
       <h3>含该药的经典方剂（${formulas.length}）</h3>
       ${formulas.length ? formulas.slice(0, 10).map((f) => `
         <div class="field">
-          <span class="v"><b>${f.name}</b></span>
-          <div style="font-size:12px;color:#888">${f.indications || ""}</div>
+          <span class="v"><b>${escapeHtml(f.name)}</b></span>
+          <div style="font-size:12px;color:#888">${escapeHtml(f.indications || "")}</div>
         </div>`).join("") : '<span class="muted">暂无经典方剂</span>'}
     </div>
 
     <div class="detail-section">
       <h3>数据来源</h3>
-      <p style="font-size:12px;color:#999">${h.source || ""}</p>
+      <p style="font-size:12px;color:#999">${escapeHtml(h.source || "")}</p>
     </div>
   `;
 }
@@ -334,8 +334,8 @@ async function openFormula(formulaId) {
     const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
     softEntry = f.name || softEntry;
     modalContent.innerHTML = `
-      <div class="detail-title">${f.name}</div>
-      <div class="detail-latin">出处：${f.source || "—"}</div>
+      <div class="detail-title">${escapeHtml(f.name)}</div>
+      <div class="detail-latin">出处：${escapeHtml(f.source || "—")}</div>
 
       <div class="detail-section">
         <h3>组成（${f.herb_count} 味）</h3>
@@ -344,18 +344,18 @@ async function openFormula(formulaId) {
 
       <div class="detail-section">
         <h3>功能与主治</h3>
-        <p style="font-size:14px;line-height:1.8">${f.indications || "暂无"}</p>
+        <p style="font-size:14px;line-height:1.8">${escapeHtml(f.indications || "暂无")}</p>
       </div>
 
       ${f.contraindications ? `
       <div class="detail-section">
         <h3>注意</h3>
-        <p style="color:var(--red);font-size:14px">${f.contraindications}</p>
+        <p style="color:var(--red);font-size:14px">${escapeHtml(f.contraindications)}</p>
       </div>` : ""}
 
       <div class="detail-section">
         <h3>数据来源</h3>
-        <p style="font-size:12px;color:#999">${f.source || ""}</p>
+        <p style="font-size:12px;color:#999">${escapeHtml(f.source || "")}</p>
       </div>
     `;
     modal.classList.remove("hidden");
@@ -472,9 +472,9 @@ function renderRecognizeResult(json) {
     <div class="grid">
       ${results.map((r, i) => `
         <div class="herb-card recog-cand${i === 0 ? " selected" : ""}${r.herb_id ? "" : " no-kg"}" data-cand="${i}" tabindex="0" role="button" aria-pressed="${i === 0}">
-          <div class="name">${r.name} ${i === 0 ? '<span class="tag">Top1</span>' : ""} ${r.herb_id ? "" : '<span class="tag tag-nokg">无图谱</span>'}</div>
-          <div class="latin">${r.plant_id || ""}</div>
-          ${r.herb_name && r.herb_name !== r.name ? `<div class="desc" style="color:#ac3c00;font-weight:600;">对应药材：${r.herb_name}${r.part ? "（" + r.part + "）" : ""} · 识别植物「${r.name}」在图谱中以药材名「${r.herb_name}」建卡，并非检索错误</div>` : ""}
+          <div class="name">${escapeHtml(r.name)} ${i === 0 ? '<span class="tag">Top1</span>' : ""} ${r.herb_id ? "" : '<span class="tag tag-nokg">无图谱</span>'}</div>
+          <div class="latin">${escapeHtml(r.plant_id || "")}</div>
+          ${r.herb_name && r.herb_name !== r.name ? `<div class="desc" style="color:#ac3c00;font-weight:600;">对应药材：${escapeHtml(r.herb_name)}${r.part ? "（" + escapeHtml(r.part) + "）" : ""} · 识别植物「${escapeHtml(r.name)}」在图谱中以药材名「${escapeHtml(r.herb_name)}」建卡，并非检索错误</div>` : ""}
           <div class="desc">置信度 ${(r.confidence * 100).toFixed(1)}%</div>
         </div>
       `).join("")}
@@ -488,7 +488,7 @@ function renderRecognizeResult(json) {
   function noKgHtml(r) {
     return `
       <div style="border:1px dashed #e5b98a;background:#fdf6ee;border-radius:12px;padding:16px;">
-        <div class="detail-title" style="color:#94401a;">${r.name} 未关联到知识图谱</div>
+        <div class="detail-title" style="color:#94401a;">${escapeHtml(r.name)} 未关联到知识图谱</div>
         <p class="muted" style="margin:8px 0 0;">该候选（置信度 ${(r.confidence * 100).toFixed(1)}%）暂无图谱卡片，无法展示性味归经、功效主治等结构化信息。${i0Note(r)}问答将按药名检索古籍条目；图谱类问题可能无法核实，请以古籍原文为准。</p>
       </div>`;
   }
@@ -501,18 +501,18 @@ function renderRecognizeResult(json) {
     const plantName = (r && r.name) || c.plant || "";
     const isMapped = plantName && c.name && plantName !== c.name;
     const alias = isMapped
-      ? `<div style="border:1px solid #f0c9a6;background:#fdf3e7;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:13px;line-height:1.7;color:#7a3a12;">📌 <b>名实对应说明：</b>识别植物「${plantName}」在知识图谱中对应药材「${c.name}」${c.part ? "（药用部位：" + c.part + "）" : ""}${c.plant ? "，基原植物：" + c.plant : ""}。植物的学名/通用名与药材名不同是正常对应关系（例如玉兰的花蕾入药称“辛夷”），下方展示的是该药材的图谱卡片，并非检索错误。</div>`
+      ? `<div style="border:1px solid #f0c9a6;background:#fdf3e7;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:13px;line-height:1.7;color:#7a3a12;">📌 <b>名实对应说明：</b>识别植物「${escapeHtml(plantName)}」在知识图谱中对应药材「${escapeHtml(c.name)}」${c.part ? "（药用部位：" + escapeHtml(c.part) + "）" : ""}${c.plant ? "，基原植物：" + escapeHtml(c.plant) : ""}。植物的学名/通用名与药材名不同是正常对应关系（例如玉兰的花蕾入药称“辛夷”），下方展示的是该药材的图谱卡片，并非检索错误。</div>`
       : (c.plant && c.name && c.plant !== c.name
-        ? `<div class="detail-latin" style="color:#ac3c00;">基原植物：${c.plant} · 药材：${c.name}${c.part ? "（" + c.part + "）" : ""}</div>` : "");
+        ? `<div class="detail-latin" style="color:#ac3c00;">基原植物：${escapeHtml(c.plant)} · 药材：${escapeHtml(c.name)}${c.part ? "（" + escapeHtml(c.part) + "）" : ""}</div>` : "");
     const formulas = c.related_formulas || [];
     return `
-      <div class="detail-title">${c.name}</div>
-      <div class="detail-latin">${c.latin_name || ""} ${c.plant ? "· 基原：" + c.plant : ""}</div>
+      <div class="detail-title">${escapeHtml(c.name)}</div>
+      <div class="detail-latin">${escapeHtml(c.latin_name || "")} ${c.plant ? "· 基原：" + escapeHtml(c.plant) : ""}</div>
       ${alias}
       <div class="tags">
-        ${c.toxic ? `<span class="tag toxic">${c.toxicity || "有毒"}</span>` : '<span class="tag safe">无毒</span>'}
-        ${c.part ? `<span class="tag">${c.part}</span>` : ""}
-        ${c.seasons && c.seasons.length ? `<span class="tag">${c.seasons.join("/")}采</span>` : ""}
+        ${c.toxic ? `<span class="tag toxic">${escapeHtml(c.toxicity || "有毒")}</span>` : '<span class="tag safe">无毒</span>'}
+        ${c.part ? `<span class="tag">${escapeHtml(c.part)}</span>` : ""}
+        ${c.seasons && c.seasons.length ? `<span class="tag">${escapeHtml(c.seasons.join("/"))}采</span>` : ""}
       </div>
       <div class="detail-section"><h3>性味归经</h3>
         ${field("性味", c.nature)}
@@ -526,9 +526,9 @@ function renderRecognizeResult(json) {
         ${field("贮藏", c.storage)}
         ${field("采收", c.harvest)}
       </div>
-      ${c.identification ? `<div class="detail-section"><h3>鉴别 / 性状</h3><p style="font-size:13px;color:#555;line-height:1.8">${c.identification}</p></div>` : ""}
-      ${formulas.length ? `<div class="detail-section"><h3>含该药的经典方剂（${formulas.length}）</h3>${formulas.slice(0,10).map(f=>`<div class="field"><span class="v"><b>${f.name}</b></span><div style="font-size:12px;color:#888">${f.indications || ""}</div></div>`).join("")}</div>` : ""}
-      ${c.source ? `<div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999">${c.source}</p></div>` : ""}
+      ${c.identification ? `<div class="detail-section"><h3>鉴别 / 性状</h3><p style="font-size:13px;color:#555;line-height:1.8">${escapeHtml(c.identification)}</p></div>` : ""}
+      ${formulas.length ? `<div class="detail-section"><h3>含该药的经典方剂（${formulas.length}）</h3>${formulas.slice(0,10).map(f=>`<div class="field"><span class="v"><b>${escapeHtml(f.name)}</b></span><div style="font-size:12px;color:#888">${escapeHtml(f.indications || "")}</div></div>`).join("")}</div>` : ""}
+      ${c.source ? `<div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999">${escapeHtml(c.source)}</p></div>` : ""}
       <button class="btn-ghost" id="openCardBtn">查看完整详情</button>
     `;
   }

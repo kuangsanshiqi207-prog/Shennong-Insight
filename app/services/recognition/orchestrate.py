@@ -63,6 +63,8 @@ class RecognitionOrchestrator:
             if mapped and self.kg is not None:
                 degraded = False
                 card = await self.kg.get_card(mapped["herb_id"])
+                if card is not None:
+                    card["related_formulas"] = await self.kg.get_formulas(mapped["herb_id"], top_k=10)
 
         degraded_reasons: list[str] = []
         model_version = str(result.get("model_version") or "")

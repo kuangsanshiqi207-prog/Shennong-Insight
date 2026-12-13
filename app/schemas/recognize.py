@@ -10,6 +10,7 @@ class RecognizeCandidate(BaseModel):
     name: str = ""
     confidence: float
     part: str | None = None
+    herb_name: str | None = None
 
 
 class PerImage(BaseModel):
@@ -42,6 +43,7 @@ class HerbCard(BaseModel):
     contraindications: list[str] = []
     source: str | None = None
     missing_fields: list[str] = []
+    related_formulas: list[dict] = []
 
 
 class RecognizeData(BaseModel):
