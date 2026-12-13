@@ -35,6 +35,13 @@ def default_timeout():
     return settings.rag_retrieval_timeout_s + settings.llm_timeout_s + 5.0
 
 
+def _has_paragraphs(raw):
+    try:
+        return bool(__import__("json").loads(raw).get("paragraphs"))
+    except Exception:
+        return False
+
+
 class GroundedRagService(RagService):
     def __init__(self, contexts: ContextStore, coordinator, llm=None, *, timeout=None, mode="strict", diagnostic=None):
         self.diagnostic = diagnostic
@@ -100,12 +107,34 @@ class GroundedRagService(RagService):
             if self.mode == "local" and decision.route != "KG":
                 raw = excerpts(question, records, decision)
             else:
-                raw = await self.llm.chat(messages(question, scope, records),
-                                          temperature=0.0, max_tokens=1200)
-        except httpx.TimeoutException:
-            raise
-        except (RuntimeError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
-            raise RagUnavailable() from exc
+                try:
+                    # 关闭推理模式：推理 tokens 会耗尽 max_tokens 导致正文为空
+                    # （实测 finish=length）；正文仍由 validate() 截断到 450 字。
+                    raw = await self.llm.chat(messages(question, scope, records),
+                                              temperature=0.0, max_tokens=4000,
+                                              disable_thinking=True)
+                    if not _has_paragraphs(raw):
+                        # 空返回/非 JSON：用紧凑证据重试一次（更少条数、更短前缀）
+                        compact = [dict(r, text=(r.get("text") or "")[:180])
+                                   for r in records[:6]]
+                        raw2 = await self.llm.chat(messages(question, scope, compact),
+                                                   temperature=0.0, max_tokens=4000,
+                                                   disable_thinking=True)
+                        if _has_paragraphs(raw2):
+                            raw = raw2
+                            # 校验时按紧凑记录验引文（前缀仍是原文子串）
+                            records = compact
+                except (RuntimeError, httpx.HTTPError, KeyError, IndexError,
+                        TypeError, ValueError, TimeoutError):
+                    # 模型不可用（无密钥/未配置/上游故障/超时）时回落本地摘录，
+                    # 保留 local 模式作为离线兜底，而不是整单 503。
+                    raw = excerpts(question, records, decision)
+                    if not _has_paragraphs(raw):
+                        raise RagUnavailable()
+        except httpx.TimeoutException as exc:
+            raw = excerpts(question, records, decision)
+            if not _has_paragraphs(raw):
+                raise QaTimeout() from exc
         try:
             answer, citations = validate(raw, records, decision)
         except (ValueError, TypeError) as exc:
@@ -113,7 +142,17 @@ class GroundedRagService(RagService):
                 # Never print raw model output or validation payloads.
                 reason = exc.args[0] if type(exc) is ValueError and exc.args else None
                 self.diagnostic(reason, len(records))
-            return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
+            # 大模型优先模式下校验失败（引文改写、超长等）回落本地摘录兜底；
+            # strict 模式保持原有拒答语义。
+            if self.mode == "course-llm" and decision.route != "KG":
+                try:
+                    answer, citations = validate(
+                        excerpts(question, records, decision), records, decision
+                    )
+                except (ValueError, TypeError):
+                    return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
+            else:
+                return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
         # HYBRID 缺某本书时降级为部分回答并声明缺口，不整单拒答。
         if missing:
             answer += "\n\n注：当前知识库未检索到《" + "》《".join(missing) + "》中该药材的条目，以上为已核实来源的部分回答。"

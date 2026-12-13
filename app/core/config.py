@@ -48,7 +48,9 @@ class Settings:
     app_name: str = _s("SN_APP_NAME", "shennong")
     env: str = _s("SN_ENV", "dev")
     context_data_dir: str = _s("SN_CONTEXT_DATA_DIR", "ops/data/runtime")
-    rag_mode: str = _s("SN_RAG_MODE", "local")
+    # 默认优先走大模型（course-llm）；local 保留为离线兜底（SN_RAG_MODE=local），
+    # 无密钥/模型调用失败时服务层会自动降级到本地摘录，不整单失败。
+    rag_mode: str = _s("SN_RAG_MODE", "course-llm")
     mock_mode: bool = _b("SN_MOCK_MODE", False)
 
     # 鉴权
@@ -80,7 +82,7 @@ class Settings:
     oss_bucket: str = _s("SN_OSS_BUCKET", "")
 
     # 外部模型
-    llm_api_base: str = _s("SN_LLM_API_BASE", BASE if rag_mode == "course-llm" else "")
+    llm_api_base: str = _s("SN_LLM_API_BASE", BASE)
     llm_api_key: str = field(default=resolve_key(llm_api_base), repr=False)
     llm_model: str = _s("SN_LLM_MODEL", "deepseek-flash" if llm_api_base == BASE else "")
     llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)

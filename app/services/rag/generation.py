@@ -186,8 +186,16 @@ def citations_of(records):
 
 
 def messages(question, scope, records):
-    payload = {"question": question, "name": scope.name,
-                   "sources": [dict(r, id=i) for i, r in enumerate(records, 1)]}
+    # 送模型前压缩证据：真实古籍 chunk 常达 400+ 字，整篇塞入时推理模型易耗尽
+    # 输出预算导致正文为空。只保留前 5 条、每条前缀 200 字（引文 2-200 字校验
+    # 仍是原文子串，ID 顺序不变，与全量 records 索引一一对应）。
+    sources = []
+    for i, r in enumerate(records[:5], 1):
+        item = dict(r, id=i)
+        if len(item.get("text") or "") > 200:
+            item["text"] = item["text"][:200]
+        sources.append(item)
+    payload = {"question": question, "name": scope.name, "sources": sources}
     return [{"role": "system", "content": SYSTEM},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
 

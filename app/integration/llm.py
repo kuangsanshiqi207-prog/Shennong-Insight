@@ -22,10 +22,13 @@ class LLMClient:
         model: str | None = None,
         temperature: float = 0.2,
         max_tokens: int | None = None,
+        disable_thinking: bool = False,
     ) -> str:
         """发送一轮对话，返回模型生成的文本。
 
         messages 是 OpenAI 格式：[{"role": "system"|"user"|"assistant", "content": "..."}]。
+        disable_thinking=True 时对 DeepSeek 模型关闭推理模式，避免 reasoning tokens
+        耗尽 max_tokens 导致正文为空（RAG 生成/意图分类等短任务应开启）。
         """
         if not settings.llm_api_base or not settings.llm_api_key:
             raise RuntimeError("SN_LLM_API_BASE / SN_LLM_API_KEY 未配置")
@@ -40,6 +43,8 @@ class LLMClient:
         }
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
+        if disable_thinking and "deepseek" in model.lower():
+            payload["thinking"] = {"type": "disabled"}
 
         url = settings.llm_api_base.rstrip("/") + "/chat/completions"
         headers = {"Authorization": f"Bearer {settings.llm_api_key}"}

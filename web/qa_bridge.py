@@ -28,10 +28,15 @@ def _raw_text(value):
     return str(value or "").strip()
 
 
-def describe_card(card, fields):
-    """复用 RAG 的真实 KG 归一化（generation.evidence），不再自维护一套字段拼接。
+def describe_card(card, fields, base=0):
+    """复用 RAG 的真实 KG 归一化（generation.evidence），按结构化版式拼装药材回答。
 
-    返回 (fact 句, citation snippet 多行, missing 标签列表, 选中证据记录)，与旧签名兼容地多返回记录。
+    版式（模板集中在本函数，药材图谱类回答统一走这里）：
+        根据药典图谱记录，<药名>的相关信息如下：
+        详细信息参考：
+        • <字段>：<内容>[<引用号>]
+    引用号由调用方传入的 base 偏移（已有古籍引用数）保证全篇连续编号。
+    返回 (fact 多行文本, citation snippet 多行, missing 标签列表, 选中证据记录)。
     """
     records = kg_evidence({"passages": [], "facts": [card]})
     wanted = []
@@ -55,8 +60,8 @@ def describe_card(card, fields):
             raw = card.get("seasons")
         note = "（包含用量信息，未展示）" if unsafe(_raw_text(raw)) else ""
         missing.append(label + note)
-    parts, evidence_lines = [], []
-    for record in selected:
+    bullets, evidence_lines = [], []
+    for offset, record in enumerate(selected):
         label = record["section"].rsplit("·", 1)[-1]
         value = record["text"].strip().rstrip("。")
         evidence_lines.append(label + " · " + value)
@@ -71,18 +76,15 @@ def describe_card(card, fields):
         elif label == "毒性":
             phrase = "在图谱中的毒性标注为“" + value + "”，该标注不能作为用药安全保证"
         elif label == "鉴别" and len(value) > 160:
-            phrase = "的鉴别资料较长，可展开参考来源查看图谱原文"
+            phrase = "鉴别资料较长，可展开参考来源查看图谱原文"
         else:
-            phrase = label + "记载为“" + value + "”"
-        parts.append(
-            (
-                "的"
-                if not parts and label not in ("性味", "归经", "毒性", "鉴别")
-                else ""
-            )
-            + phrase
-        )
-    return "，".join(parts), "\n".join(evidence_lines), missing, selected
+            phrase = "记载为“" + value + "”"
+        bullets.append(f"• {label}：{phrase}[{base + offset + 1}]")
+    if not bullets:
+        return "", "\n".join(evidence_lines), missing, selected
+    intro = f"根据药典图谱记录，{card.get('name', '该药材')}的相关信息如下："
+    fact = intro + "\n详细信息参考：\n" + "\n".join(bullets)
+    return fact, "\n".join(evidence_lines), missing, selected
 
 
 def classic_answer(name, sources):
@@ -104,15 +106,19 @@ def classic_answer(name, sources):
         else:
             text = re.sub(r"^【[^】]+】", "", quote)
             line = f"关于{name}，{book}中有这样的记载：“{text}”"
-        sentences.append(f"{line}[{i}]")
-    return "".join(sentences)
+        sentences.append(f"• {line}[{i}]")
+    if not sentences:
+        return ""
+    return f"关于{name}的古籍记载如下：\n详细信息参考：\n" + "\n".join(sentences)
 
 
 class WebQA:
     def __init__(self, kg, herbs):
+        # 意图识别：只要已配置模型密钥就启用大模型优先分类（所有网页模式），
+        # 无密钥/调用失败时 classify() 回落规则，不阻断本地回答。
         self.intent_client = (
             LLMClient()
-            if settings.rag_mode == "course-llm" and settings.llm_api_key
+            if settings.llm_api_base and settings.llm_api_key and settings.llm_model
             else None
         )
         self.kg = kg
@@ -175,6 +181,10 @@ class WebQA:
         question = FORMULA.get(intent, "")
         herbs = list(dict.fromkeys(item["name"] for item in formula["herb_list"]))
         source = formula.get("source")
+        # 方剂结构化版式（模板集中在本分支）：没有的维度不写，不编造君臣佐使等图谱外信息。
+        def _bulleted(label, value):
+            return f"• {label}：{str(value).rstrip('。')}[1]"
+
         if intent in ("indications", "caution"):
             field = "indications" if intent == "indications" else "contraindications"
             value = formula.get(field)
@@ -182,14 +192,42 @@ class WebQA:
                 result = refusal("KG", "EVIDENCE_NOT_FOUND")
                 result["answer"] = f"图谱中暂无可展示的{name}{question}记录。"
                 return result
-            answer = f"{name}的{question}条目记载为“{str(value).rstrip('。')}”。仅供文献学习。"
+            answer = (
+                f"根据药典图谱记录，{name}的{question}如下：\n"
+                f"详细信息参考：\n{_bulleted(question, value)}"
+            )
             source = (source or "图谱") + " · " + str(value)
-        elif re.search("出处|来源|哪本|收录", question) and source:
-            answer = f"{name}的资料来源是{source}。"
+        elif re.search("出处|来源|哪本|收录|古籍|古书|记载", question) and source:
+            answer = (
+                f"{name}在当前图谱中的资料来源是{source}。\n"
+                "未在指定古籍范围内另行核实到原文方剂，如需指定书名可注明书名再查。[1]"
+            )
         elif (
-            re.search("组成|成分|药材|哪些药|什么药|包含|有哪几味", question) and herbs
+            re.search("组成|成分|药材|哪些药|什么药|包含|有哪几味|由什么|组方", question) and herbs
         ):
-            answer = f"图谱中与{name}关联的药材有" + "、".join(herbs) + "。"
+            answer = (
+                f"根据药典图谱记录，{name}的经典组成如下：\n"
+                f"详细信息参考：\n{_bulleted('组成药材', '、'.join(herbs))}"
+            )
+        elif intent == "overview" or intent == "unknown" or not question.strip():
+            # 总览/泛问降级：拼装已有字段，不再以 FORMULA_SCOPE 整单拒答
+            lines = []
+            if formula.get("indications") and not unsafe(str(formula["indications"])):
+                lines.append(_bulleted("功能与主治", formula["indications"]))
+            if herbs:
+                lines.append(_bulleted("组成药材", "、".join(herbs)))
+            if formula.get("contraindications") and not unsafe(str(formula["contraindications"])):
+                lines.append(_bulleted("注意事项", formula["contraindications"]))
+            if source:
+                lines.append(_bulleted("出处", source))
+            if not lines:
+                result = refusal("KG", "EVIDENCE_NOT_FOUND")
+                result["answer"] = f"图谱中暂无可展示的{name}信息。"
+                return result
+            answer = (
+                f"根据药典图谱记录，{name}的相关信息如下：\n"
+                "详细信息参考：\n" + "\n".join(lines)
+            )
         else:
             result = refusal("REFUSE", "FORMULA_SCOPE")
             result["answer"] = (
@@ -205,7 +243,7 @@ class WebQA:
             "snippet": source or "本地知识图谱",
         }
         return {
-            "answer": answer + "[1]",
+            "answer": answer if answer.rstrip().endswith("[1]") else answer + "[1]",
             "citations": [citation],
             "route": "KG",
             "evidence_count": 1,
@@ -359,15 +397,16 @@ class WebQA:
         intent = await classify(question, name, client=self.intent_client)
         if intent == "medical":
             return refusal("REFUSE", "MEDICAL_ADVICE")
-        if intent == "unknown" and not (
-            initial.books or re.search("古籍|原文|古书|药典|图谱", question)
-        ):
-            result = refusal("REFUSE", "CLARIFY")
-            result.update(
-                entry=name,
-                answer=f"你想了解{name}的别名、性味、功效，还是哪些方剂含有它？",
-            )
-            return result
+        if intent == "unknown":
+            # 非结构化/口语问法落到 unknown 时不再硬拒：降级为总览介绍
+            # （图谱结构化字段 + 古籍泛问摘录），有证据就答，没有再如实说明缺口。
+            intent = "overview"
+        if intent == "overview" and not re.search("古籍|药典|原文|图谱", question):
+            # 总览走 HYBRID：图谱性味/功效 + 古籍多方面摘录，避免只答单一字段
+            if len(question) < 180:
+                question = question + " 药典和古籍记载"
+            if "介绍" not in question and len(question) < 190:
+                question = question + " 介绍"
         if (
             intent in HERB
             and HERB[intent] not in question
@@ -440,14 +479,6 @@ class WebQA:
             fields = requested_fields(question)
             if not fields:
                 fields = ["nature"] if result else ["nature", "effects"]
-            fact, snippet, missing, selected = describe_card(card, fields)
-            if not fact:
-                unavailable = refusal("KG", "EVIDENCE_NOT_FOUND")
-                unavailable.update(
-                    entry=name,
-                    answer=f"当前图谱没有收录{name}的{'、'.join(missing)}信息，不能据此判断。",
-                )
-                return unavailable
             if result is None:
                 result = {
                     "answer": "",
@@ -457,6 +488,14 @@ class WebQA:
                     "evidence_count": 0,
                 }
             base = len(result["citations"])
+            fact, snippet, missing, selected = describe_card(card, fields, base=base)
+            if not fact:
+                unavailable = refusal("KG", "EVIDENCE_NOT_FOUND")
+                unavailable.update(
+                    entry=name,
+                    answer=f"当前图谱没有收录{name}的{'、'.join(missing)}信息，不能据此判断。",
+                )
+                return unavailable
             for offset, record in enumerate(selected):
                 result["citations"].append(
                     {
@@ -468,15 +507,11 @@ class WebQA:
                         "snippet": snippet if len(selected) == 1 else record["text"],
                     }
                 )
-            result["answer"] += (
-                "\n\n" if result["answer"] else ""
-            ) + f"{name}{fact}。" + "".join(
-                f"[{base + i + 1}]" for i in range(len(selected))
-            )
+            result["answer"] += ("\n\n" if result["answer"] else "") + fact + "。"
             if missing:
-                result["answer"] += "未能展示的项目有" + "、".join(missing) + "。"
+                result["answer"] += "\n未能展示的项目有" + "、".join(missing) + "。"
             if set(fields) & {"contraindications", "toxicity", "indications"}:
-                result["answer"] += "以上为药典图谱资料，个人用药请咨询医师或药师。"
+                result["answer"] += "\n⚠ 温馨提示：以上为药典图谱资料，个人用药请咨询医师或药师。"
             result["evidence_count"] += len(selected)
         result.update(entry=name, route=route.route)
         return result
