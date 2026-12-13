@@ -103,10 +103,14 @@
     <div class="section-head"><h2>智能问答</h2></div>
     <div class="qa-box">
       <div id="qaHistory" class="qa-history">
-        <div class="qa-msg bot">你好！我是神农智鉴。可以先在「药材库」打开一味药，再问我关于它的问题。</div>
+        <div class="qa-msg bot">可以直接问“甘草有哪些别名？”，也可以指定书名，或打开药材或方剂详情后追问。古籍摘录仅供文献学习。</div>
+      </div>
+      <div id="qaContext" class="qa-context" hidden>
+        <div role="status" aria-live="polite"><span id="qaKind"></span><strong id="qaName"></strong><small id="qaHint"></small></div>
+        <button id="qaClear" type="button" aria-label="清除当前问答对象">清除 ×</button>
       </div>
       <div class="qa-input-row">
-        <input id="qaInput" placeholder="追问药材知识，如：它能治头痛吗？">
+        <input id="qaInput" maxlength="200" placeholder="例如：《本草纲目》如何记载甘草？">
         <button id="qaSend" class="btn-primary">发送</button>
       </div>
     </div>

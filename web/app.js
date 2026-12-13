@@ -6,7 +6,7 @@ const PAGE_SIZE = 24;
 const state = {
   herbs: { page: 0, q: "", tox: "", total: 0 },
   formulas: { page: 0, q: "", total: 0 },
-  currentHerb: null,
+  selection: null,
 };
 
 /* ---------- 请求封装 ---------- */
@@ -167,7 +167,7 @@ function closeModal() { modal.classList.add("hidden"); }
 async function openHerb(herbId) {
   try {
     const data = await apiGet("/herb/" + encodeURIComponent(herbId));
-    state.currentHerb = data;
+    selectSubject({kind: "herb", name: data.name, id: herbId});
     renderHerbDetail(data);
     modal.classList.remove("hidden");
   } catch (e) {
@@ -251,6 +251,7 @@ function renderHerbDetail(h) {
 async function openFormula(formulaId) {
   try {
     const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
+    selectSubject({kind: "formula", name: f.name, id: formulaId});
     modalContent.innerHTML = `
       <div class="detail-title">${f.name}</div>
       <div class="detail-latin">出处：${f.source || "—"}</div>
@@ -403,15 +404,34 @@ const qaInput = document.getElementById("qaInput");
 document.getElementById("qaSend").addEventListener("click", askQuestion);
 qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter") askQuestion(); });
 
+const defaultHint = qaInput.placeholder;
+function selectSubject(subject) {
+  state.selection = subject;
+  document.getElementById("qaContext").hidden = !subject;
+  const formula = subject?.kind === "formula";
+  document.getElementById("qaKind").textContent = formula ? "当前方剂" : "当前药材";
+  document.getElementById("qaName").textContent = subject?.name || "";
+  document.getElementById("qaHint").textContent = formula ? "可追问组成、出处" : "可追问别名、性味、相关方剂";
+  qaInput.placeholder = !subject ? defaultHint : formula ? "例如：它由哪些药材组成？" : "例如：它有哪些别名？";
+}
+document.getElementById("qaClear").addEventListener("click", () => {
+  selectSubject(null);
+  qaInput.focus();
+});
+
 function addQaMsg(text, who, cite) {
   const div = document.createElement("div");
   div.className = "qa-msg " + who;
   div.textContent = text;
   if (cite) {
-    const s = document.createElement("span");
-    s.className = "cite";
-    s.textContent = cite;
-    div.appendChild(s);
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "查看参考来源";
+    const source = document.createElement("div");
+    source.textContent = cite;
+    details.className = "cite";
+    details.append(summary, source);
+    div.appendChild(details);
   }
   qaHistory.appendChild(div);
   qaHistory.scrollTop = qaHistory.scrollHeight;
@@ -419,19 +439,29 @@ function addQaMsg(text, who, cite) {
 
 async function askQuestion() {
   const q = qaInput.value.trim();
-  if (!q) return;
+  const send = document.getElementById("qaSend");
+  if (!q || send.disabled) return;
+  send.disabled = true;
+  send.textContent = "检索中…";
   qaInput.value = "";
   addQaMsg(q, "user");
   try {
+    const subject = state.selection;
     const res = await apiPost("/qa", {
       question: q,
-      herb_id: state.currentHerb ? state.currentHerb.herb_id : null,
+      entry: subject?.kind === "herb" ? subject.name : undefined,
+      formula_id: subject?.kind === "formula" ? subject.id : undefined,
     });
     const data = res.data || res;
-    addQaMsg(data.answer || "（无回答）", "bot",
-      data.citations && data.citations.length ? "出处：" + data.citations.join("；") : "");
+    if (data.entry && state.selection === subject) selectSubject({kind: "herb", name: data.entry});
+    const sources = (data.citations || []).map((c, i) =>
+      typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
+    addQaMsg(data.answer || "（无回答）", "bot", sources.join("\n\n"));
   } catch (e) {
     addQaMsg("问答服务暂不可用：" + e.message, "bot");
+  } finally {
+    send.disabled = false;
+    send.textContent = "发送";
   }
 }
 

@@ -414,3 +414,17 @@ body {
   .tabs-inner { overflow-x: auto; }
   .hero h1 { font-size: 22px; }
 }
+
+.qa-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.qa-msg .cite { color: #65594f; border-top: 1px solid #ddd; padding-top: 8px; }
+
+.qa-msg .cite summary { cursor: pointer; color: #85451c; font-size: 13px; }
+.qa-msg .cite div { margin-top: 8px; line-height: 1.8; }
+
+.qa-context:not([hidden]) { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; margin-bottom:10px; background:var(--brand-light); border-radius:10px; }
+.qa-context [role=status] { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
+.qa-context span { font-size:12px; color:#a23c09; }
+.qa-context strong { color:#532608; font-size:15px; }
+.qa-context small { color:#805a44; }
+.qa-context button { flex:none; color:#85451c; background:transparent; border:none; padding:6px; cursor:pointer; }
+.qa-context button:hover { text-decoration:underline; }
