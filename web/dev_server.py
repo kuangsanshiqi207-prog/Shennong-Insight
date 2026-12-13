@@ -15,6 +15,8 @@ import asyncio
 import argparse
 import mimetypes
 import uuid
+
+import httpx
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -45,6 +47,22 @@ for _e in API.kg["edges"]:
 SEASON_NAME = {s["id"]: s["name"] for s in API.kg["nodes"].get("season", [])}
 
 print(f"[web] 药材 {len(HERBS)} 味, 方剂 {len(FORMULAS)} 个")
+
+
+# 识别/登录转发到 FastAPI 后端 :8000（未登录访客自动带游客 JWT）
+UPSTREAM_APP = "http://127.0.0.1:8000"
+
+
+def _guest_token() -> str:
+    from app.core.constants import Role
+    from app.core.security import issue_token
+
+    token, _ = issue_token(role=Role.GUEST, session_id=uuid.uuid4().hex, ttl=7 * 24 * 3600)
+    return token
+
+
+TOKEN = _guest_token()
+CLIENT = httpx.Client(timeout=120.0)
 
 
 def slim_herb(h):
@@ -122,7 +140,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _forward_to_app(self, method: str):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+
+        if self.path.startswith("/api/recognize"):
+            url = UPSTREAM_APP + "/v1/recognize"
+            headers = {"Authorization": self.headers.get("Authorization") or f"Bearer {TOKEN}"}
+            if self.headers.get("Content-Type"):
+                headers["Content-Type"] = self.headers["Content-Type"]
+        else:  # /api/auth/*
+            url = UPSTREAM_APP + "/v1/auth/" + self.path[len("/api/auth/"):]
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() in ("authorization", "content-type", "accept")}
+
+        r = CLIENT.request(method, url, content=body, headers=headers)
+        self.send_response(r.status_code)
+        if r.headers.get("Content-Type"):
+            self.send_header("Content-Type", r.headers["Content-Type"])
+        self.send_header("Content-Length", str(len(r.content)))
+        self.end_headers()
+        self.wfile.write(r.content)
+
     def do_GET(self):
+        if self.path.startswith("/api/auth/"):
+            return self._forward_to_app("GET")
+
         parsed = urlparse(self.path)
         path, qs = parsed.path, parse_qs(parsed.query)
 
@@ -198,6 +241,9 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"code": 404, "message": "NOT_FOUND"}, 404)
 
     def do_POST(self):
+        if self.path.startswith("/api/recognize") or self.path.startswith("/api/auth/"):
+            return self._forward_to_app("POST")
+
         parsed = urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
