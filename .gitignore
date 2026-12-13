@@ -23,6 +23,9 @@ env/
 .env.*
 !.env.example
 
+# ---- 本地启动脚本（含本地路径/密钥，不入库） ----
+start_all.bat
+
 # ---- 运行产物 ----
 uploads/
 logs/
