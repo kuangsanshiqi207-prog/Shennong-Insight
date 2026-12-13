@@ -14,6 +14,8 @@ from fastapi.exceptions import RequestValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.user.auth import router as auth_router
+from app.api.routes.user.kg import router as kg_router
+from app.api.routes.user.kg_admin import router as kg_admin_router
 from app.api.routes.user.qa import router as qa_router
 from app.api.routes.user.recognize import router as recognize_router
 from app.core.config import settings
@@ -53,10 +55,12 @@ async def lifespan(app: FastAPI):
         labels = load_labels(settings.labels_path)
         recognizer = OnnxRecognitionService(engine, settings, labels)
 
-    # 课程版：直接读 app/services/kg/data 的图谱 JSON，识别后据此解析 herb_id 并出卡
+    # 图谱服务：三元库（SQLite）为权威存储，JSON 仅作播种与回退；
+    # 识别后据此解析 herb_id 并出卡。
     from app.services.kg.service import get_service
 
     kg = get_service()
+    app.state.kg = kg
 
     from app.services.recognition.runtime import RecognitionRuntime
 
@@ -107,6 +111,8 @@ async def _unexpected_error(request: Request, exc: Exception):
 
 # ---- 路由 ----
 app.include_router(auth_router, prefix="/v1")
+app.include_router(kg_router, prefix="/v1")
+app.include_router(kg_admin_router, prefix="/v1")
 app.include_router(qa_router, prefix="/v1")
 app.include_router(recognize_router, prefix="/v1")
 

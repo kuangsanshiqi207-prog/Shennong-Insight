@@ -2,8 +2,8 @@
 
 已写 Redis、LLM、知识图谱三元库；neo4j / oss 待定。
 """
-from app.integration.kg_store import connect as kg_connect
-from app.integration.kg_store import db_path as kg_db_path
+from app.integration.triplestore import connect as kg_connect
+from app.integration.triplestore import db_path as kg_db_path
 from app.integration.llm import LLMClient
 from app.integration.redis import RedisClient
 

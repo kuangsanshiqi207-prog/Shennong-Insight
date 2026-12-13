@@ -7,7 +7,7 @@ from app.services.rag.intent import FIELDS
 
 
 def main():
-    kg = SnapshotKGService()._api
+    kg = SnapshotKGService()._repo
     herb = next(h for h in kg.kg["nodes"]["herb"] if h["name"] == "甘草")
     card = kg._herb_card(herb)
     checks = 0

@@ -6,16 +6,14 @@
     1. 连接参数（路径 / 超时 / PRAGMA / 线程本地连接）
     2. 三元库的结构约定（节点类型、谓词、可编辑字段、异常）
 
-**不含任何 SQL 与增删改查**——数据访问层按分层规范属于
-`app/repositories/`，尚未实现；在此之前三元库不启用，图谱继续读 JSON。
+**不含任何 SQL 与增删改查**——数据访问层在 `app/repositories/triple.py`。
 
 为什么放 integration：
     项目里所有"外部系统客户端"都在这里（Redis / LLM / 未来的 Neo4j / OSS）。
     三元库虽然不是网络服务，但同样是进程外持久化，归到这里语义一致。
 
-为什么不让 repositories 用：
-    `repositories/` 的定位是「只访问 PostgreSQL」，用 SQLAlchemy AsyncSession + ORM。
-    三元库是 SQLite + 标准库 sqlite3，驱动与事务模型都不同。
+连接本身委托给 app/integration/sqlite.py（通用连接），这里只补充三元库的
+路径 / 超时 / PRAGMA / 行工厂等约定。
 
 连接参数
 --------
@@ -32,6 +30,8 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+
+from app.integration.sqlite import connect as _sqlite_connect
 
 # ---------------- 连接参数 ----------------
 
@@ -85,7 +85,7 @@ EDITABLE_ATTRS = (
 class KGStoreError(Exception):
     """三元库接入层错误（供 service / 路由映射成 4xx）。
 
-    数据访问层尚未实现时，service 也用它表达"三元库未启用"。
+    三元库初始化失败时，service 用它表达"三元库不可用，已回退 JSON"。
     """
 
 
@@ -121,15 +121,13 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     parent = os.path.dirname(os.path.abspath(target))
     if parent:
         os.makedirs(parent, exist_ok=True)
-    conn = sqlite3.connect(
+    return _sqlite_connect(
         target,
         timeout=timeout_seconds(),
+        row_factory=sqlite3.Row,
         check_same_thread=False,
+        pragmas=PRAGMAS,
     )
-    conn.row_factory = sqlite3.Row
-    for pragma in PRAGMAS:
-        conn.execute(pragma)
-    return conn
 
 
 def thread_conn(path: str | None = None) -> sqlite3.Connection:

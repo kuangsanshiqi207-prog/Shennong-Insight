@@ -29,7 +29,7 @@ from web.classics import Classics  # noqa: E402
 from web.qa_bridge import WebQA  # noqa: E402
 
 SERVICE = SnapshotKGService()
-API = SERVICE._api
+API = SERVICE._repo
 
 HERBS = API.kg["nodes"]["herb"]
 FORMULAS = API.kg["nodes"]["formula"]

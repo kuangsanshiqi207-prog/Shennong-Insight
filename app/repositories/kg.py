@@ -1,7 +1,7 @@
 """中医药知识图谱查询引擎
 ================================
 
-存储（分层见同目录「三元库说明.md」）：
+存储（分层见 app/services/kg/三元库说明.md）：
   - kg.db                     三元库，权威存储（仓储实现于 app/repositories/triple.py）
   - knowledge_graph.json      首次播种源；三元库初始化失败时作为回退快照
   - vector_corpus_clean.jsonl 节点语料：5808 条（全句查询的语义匹配）
@@ -36,12 +36,15 @@ def _jaccard(a, b):
     return len(A & B) / len(A | B)
 
 
-class KnowledgeGraphAPI:
+class KnowledgeGraphRepository:
     """中医药知识图谱查询服务。"""
 
     def __init__(self, data_dir=None):
         if data_dir is None:
-            data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+            data_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "services", "kg", "data",
+            )
         self.data_dir = data_dir
 
         # 三元库优先；只在"库为空"或"库不可用"时才读 JSON 快照，
@@ -258,7 +261,13 @@ class KnowledgeGraphAPI:
                 best = r
         match_type = "strong"
         if best is None:
-            # 2) 退化为 bigram 相似度
+            # 2) 退化为 bigram 相似度；语料为空则直接判未命中，避免 scored[0] 越界
+            if not self.corpus:
+                return {"query": text, "matched": {"node_id": None, "node_type": None,
+                        "name": None, "score": 0.0, "match_type": "none"},
+                        "herb_card": None, "formula_card": None,
+                        "related": {"formulas": [], "herbs": [], "symptoms": []},
+                        "warnings": [], "safety": "ok", "note": "未在图谱中找到相关实体"}
             scored = [(r, _jaccard(text, r.get("text", ""))) for r in self.corpus]
             scored.sort(key=lambda x: -x[1])
             best, score = scored[0]

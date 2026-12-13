@@ -5,14 +5,14 @@
     api        app/api/routes/user/kg_admin.py   参数校验、权限、错误映射
     services   app/services/kg/service.py        业务编排（校验策略 / 刷新索引）
     repositories（本文件）                         三元组与实体的读写
-    integration app/integration/kg_store.py      连接参数（路径 / PRAGMA / 结构约定）
+    integration app/integration/triplestore.py   连接参数（路径 / PRAGMA / 结构约定）
 
 设计约束
 --------
 - 本文件不 import service，也不 import api，只依赖 integration 提供的连接与常量。
 - 每个方法只做一件事：把 SQL 发出去、把行转成 dict。
 - 写操作在同一个事务里追加 change_log 审计记录。
-- 线程安全：连接按线程缓存（见 integration.kg_store.thread_conn）；
+- 线程安全：连接按线程缓存（见 integration.triplestore.thread_conn）；
   写操作用进程内写锁串行化，避免 SQLITE_BUSY。
 
 数据模型
@@ -29,14 +29,14 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from app.integration.kg_store import (
+from app.integration.triplestore import (
     EDITABLE_ATTRS,
     NODE_TYPES,
     PREDICATES,
     KGStoreError,
     connect,
 )
-from app.integration.kg_store import db_path as default_db_path
+from app.integration.triplestore import db_path as default_db_path
 
 __all__ = ["EDITABLE_ATTRS", "NODE_TYPES", "PREDICATES", "TripleRepository"]
 
@@ -118,7 +118,7 @@ class TripleRepository:
         return self.conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0] == 0
 
     def import_graph(self, graph: dict, *, replace: bool = False) -> dict:
-        """把 JSON 图谱写入库。replace=True 时先��空。"""
+        """把 JSON 图谱写入库。replace=True 时先清空。"""
         nodes = graph.get("nodes") or {}
         edges = graph.get("edges") or []
         ts = _now()
@@ -143,14 +143,14 @@ class TripleRepository:
 
             t_rows = 0
             for e in edges:
-                c.execute(
+                cur = c.execute(
                     "INSERT OR IGNORE INTO triples"
                     "(subject,predicate,object,source,props,created_at,updated_at)"
                     " VALUES(?,?,?,?,?,?,?)",
                     (e.get("from"), e.get("relation"), e.get("to"), e.get("source"),
                      json.dumps(e.get("props") or {}, ensure_ascii=False), ts, ts),
                 )
-                t_rows += 1
+                t_rows += cur.rowcount  # OR IGNORE 命中重复边时 rowcount=0，不计入
 
             c.execute(
                 "INSERT INTO change_log(ts,action,target,before,after,actor)"

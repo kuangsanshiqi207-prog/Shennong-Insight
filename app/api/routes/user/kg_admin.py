@@ -15,7 +15,7 @@ from app.core.context import get_request_id
 from app.core.exceptions import InvalidParam, NotFound
 from app.core.result import ok
 from app.core.security import Principal
-from app.integration.kg_store import (
+from app.integration.triplestore import (
     EDITABLE_ATTRS,
     NODE_TYPES,
     PREDICATES,

@@ -2,7 +2,8 @@
 
 存储分工：
     app/repositories/triple.py  三元组与实体的读写（建表 / CRUD / 审计）
-    app/integration/kg_store.py 连接参数（路径 / PRAGMA / 结构约定）
+    app/repositories/kg.py      图谱查询引擎（读库 + 回退 JSON + 语义匹配）
+    app/integration/triplestore.py 连接参数（路径 / PRAGMA / 结构约定）
     data/kg.db                  运行时库（权威）
     data/knowledge_graph.json   首次播种源 + 初始化失败时的回退快照
     data/vector_corpus_clean.jsonl  节点语料（全句查询的语义匹配）
@@ -19,9 +20,8 @@ from __future__ import annotations
 
 import os
 
-from app.integration.kg_store import KGStoreError
-
-from .kg_api import KnowledgeGraphAPI
+from app.integration.triplestore import KGStoreError
+from app.repositories.kg import KnowledgeGraphRepository
 from .protocol import KGService
 
 _DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
@@ -34,14 +34,14 @@ class SnapshotKGService(KGService):
     """本地快照实现。进程内只加载一次，之后只读。"""
 
     def __init__(self, data_dir: str | None = None) -> None:
-        self._api = KnowledgeGraphAPI(data_dir or _DATA_DIR)
+        self._repo = KnowledgeGraphRepository(data_dir or _DATA_DIR)
 
         # 关系边索引（只读）
         self._incompatible: dict[str, set[str]] = {}
         self._incompat_source: dict[tuple[str, str], str] = {}
         self._contains: dict[str, list[str]] = {}
         self._formula_herbs: dict[str, list[str]] = {}
-        for edge in self._api.kg["edges"]:
+        for edge in self._repo.kg["edges"]:
             rel = edge["relation"]
             if rel == "INCOMPATIBLE_WITH":
                 a, b = edge["from"], edge["to"]
@@ -59,22 +59,22 @@ class SnapshotKGService(KGService):
 
         供识别模块把模型输出的植物名解析成可查卡的 herb_id。
         """
-        node, info = self._api._resolve_herb(name, part)
+        node, info = self._repo._resolve_herb(name, part)
         if not node:
             return None
         return {"herb_id": node["id"], "herb": node["name"],
                 "part": (info or {}).get("part")}
 
     async def get_card(self, herb_id: str) -> dict | None:
-        herb = self._api.herb_by_id.get(herb_id)
+        herb = self._repo.herb_by_id.get(herb_id)
         if herb is None:
             return None
-        return self._api._herb_card(herb)
+        return self._repo._herb_card(herb)
 
     async def get_formulas(self, herb_id: str, top_k: int = 5) -> list[dict]:
         if top_k < 1:
             raise ValueError("top_k must be positive")
-        if herb_id not in self._api.herb_by_id:
+        if herb_id not in self._repo.herb_by_id:
             return []
 
         out: list[dict] = []
@@ -82,7 +82,7 @@ class SnapshotKGService(KGService):
         for formula_id in self._contains.get(herb_id, []):
             if formula_id in seen:
                 continue
-            formula = self._api.formula_by_id.get(formula_id)
+            formula = self._repo.formula_by_id.get(formula_id)
             if not formula:
                 continue
             seen.add(formula_id)
@@ -116,7 +116,7 @@ class SnapshotKGService(KGService):
                     continue
                 seen.add(key)
 
-                herb = self._api.herb_by_id.get(a) or {}
+                herb = self._repo.herb_by_id.get(a) or {}
                 rule_text = self._taboo_text(herb)
                 if not rule_text:
                     continue
@@ -138,7 +138,7 @@ class SnapshotKGService(KGService):
 
     # ---------------- 列表（前端药材库 / 方剂页） ----------------
     def list_herbs(self, query: str = "", page: int = 0, size: int = 24, tox: str = "") -> dict:
-        items = self._api.kg["nodes"]["herb"]
+        items = self._repo.kg["nodes"]["herb"]
         if query:
             items = [h for h in items if query in h["name"] or query in (h.get("latin") or "")]
         if tox == "toxic":
@@ -151,7 +151,7 @@ class SnapshotKGService(KGService):
                 "items": [self._slim_herb(h) for h in items[start:start + size]]}
 
     def list_formulas(self, query: str = "", page: int = 0, size: int = 24) -> dict:
-        items = self._api.kg["nodes"]["formula"]
+        items = self._repo.kg["nodes"]["formula"]
         if query:
             items = [f for f in items if query in f["name"]]
         total = len(items)
@@ -160,7 +160,7 @@ class SnapshotKGService(KGService):
                 "items": [self._slim_formula(f) for f in items[start:start + size]]}
 
     def get_formula(self, formula_id: str) -> dict | None:
-        formula = self._api.formula_by_id.get(formula_id)
+        formula = self._repo.formula_by_id.get(formula_id)
         if formula is None:
             return None
         herb_ids = self._formula_herbs.get(formula_id, [])
@@ -174,9 +174,9 @@ class SnapshotKGService(KGService):
             "herb_count": len(herb_ids),
             "herb_list": [
                 {"herb_id": hid,
-                 "name": self._api.herb_by_id[hid]["name"],
-                 "part": self._api.herb_by_id[hid].get("part")}
-                for hid in herb_ids if hid in self._api.herb_by_id
+                 "name": self._repo.herb_by_id[hid]["name"],
+                 "part": self._repo.herb_by_id[hid].get("part")}
+                for hid in herb_ids if hid in self._repo.herb_by_id
             ],
         }
 
@@ -192,9 +192,9 @@ class SnapshotKGService(KGService):
         }
 
     def _slim_formula(self, formula: dict) -> dict:
-        herbs = [self._api.herb_by_id[x]["name"]
+        herbs = [self._repo.herb_by_id[x]["name"]
                  for x in self._formula_herbs.get(formula["id"], [])
-                 if x in self._api.herb_by_id]
+                 if x in self._repo.herb_by_id]
         return {
             "formula_id": formula["id"],
             "name": formula["name"],
@@ -207,21 +207,21 @@ class SnapshotKGService(KGService):
     @property
     def store(self):
         """三元库仓储（app/repositories/triple.py）；初始化失败时为 None。"""
-        return self._api.store
+        return self._repo.store
 
     def _require_store(self):
-        if self._api.store is None:
+        if self._repo.store is None:
             raise KGStoreError("三元库不可用（kg.db 初始化失败，已回退 JSON）")
-        return self._api.store
+        return self._repo.store
 
     def reload(self) -> None:
         """写操作后刷新内存索引。"""
-        self._api.reload()
+        self._repo.reload()
 
     def stats(self) -> dict:
         st = self._require_store()
         data = st.stats()
-        data["backend"] = "sqlite" if self._api.store is not None else "json"
+        data["backend"] = "sqlite" if self._repo.store is not None else "json"
         return data
 
     def list_triples(self, **kw) -> dict:
@@ -267,7 +267,7 @@ class SnapshotKGService(KGService):
 
     def export_graph(self) -> dict:
         """导出成与原 JSON 同构的字典（用于备份/校验）。"""
-        return self._api.kg
+        return self._repo.kg
 
 
 _service: SnapshotKGService | None = None

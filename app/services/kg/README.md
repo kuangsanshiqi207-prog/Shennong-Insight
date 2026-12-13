@@ -9,7 +9,6 @@
 |---|---|
 | `protocol.py` | 接口定义（原有，未改动） |
 | `service.py` | **实现类 `SnapshotKGService`**（业务层，无 SQL） |
-| `kg_api.py` | 图谱查询引擎 `KnowledgeGraphAPI` |
 | `data/kg.db` | **三元库**（权威存储，已 gitignore） |
 | `data/knowledge_graph.json` | 首次播种源 + 初始化失败时的回退快照 |
 | `data/vector_corpus_clean.jsonl` | 节点语料 5808 条（语义检索） |
@@ -20,7 +19,8 @@
 | 位置 | 角色 |
 |---|---|
 | `app/repositories/triple.py` | 三元库数据访问层（建表 / CRUD / 审计） |
-| `app/integration/kg_store.py` | 连接参数（路径 / PRAGMA / 谓词与实体类型） |
+| `app/repositories/kg.py` | 图谱查询引擎 `KnowledgeGraphRepository`（读库 + 回退 JSON） |
+| `app/integration/triplestore.py` | 连接参数（路径 / PRAGMA / 谓词与实体类型） |
 
 详细设计见同目录 [`三元库说明.md`](三元库说明.md)。
 
