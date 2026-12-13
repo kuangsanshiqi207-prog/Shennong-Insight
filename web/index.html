@@ -116,7 +116,16 @@
   <!-- ========== 问答 ========== -->
   <section id="tab-qa" class="tab-panel">
     <div class="section-head"><h2>智能问答</h2></div>
+    <div class="qa-layout">
+    <aside class="qa-side">
+      <h3>历史会话</h3>
+      <div id="qaThreads" aria-label="切换会话"></div>
+      <small id="qaStorage">仅保存在当前浏览器</small>
+    </aside>
     <div class="qa-box">
+      <div class="qa-heading"><strong id="qaTitle">自由问答</strong>
+        <button type="button" id="qaErase">清空本会话</button>
+      </div>
       <div id="qaHistory" class="qa-history">
         <div class="qa-msg bot">可以直接问“甘草有哪些别名？”，也可以指定书名，或打开药材或方剂详情后追问。古籍摘录仅供文献学习。</div>
       </div>
@@ -128,6 +137,7 @@
         <input id="qaInput" maxlength="200" placeholder="例如：《本草纲目》如何记载甘草？">
         <button id="qaSend" class="btn-primary">发送</button>
       </div>
+    </div>
     </div>
   </section>
 

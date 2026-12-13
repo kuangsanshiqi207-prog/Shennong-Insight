@@ -117,3 +117,9 @@ app.mount("/", StaticFiles(directory="web", html=True), name="web")
 默认运行 `python -m ops.scripts.alias_batch` 离线演练 100 条。模拟标签不用于评价，结果存入 ops/data/cleaned/alias_batch/offline。确认可以向 DeepSeek 发送待核片段后，使用 `python -m ops.scripts.alias_batch --live --allow-pending`，每批 10 条，交互输入密钥。检查 live/report_100.json 的 controls 和逐条证据后，追加 --all 可继续剩余批次。仅在允许额外费用时加 --retry，每批至多多试一次。请求失败时用相同命令续跑，不要同时启动多个实例。
 
 脚本只使用 deepseek-flash。预算按每百万输入 2 元、输出 8 元保守估算，忽略缓存和时段折扣，单独为本脚本的 live/progress.sqlite3 累计预留 5 元。接口无用量时保留预估值。估算不等于平台硬限额，价格变化时需更新脚本。不要删除进度库，否则去重与预算记录都会重置。输出不会自动写入正式索引。
+
+### 独立会话
+
+自由问答、每个药材名称、每个方剂 ID 分开保存问答和引用。打开详情会切换对象，点击“清除 ×”返回自由问答。“清空本会话”只删除当前对象的浏览器记录。选择药材后，若后端识别出新的药材，该轮问答归入新药材会话。自由问答中的药名只用于本会话追问。
+
+记录存储在浏览器 localStorage，按站点和端口隔离，不在设备之间同步。共用电脑时请注意隐私。浏览器禁用存储或空间不足时仅在当前页面保留新记录。历史全文不会自动发送给模型。

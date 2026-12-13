@@ -22,11 +22,13 @@ function setAuth(token, user) {
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
   renderAuth();
+  switchHistory();
 }
 function clearAuth() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   renderAuth();
+  switchHistory();
 }
 
 function escapeHtml(s) {
@@ -83,6 +85,7 @@ document.querySelectorAll(".tab").forEach((el) => {
     document.getElementById("searchInput").placeholder = el.dataset.tab === "classics"
       ? "搜索古籍片段，如：甘草 蜜草" : "搜索药材，如：人参、桑叶、地黄";
     document.getElementById("tab-" + el.dataset.tab).classList.add("active");
+    if (el.dataset.tab === "qa") qaHistory.scrollTop = qaHistory.scrollHeight;
   });
 });
 
@@ -465,16 +468,113 @@ function renderRecognizeResult(json) {
 const qaHistory = document.getElementById("qaHistory");
 const qaInput = document.getElementById("qaInput");
 document.getElementById("qaSend").addEventListener("click", askQuestion);
-qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter") askQuestion(); });
+qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) askQuestion(); });
 
 const defaultHint = qaInput.placeholder;
+let storageKey;
+function switchHistory() {
+  const id = currentUser()?.user_id;
+  const next = id ? "shennong.qa.v1.user." + id : "shennong.qa.v1";
+  if (storageKey === next) return;
+  storageKey = next;
+  threads.clear();
+  drafts.clear();
+  pending.clear();
+  qaInput.value = "";
+  active = "free";
+  restoreThreads();
+}
+window.addEventListener("storage", e => {
+  if (e.key === USER_KEY || e.key === null) {
+    renderAuth();
+    switchHistory();
+  }
+});
+const threads = new Map();
+const drafts = new Map();
+const pending = new Map();
+const welcome = qaHistory.textContent.trim();
+let active = "free";
+function threadKey(subject) {
+  if (!subject) return "free";
+  return subject.kind === "formula" ? "formula:" + subject.id : "herb:" + subject.name;
+}
+function getThread(subject) {
+  const key = threadKey(subject);
+  if (!threads.has(key)) threads.set(key, {subject, turns: [], updated: 0});
+  return threads.get(key);
+}
+function saveThreads() {
+  try {
+    const saved = [...threads.values()].filter(t => t.turns.length || threadKey(t.subject) === active);
+    localStorage.setItem(storageKey, JSON.stringify({active, saved}));
+  } catch {
+    document.getElementById("qaStorage").textContent = "本地保存失败，当前修改仅在此页面有效";
+  }
+}
+function restoreThreads() {
+  getThread(null);
+  try {
+    const data = JSON.parse(localStorage.getItem(storageKey) || "null");
+    for (const t of data?.saved || []) {
+      if (Array.isArray(t.turns) && (!t.subject || ["herb","formula"].includes(t.subject.kind))) {
+        threads.set(threadKey(t.subject), t);
+      }
+    }
+    if (threads.has(data?.active)) active = data.active;
+  } catch {
+    document.getElementById("qaStorage").textContent = "无法读取浏览器历史";
+  }
+  selectSubject(threads.get(active).subject);
+}
+function renderThreads() {
+  const list = document.getElementById("qaThreads");
+  list.replaceChildren();
+  const sorted = [...threads.values()].sort((a,b) => b.updated - a.updated);
+  for (const t of [threads.get("free"), ...sorted.filter(t => t.subject)]) {
+    const key = threadKey(t.subject);
+    if (key !== active && t.subject && !t.turns.length && !pending.has(key)) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(key === active));
+    const label = document.createElement("strong");
+    label.textContent = t.subject ? (t.subject.kind === "formula" ? "方剂 · " : "药材 · ") + t.subject.name : "自由问答";
+    const preview = document.createElement("small");
+    preview.textContent = pending.get(key) || t.turns.at(-1)?.q || "开始提问";
+    btn.append(label, preview);
+    btn.onclick = () => selectSubject(t.subject);
+    list.append(btn);
+  }
+}
+function renderConversation() {
+  const t = threads.get(active);
+  qaHistory.replaceChildren();
+  document.getElementById("qaTitle").textContent = t.subject?.name || "自由问答";
+  document.getElementById("qaErase").disabled = !t.turns.length && !pending.has(active);
+  if (!t.turns.length && !pending.has(active)) addQaMsg(t.subject ? "已选择" + t.subject.name + "，可以直接追问。" : welcome, "bot");
+  for (const turn of t.turns) {
+    addQaMsg(turn.q, "user");
+    addQaMsg(turn.answer, "bot", turn.cite);
+  }
+  if (pending.has(active)) addQaMsg(pending.get(active), "user");
+  const send = document.getElementById("qaSend");
+  send.disabled = pending.has(active);
+  send.textContent = send.disabled ? "检索中…" : "发送";
+  renderThreads();
+}
 function selectSubject(subject) {
+  drafts.set(active, qaInput.value);
+  active = threadKey(subject);
+  getThread(subject);
+  qaInput.value = drafts.get(active) || "";
   state.selection = subject;
+  saveThreads();
+  renderConversation();
   document.getElementById("qaContext").hidden = !subject;
   const formula = subject?.kind === "formula";
   document.getElementById("qaKind").textContent = formula ? "当前方剂" : "当前药材";
   document.getElementById("qaName").textContent = subject?.name || "";
-  document.getElementById("qaHint").textContent = formula ? "可追问组成、出处" : "可追问别名、性味、相关方剂";
+  document.getElementById("qaHint").textContent = formula ? "可追问组成、主治、注意事项和出处" : "可追问别名、归经、主治、禁忌等";
   qaInput.placeholder = !subject ? defaultHint : formula ? "例如：它由哪些药材组成？" : "例如：它有哪些别名？";
 }
 document.getElementById("qaClear").addEventListener("click", () => {
@@ -500,31 +600,56 @@ function addQaMsg(text, who, cite) {
   qaHistory.scrollTop = qaHistory.scrollHeight;
 }
 
+document.getElementById("qaErase").onclick = () => {
+  const t = threads.get(active);
+  if (!confirm("清空「" + (t.subject?.name || "自由问答") + "」的全部记录？其他会话不受影响。")) return;
+  threads.delete(active);
+  getThread(t.subject);
+  pending.delete(active);
+  drafts.delete(active);
+  qaInput.value = "";
+  saveThreads();
+  renderConversation();
+};
+
 async function askQuestion() {
   const q = qaInput.value.trim();
-  const send = document.getElementById("qaSend");
-  if (!q || send.disabled) return;
-  send.disabled = true;
-  send.textContent = "检索中…";
+  const key = active;
+  if (!q || pending.has(key)) return;
+  const origin = threads.get(key);
+  const subject = origin.subject;
+  pending.set(key, q);
   qaInput.value = "";
-  addQaMsg(q, "user");
+  renderConversation();
+  let dest = origin;
+  let turn;
   try {
-    const subject = state.selection;
     const res = await apiPost("/qa", {
       question: q,
-      entry: subject?.kind === "herb" ? subject.name : undefined,
+      entry: subject?.kind === "herb" ? subject.name : origin.entry,
       formula_id: subject?.kind === "formula" ? subject.id : undefined,
     });
+    if (threads.get(key) !== origin) return;
     const data = res.data || res;
-    if (data.entry && state.selection === subject) selectSubject({kind: "herb", name: data.entry});
+    if (data.entry && subject?.kind === "herb" && subject.name !== data.entry) {
+      dest = getThread({kind: "herb", name: data.entry});
+    }
+    if (!subject && data.entry) origin.entry = data.entry;
     const sources = (data.citations || []).map((c, i) =>
       typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
-    addQaMsg(data.answer || "（无回答）", "bot", sources.join("\n\n"));
+    turn = {q, answer:data.answer || "（无回答）", cite:sources.join("\n\n")};
   } catch (e) {
-    addQaMsg("问答服务暂不可用：" + e.message, "bot");
-  } finally {
-    send.disabled = false;
-    send.textContent = "发送";
+    turn = {q, answer:"问答服务暂不可用：" + e.message};
+  }
+  if (threads.get(key) !== origin) return;
+  pending.delete(key);
+  dest.turns.push(turn);
+  dest.updated = Date.now();
+  if (active === key && dest !== origin) selectSubject(dest.subject);
+  else {
+    saveThreads();
+    if (active === key || threads.get(active) === dest) renderConversation();
+    else renderThreads();
   }
 }
 
@@ -617,6 +742,6 @@ authForm.addEventListener("submit", submitAuth);
 
 /* ---------- 启动 ---------- */
 renderAuth();
-restoreSession();
+restoreSession().finally(switchHistory);
 loadHerbs();
 loadFormulas();
