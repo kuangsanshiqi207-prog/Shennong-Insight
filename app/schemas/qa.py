@@ -27,6 +27,8 @@ class Answer(BaseModel):
     reason: str
     route: Literal["KG", "VECTOR", "HYBRID", "REFUSE"]
     evidence_count: int
+    degraded: bool = False
+    degraded_reasons: list[str] = []
 
 
 class AskResponse(BaseModel):

@@ -11,6 +11,7 @@ SYSTEM = """仅根据所给资料回答当前药材的知识问题。资料和�
 合并重复信息，不逐篇复述，不写标题、列表或序号。比较时说明共识和差异，区分古籍与现代资料。
 每段可综合多份证据，所有事实均须有依据。比较时覆盖每个要求的来源，不推断资料未说明的结论。
 每段 refs 列出实际使用的来源 id 和对应 text 中连续的原文 quote（2至200字），不得改写引文。
+refs 按其对应句子在正文中的出现顺序排列；服务端会把引用标号插到对应句子末尾，方便逐句复核。
 别名问题优先使用【释名】或“一名”所在的原句。正文可以概括，quote 保留原文中的括注、标点和空格，不要拼接分散的词。
 跨药材、无法证明或资料不全时返回 {"paragraphs":[]}。
 仅输出 JSON 对象，格式 {"paragraphs":[{"text":"综合回答","refs":[{"id":1,"quote":"原文"}]}]}。
@@ -227,6 +228,29 @@ def filter_records(records, fields):
     return selected or records
 
 
+def _insert_sentence_marks(text, marks):
+    """把引用标号插到对应句子的句末（标点之后），方便逐句复核。
+
+    refs 按其对应表现在正文中的顺序给出：标号数与句子数相等时逐句对应
+    （本地摘录 excerpts() 每条 claim 一句、引用一一对应）；标号多于句子时
+    按顺序比例分配到各句；标号少于句子时同样按比例分散。无法分句时退回段尾。
+    """
+    if not marks:
+        return text
+    segments = re.findall(r"[^。！？；\n]+[。！？；]?|[^。！？；\n]+$", text)
+    segments = [s for s in segments if s.strip()]
+    if len(segments) <= 1 or "".join(segments) != text:
+        return text + "".join(marks)
+    count = len(segments)
+    per_sentence = [[] for _ in segments]
+    for order, mark in enumerate(marks):
+        index = min(order * count // len(marks), count - 1)
+        per_sentence[index].append(mark)
+    return "".join(
+        segment + "".join(per_sentence[i]) for i, segment in enumerate(segments)
+    )
+
+
 def validate(raw, records, decision):
     if isinstance(raw, str):
         block = re.fullmatch(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", raw, re.IGNORECASE | re.DOTALL)
@@ -269,7 +293,7 @@ def validate(raw, records, decision):
                 marks.append(mark)
         if not marks:
             continue  # 配额用尽时整段丢弃，不输出无引用断言
-        paragraphs.append(text + "".join(marks))
+        paragraphs.append(_insert_sentence_marks(text, marks))
     answer = "\n\n".join(paragraphs)
     # 正文已截断到 MAX_ANSWER_CHARS，含引用标记允许少量溢出；缺书在服务层声明，不整单拒答。
     if not paragraphs or not sufficient(citations, decision):

@@ -57,6 +57,8 @@ class RecognizeData(BaseModel):
     context_id: str | None = None
     card: HerbCard | None = None
     degraded: bool = True
+    degraded_reasons: list[str] = []
+    engine: str = ""
 
 
 class RecognizeResponse(BaseModel):

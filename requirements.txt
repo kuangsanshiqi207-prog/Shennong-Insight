@@ -11,7 +11,7 @@ pillow>=10.0
 python-multipart>=0.0.9  # FastAPI 文件/表单上传
 
 # ---- 可选：真模型 / 真存储（mock 模式不需要） ----
-# onnxruntime>=1.18        # 真 ONNX 推理（仅识别开发者安装，mock 模式不需要）
+onnxruntime>=1.18        # 真 ONNX 推理（缺模型文件时自动降级桩推理，不阻断启动）
 sqlalchemy[asyncio]>=2.0  # models/ 表映射 + 异步会话（含 greenlet）
 # asyncpg>=0.29            # PostgreSQL 异步驱动（repositories 接入后再启用）
 # pgvector>=0.2            # 向量列
@@ -24,7 +24,10 @@ httpx>=0.27               # LLM 客户端（integration/llm.py）
 # 本地检索复用上面的 numpy，无需部署 PostgreSQL、pgvector 或 Redis。
 # 保留 redis 和 sqlalchemy 供其他模块导入。模型权重与 API 密钥不入库。
 rank-bm25==0.2.2  # 无 BGE 模型也能检索已提交的古籍片段
-# sentence-transformers>=3,<7  # BAAI/bge-base-zh-v1.5，768 维，CPU
+# BGE 向量检索（可选完整功能）：缺失时自动降级 BM25；SN_BGE_DIR 可指向已有模型目录
+torch>=2.2 ; sys_platform != "darwin"
+transformers>=4.40
+huggingface-hub>=0.23  # 首次自动下载 BAAI/bge-base-zh-v1.5 到 models/（可用 SN_BGE_DOWNLOAD=0 关闭）
 
 # ---- 开发与测试 ----
 pytest>=8.0

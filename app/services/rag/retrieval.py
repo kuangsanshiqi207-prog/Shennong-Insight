@@ -38,12 +38,25 @@ TOPICS = {
 
 
 def local_retriever(*, include_pending=False):
-    # A configured but invalid model must surface its error.
+    # BGE is optional: any failure (missing model/deps, bad matrix) degrades to BM25,
+    # unless SN_BGE_STRICT=1 explicitly demands the model.
     vector = None
-    if os.getenv("SN_BGE_DIR") or (model_dir() / "pytorch_model.bin").is_file():
-        from app.services.vector.local import LocalVectorService
-
-        vector = LocalVectorService()
+    strict = os.getenv("SN_BGE_STRICT", "0").strip().lower() in {"1", "true", "yes", "on"}
+    try:
+        from app.integration.embedding import model_available
+        if model_available():
+            from app.services.vector.local import LocalVectorService
+            vector = LocalVectorService()
+        else:
+            # trigger optional download attempt (no-op if disabled / offline)
+            model_dir()
+            if model_available():
+                from app.services.vector.local import LocalVectorService
+                vector = LocalVectorService()
+    except Exception:
+        if strict:
+            raise
+        vector = None
     return HybridRetriever(vector, include_pending=include_pending)
 
 

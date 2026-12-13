@@ -16,7 +16,25 @@ from .protocol import RagService
 from .router import plan
 
 
-def refusal(route, reason, count=0):
+def _degraded_result(result, reasons):
+    """统一标注降级：degraded=True + 机器可读原因列表，旧字段 reason/route/elapsed 保持兼容。"""
+    reasons = [r for r in dict.fromkeys(reasons) if r]
+    result["degraded"] = bool(reasons)
+    result["degraded_reasons"] = reasons
+    if reasons and result.get("reason") == "OK":
+        result["reason"] = "DEGRADED"
+    return result
+
+
+def _retrieval_reasons(retriever):
+    reasons = []
+    vector = getattr(retriever, "vector", None)
+    if vector is None:
+        reasons.append("retrieval_bm25")
+    return reasons
+
+
+def refusal(route, reason, count=0, degraded_reasons=()):
     text = {
         "MEDICAL_ADVICE": "不能提供诊断或用药方案，请咨询执业中医师。",
         "MAPPING_REQUIRED": "请先确认当前药材和药用部位。",
@@ -24,8 +42,8 @@ def refusal(route, reason, count=0):
         "TABOO_RULES_UNAVAILABLE": "缺少可核实的配伍依据，请咨询执业中医师。",
         "SOURCE_UNAVAILABLE": "当前知识库没有所指定的文献。",
     }.get(reason, "当前没有足够的可核验证据。")
-    return {"answer": text, "citations": [], "refused": True, "reason": reason,
-                "route": route, "evidence_count": count}
+    return _degraded_result({"answer": text, "citations": [], "refused": True, "reason": reason,
+                "route": route, "evidence_count": count}, list(degraded_reasons))
 
 
 def default_timeout():
@@ -87,6 +105,9 @@ class GroundedRagService(RagService):
         records = filter_records(records, wanted)
         missing = data.get("missing_books") or missing_books(records, decision)
         route = decision.route
+        degraded_reasons = _retrieval_reasons(self.coordinator.retriever if self.coordinator else None)
+        if self.mode == "local":
+            degraded_reasons.append("rag_local_mode")
         if decision.compat == "single":
             selected = [r for r in records if r["section"].rsplit("·", 1)[-1] == "禁忌"]
             if data["preview"] or not selected:
@@ -95,17 +116,19 @@ class GroundedRagService(RagService):
                 return result
             answer = (
                 f"图谱记载，{scope.name}的配伍禁忌条目包括："
-                + "".join(r["text"].rstrip("。") + "。" for r in selected)
-                + "".join(f"[{i + 1}]" for i in range(len(selected)))
+                + "".join(
+                    r["text"].rstrip("。") + f"。[{i + 1}]" for i, r in enumerate(selected)
+                )
                 + "以上为药典图谱资料，仅供文献学习，个人用药请咨询医师或药师。"
             )
-            return {"answer": answer, "citations": citations_of(selected), "refused": False,
-                    "reason": "OK", "route": route, "evidence_count": len(selected)}
+            return _degraded_result({"answer": answer, "citations": citations_of(selected), "refused": False,
+                    "reason": "OK", "route": route, "evidence_count": len(selected)}, degraded_reasons)
         if data["preview"] or not sufficient(records, decision):
             return refusal(route, "EVIDENCE_NOT_FOUND")
         try:
             if self.mode == "local" and decision.route != "KG":
                 raw = excerpts(question, records, decision)
+                degraded_reasons.append("llm_local_excerpts")
             else:
                 try:
                     # 关闭推理模式：推理 tokens 会耗尽 max_tokens 导致正文为空
@@ -124,15 +147,18 @@ class GroundedRagService(RagService):
                             raw = raw2
                             # 校验时按紧凑记录验引文（前缀仍是原文子串）
                             records = compact
+                            degraded_reasons.append("llm_compact_retry")
                 except (RuntimeError, httpx.HTTPError, KeyError, IndexError,
                         TypeError, ValueError, TimeoutError):
                     # 模型不可用（无密钥/未配置/上游故障/超时）时回落本地摘录，
                     # 保留 local 模式作为离线兜底，而不是整单 503。
                     raw = excerpts(question, records, decision)
+                    degraded_reasons.append("llm_unavailable_local_excerpts")
                     if not _has_paragraphs(raw):
                         raise RagUnavailable()
         except httpx.TimeoutException as exc:
             raw = excerpts(question, records, decision)
+            degraded_reasons.append("llm_timeout_local_excerpts")
             if not _has_paragraphs(raw):
                 raise QaTimeout() from exc
         try:
@@ -149,6 +175,7 @@ class GroundedRagService(RagService):
                     answer, citations = validate(
                         excerpts(question, records, decision), records, decision
                     )
+                    degraded_reasons.append("llm_validate_failed_local_excerpts")
                 except (ValueError, TypeError):
                     return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
             else:
@@ -157,10 +184,11 @@ class GroundedRagService(RagService):
         if missing:
             answer += "\n\n注：当前知识库未检索到《" + "》《".join(missing) + "》中该药材的条目，以上为已核实来源的部分回答。"
             result_reason = "PARTIAL"
+            degraded_reasons.append("missing_books_partial")
         else:
             result_reason = "OK"
-        return {"answer": answer, "citations": citations, "refused": False, "reason": result_reason,
-                    "route": route, "evidence_count": len(records)}
+        return _degraded_result({"answer": answer, "citations": citations, "refused": False, "reason": result_reason,
+                    "route": route, "evidence_count": len(records)}, degraded_reasons)
 
     async def _answer_pair(self, scope, question):
         if unsafe(question):
@@ -197,5 +225,6 @@ class GroundedRagService(RagService):
                 f"[{len(sentences) + 1}]"
             )
         answer = "".join(sentences) + "以上仅供文献学习，不能据此决定个人用药；如需用药请咨询执业中医师或药师。"
-        return {"answer": answer, "citations": citations_of(records), "refused": False,
-                "reason": "OK", "route": "KG", "evidence_count": len(records)}
+        return _degraded_result({"answer": answer, "citations": citations_of(records), "refused": False,
+                "reason": "OK", "route": "KG", "evidence_count": len(records)},
+                _retrieval_reasons(self.coordinator.retriever if self.coordinator else None))

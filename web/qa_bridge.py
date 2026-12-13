@@ -112,6 +112,15 @@ def classic_answer(name, sources):
     return f"关于{name}的古籍记载如下：\n详细信息参考：\n" + "\n".join(sentences)
 
 
+def _with_degraded(result, reasons=()):
+    reasons = [r for r in dict.fromkeys([*(result.get("degraded_reasons") or []), *reasons]) if r]
+    result["degraded"] = bool(reasons)
+    result["degraded_reasons"] = reasons
+    if reasons and result.get("reason") == "OK":
+        result["reason"] = "DEGRADED"
+    return result
+
+
 class WebQA:
     def __init__(self, kg, herbs):
         # 意图识别：只要已配置模型密钥就启用大模型优先分类（所有网页模式），
@@ -137,6 +146,16 @@ class WebQA:
             and r["license"] == "pending"
         )
         self.coordinator = RetrievalCoordinator(kg, self.engine)
+
+    def _base_degraded_reasons(self):
+        reasons = []
+        if getattr(self.engine, "vector", None) is None:
+            reasons.append("retrieval_bm25")
+        if settings.rag_mode == "local":
+            reasons.append("rag_local_mode")
+        if self.intent_client is None:
+            reasons.append("intent_rule_fallback")
+        return reasons
 
     def entries_for(self, name, herb=None):
         """药名 -> 已收录古籍篇名候选（药名变体 + 图谱植物名/别名）。
@@ -242,14 +261,14 @@ class WebQA:
             "chunk_id": None,
             "snippet": source or "本地知识图谱",
         }
-        return {
+        return _with_degraded({
             "answer": answer if answer.rstrip().endswith("[1]") else answer + "[1]",
             "citations": [citation],
             "route": "KG",
             "evidence_count": 1,
             "reason": "OK",
             "refused": False,
-        }
+        }, self._base_degraded_reasons())
 
     def alias_lookup(self, name, herb, question):
         herb = herb or {}
@@ -284,7 +303,7 @@ class WebQA:
                 entry=name, answer=f"在当前查询范围内，暂时没有查到{name}可核实的别名。"
             )
             return result
-        return {
+        return _with_degraded({
             "answer": text + "[1]",
             "entry": name,
             "route": "KG",
@@ -301,7 +320,7 @@ class WebQA:
                     "snippet": snippet,
                 }
             ],
-        }
+        }, self._base_degraded_reasons())
 
     async def formula_list(self, scope):
         rows = await self.kg.get_formulas(scope.herb_id, top_k=50)
@@ -331,7 +350,7 @@ class WebQA:
                 answer=f"目前图谱中没有查到可核对的含{scope.name}的方剂。",
             )
             return result
-        return {
+        return _with_degraded({
             "answer": f"药典图谱中含{scope.name}的制剂有{'、'.join(examples)}等。这些是收录示例，不代表适合个人使用。",
             "entry": scope.name,
             "route": "KG",
@@ -339,7 +358,7 @@ class WebQA:
             "refused": False,
             "reason": "OK",
             "evidence_count": len(citations),
-        }
+        }, self._base_degraded_reasons())
 
     async def ask(self, question, previous):
         reverse = re.fullmatch(
@@ -514,4 +533,7 @@ class WebQA:
                 result["answer"] += "\n⚠ 温馨提示：以上为药典图谱资料，个人用药请咨询医师或药师。"
             result["evidence_count"] += len(selected)
         result.update(entry=name, route=route.route)
-        return result
+        reasons = self._base_degraded_reasons()
+        if settings.rag_mode == "local" and route.route in ("VECTOR", "HYBRID"):
+            reasons.append("llm_local_excerpts")
+        return _with_degraded(result, reasons)

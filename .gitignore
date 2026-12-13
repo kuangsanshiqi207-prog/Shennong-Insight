@@ -28,9 +28,29 @@ uploads/
 logs/
 *.log
 
-# ---- 模型权重（体积大，经 Git LFS 入库 *.onnx） ----
-models/*
+# ---- 模型权重（体积大，经 Git LFS 入库；缺失模型统一补到 models/） ----
+# 默认忽略 models/ 下全部内容，仅放行常见权重文件经 LFS 跟踪入仓；
+# 放行文件仍需在 .gitattributes 中配置 filter=lfs，未配置的扩展名不会入仓。
+# 注意：必须先放行目录本身，Git 才允许重新包含目录内的文件。
+models/**
+!models/*/
+!models/**/*.onnx
+!models/**/*.safetensors
+!models/**/*.bin
+!models/**/*.pt
+!models/**/*.pth
 !models/*.onnx
+!models/*.safetensors
+!models/*.bin
+!models/*.pt
+!models/*.pth
+# BGE 等文本模型的配置/词表小文件可直接入仓（非 LFS）
+!models/**/*.json
+!models/**/*.txt
+!models/**/*.model
+!models/*.json
+!models/*.txt
+!models/*.model
 
 # ---- 按当前决定不入库：文档与测试留在本地 ----
 docs/

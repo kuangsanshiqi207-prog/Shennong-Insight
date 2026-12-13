@@ -40,20 +40,36 @@ async def lifespan(app: FastAPI):
 
     # 识别运行时：mock 用 MockRecognitionService，真模式加载 ONNX 模型；
     # 两者都经 RecognitionRuntime 接会话上下文与图谱（可降级）。
+    # 模型缺失/依赖缺失时降级而不是启动失败，保证同事拉取后主服务可跑。
     engine = None
     if settings.mock_mode:
         from app.services.recognition.mock import MockRecognitionService
 
         recognizer = MockRecognitionService()
     else:
-        # 延迟导入：mock 模式不触碰 numpy/onnxruntime，保持轻量
-        from app.services.recognition.engine import InferenceEngine
-        from app.services.recognition.service import OnnxRecognitionService, load_labels
+        try:
+            # 延迟导入：mock 模式不触碰 numpy/onnxruntime，保持轻量
+            from app.services.recognition.engine import InferenceEngine
+            from app.services.recognition.service import OnnxRecognitionService, load_labels
 
-        engine = InferenceEngine(settings)
-        engine.load()
-        labels = load_labels(settings.labels_path)
-        recognizer = OnnxRecognitionService(engine, settings, labels)
+            engine = InferenceEngine(settings)
+            engine.load()
+            labels = load_labels(settings.labels_path)
+            recognizer = OnnxRecognitionService(engine, settings, labels)
+            if getattr(engine, "_stub", False):
+                logging.getLogger(__name__).warning(
+                    "Recognition model unavailable (%s); using stub inference. "
+                    "Place ONNX model or set SN_MODEL_PATH, or set SN_MOCK_MODE=1.",
+                    settings.model_path,
+                )
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Recognition startup failed; falling back to stub/mock recognition"
+            )
+            engine = None
+            from app.services.recognition.mock import MockRecognitionService
+
+            recognizer = MockRecognitionService()
 
     # 图谱服务：三元库（SQLite）为权威存储，JSON 仅作播种与回退；
     # 识别后据此解析 herb_id 并出卡。
@@ -133,6 +149,35 @@ async def health():
 
 
 @app.get("/v1/health/ready")
-async def health_ready():
-    """就绪探针。TODO: 检查 DB / Redis / Neo4j 可用性；mock 模式直接 ready。"""
-    return ok(data={"status": "ready"})
+async def health_ready(request: Request):
+    """就绪探针：报告各子系统是否降级，调用方无需翻日志即可判断。"""
+    engine = getattr(request.app.state, "recognition_engine", None)
+    qa_ok = getattr(request.app.state, "qa", None) is not None
+    runtime = getattr(request.app.state, "recognition_runtime", None)
+    recognizer = getattr(runtime, "recognizer", None) if runtime else None
+    if settings.mock_mode:
+        engine_status = "mock"
+    elif engine is not None and getattr(engine, "_stub", False):
+        engine_status = "stub"
+    elif engine is not None:
+        engine_status = "onnx"
+    elif recognizer is not None:
+        engine_status = type(recognizer).__name__
+    else:
+        engine_status = "unavailable"
+    retriever = None
+    if qa_ok:
+        coordinator = getattr(request.app.state.qa, "coordinator", None)
+        retriever = getattr(coordinator, "retriever", None)
+    vector_ok = bool(retriever is not None and getattr(retriever, "vector", None) is not None)
+    llm_ok = bool(settings.llm_api_key)
+    checks = {
+        "qa_runtime": "ok" if qa_ok else "unavailable",
+        "retrieval_vector": "ok" if vector_ok else "bm25_fallback",
+        "llm": "configured" if llm_ok else "unavailable_fallback",
+        "recognition_engine": engine_status,
+        "mock_mode": settings.mock_mode,
+        "rag_mode": settings.rag_mode,
+    }
+    degraded = qa_ok and (not vector_ok) or engine_status in {"stub", "mock"} or not llm_ok
+    return ok(data={"status": "ready", "degraded": degraded, "checks": checks})

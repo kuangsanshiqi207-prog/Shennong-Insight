@@ -54,4 +54,18 @@ class RecognitionOrchestrator:
                 degraded = False
                 card = await self.kg.get_card(mapped["herb_id"])
 
-        return {**result, "context_id": context_id, "card": card, "degraded": degraded}
+        degraded_reasons: list[str] = []
+        model_version = str(result.get("model_version") or "")
+        if model_version.startswith("mock"):
+            degraded_reasons.append("mock_recognition")
+            engine = "mock"
+        elif model_version.startswith("stub"):
+            degraded_reasons.append("stub_recognition")
+            engine = "stub"
+        else:
+            engine = "onnx" if model_version else type(self.recognizer).__name__
+        if degraded:
+            degraded_reasons.append("kg_card_unavailable")
+        return {**result, "context_id": context_id, "card": card,
+                "degraded": bool(degraded_reasons), "degraded_reasons": degraded_reasons,
+                "engine": engine}
