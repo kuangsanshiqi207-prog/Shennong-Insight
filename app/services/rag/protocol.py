@@ -8,7 +8,7 @@ class RagService(ABC):
     """追问：取上下文 → 意图路由 → 召回 → 融合 → 生成 → 回写。"""
 
     @abstractmethod
-    async def ask(self, context_id: str, question: str) -> dict:
+    async def ask(self, context_id: str | None, question: str, entry: str | None = None) -> dict:
         """返回 {answer, citations, refused, reason, route, evidence_count}。
 
         约束（SRS FR-RAG-02/03/06）：

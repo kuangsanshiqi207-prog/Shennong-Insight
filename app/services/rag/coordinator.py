@@ -95,7 +95,7 @@ class RetrievalCoordinator:
         if self.kg is None:
             return []
         card = await self.kg.get_card(scope.herb_id)
-        if not card or card.get("herb_id") != scope.herb_id or card.get("name") != scope.name:
+        if not card or card.get("herb_id") != scope.herb_id:
             return []
         if formulas:
             return await self.kg.get_formulas(scope.herb_id, top_k=5)
@@ -145,6 +145,15 @@ class RetrievalCoordinator:
         纯古籍查询不应因图谱药名与篇名不一致（如女贞子 vs 女贞/女贞实）
         就被要求“确认药材和药用部位”。扩展只放宽篇名过滤，引用仍逐字核验。
         """
+        if scope.herb_id and self.kg is not None:
+            try:
+                card = await self.kg.get_card(scope.herb_id)
+            except Exception:
+                card = None
+            if isinstance(card, dict) and card.get("name") and card["name"] != scope.name:
+                scope = Scope(card["name"], scope.herb_id,
+                              tuple(dict.fromkeys((card["name"], scope.name, *scope.entries))),
+                              scope.confidence)
         known = set(getattr(self.retriever, "names", None) or ())
         if not known:
             return scope
@@ -162,7 +171,7 @@ class RetrievalCoordinator:
                 extra.append(_plant_from_origin(card.get("origin") or card.get("origin_plant")))
         candidates = tuple(c for c in entry_variants(scope.name, extra) if c in known)
         if candidates:
-            return Scope(scope.name, scope.herb_id, candidates)
+            return Scope(scope.name, scope.herb_id, candidates, scope.confidence)
         return scope
 
     async def _classics(self, question, scope, books):
@@ -230,10 +239,23 @@ class RetrievalCoordinator:
             if isinstance(value, Exception):
                 result["reason"] = "UPSTREAM_ERROR"
                 return result
+        by_key = dict(zip(tasks, values, strict=True))
+        if route == "HYBRID" and not all(values):
+            # 单通道缺失不整单拒答：只有事实或只有古籍时降级为部分回答，
+            # 服务层会声明缺口；两通道都空才算无证据。
+            if not any(values) or self.kg is None:
+                result["reason"] = "EVIDENCE_NOT_FOUND"
+                return result
+            result["partial_channel"] = "VECTOR" if by_key.get("facts") else "KG"
+            result.update(by_key)
+            result["missing_books"] = list(self._missing_books)
+            result["evidence_count"] = len(result.get("passages") or [])
+            result["reason"] = "PARTIAL"
+            return result
         if not all(values):
             result["reason"] = "EVIDENCE_NOT_FOUND"
             return result
-        result.update(zip(tasks, values, strict=True))
+        result.update(by_key)
         result["missing_books"] = list(self._missing_books)
         result["evidence_count"] = len(result["passages"])
         result["reason"] = "RETRIEVED" if result["passages"] else "FACTS_ONLY"

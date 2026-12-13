@@ -1,4 +1,4 @@
-﻿"""Grounded answers. Model output never supplies the source metadata."""
+"""Grounded answers. Model output never supplies the source metadata."""
 import json
 import re
 import unicodedata
@@ -38,7 +38,9 @@ def unsafe(text):
 class Reference(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     id: int = Field(ge=1)
-    quote: str = Field(min_length=2, max_length=200)
+    # 解析上限放宽到 500：模型常把引文给长，validate() 里截到 200 字再逐字核验，
+    # 而不是因一处超长整单解析失败被拒答。
+    quote: str = Field(min_length=2, max_length=500)
 
 
 class Paragraph(BaseModel):
@@ -188,11 +190,22 @@ def citations_of(records):
 
 def messages(question, scope, records):
     # 送模型前压缩证据：真实古籍 chunk 常达 400+ 字，整篇塞入时推理模型易耗尽
-    # 输出预算导致正文为空。只保留前 5 条、每条前缀 200 字（引文 2-200 字校验
-    # 仍是原文子串，ID 顺序不变，与全量 records 索引一一对应）。
+    # 输出预算导致正文为空。只保留 5 条、每条前缀 200 字（引文 2-200 字校验
+    # 仍是原文子串）。HYBRID 路线须 KG+VECTOR 都在内：优先保证两类各至少 2 条，
+    # id 用原记录下标+1（跳选时仍与 records 一一对应），其余按原顺序补齐。
+    indexed = list(enumerate(records, 1))
+    chosen = {}
+    for kind in ("KG", "VECTOR"):
+        for i, r in indexed:
+            if r.get("source_type") == kind and sum(1 for _, x in chosen.items() if x.get("source_type") == kind) < 2:
+                chosen[i] = r
+    for i, r in indexed:
+        if len(chosen) >= 5:
+            break
+        chosen.setdefault(i, r)
     sources = []
-    for i, r in enumerate(records[:5], 1):
-        item = dict(r, id=i)
+    for i in sorted(chosen)[:5] if len(chosen) > 5 else sorted(chosen):
+        item = dict(chosen[i], id=i)
         if len(item.get("text") or "") > 200:
             item["text"] = item["text"][:200]
         sources.append(item)
@@ -201,11 +214,16 @@ def messages(question, scope, records):
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
 
 
-def sufficient(items, decision):
+def sufficient(items, decision, available=None):
     # 只看证据类型是否齐备；缺某本书在 validate/service 层降级声明，不再整单拒答。
-    # HYBRID 仍须同时命中 KG 与 VECTOR 通道（缺图谱通道不算“部分回答”）。
+    # HYBRID 须命中“可用记录里存在的”全部通道：可用记录只有一类时按部分回答放行
+    # （服务层补缺口声明）；两类都在时只引一类仍判不足，触发本地摘录兜底补齐。
     kinds = {item["source_type"] for item in items}
-    required = {"KG", "VECTOR"} if decision.route == "HYBRID" else {decision.route}
+    if decision.route == "HYBRID":
+        pool = {r["source_type"] for r in available} if available else {"KG", "VECTOR"}
+        required = {"KG", "VECTOR"} & pool
+    else:
+        required = {decision.route}
     return required <= kinds and bool(items)
 
 
@@ -251,6 +269,40 @@ def _insert_sentence_marks(text, marks):
     )
 
 
+def _find_quote(original, quote):
+    """在原文中定位引文，返回原文子串或 None。
+
+    容忍模型引文与原文仅空白差异（空格/换行）：把两侧空白压平后定位，
+    再映射回原文区间取逐字子串；超长引文截到 200 字再试。
+    """
+    for candidate in (quote, quote[:200]):
+        if candidate in original:
+            return candidate
+    def squash(s):
+        return re.sub(r"\s+", "", s)
+    needle = squash(quote[:200] if len(quote) > 200 else quote)
+    if len(needle) < 2:
+        return None
+    hay = squash(original)
+    pos = hay.find(needle)
+    if pos < 0:
+        return None
+    # 映射回原文下标区间
+    start = end = None
+    seen = 0
+    for idx, ch in enumerate(original):
+        if ch.isspace():
+            continue
+        if start is None and seen == pos:
+            start = idx
+        seen += 1
+        if seen == pos + len(needle):
+            end = idx + 1
+            break
+    found = original[start:end] if start is not None and end is not None else None
+    return found if found and 2 <= len(found) <= 200 else None
+
+
 def validate(raw, records, decision):
     if isinstance(raw, str):
         block = re.fullmatch(r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", raw, re.IGNORECASE | re.DOTALL)
@@ -272,18 +324,21 @@ def validate(raw, records, decision):
         if (not text or unsafe(text) or len(text.splitlines()) != 1
                 or re.search(r"\[|\]|https?://", normalized, re.IGNORECASE)
                 or re.match(r"(?:[-*•#]|\(?[0-9一二三四五六七八九十]+[.)、])", normalized)):
-            raise ValueError("Invalid paragraph")
+            continue  # 单段不合格只丢弃该段，其余段落照常校验，不整单拒答
         marks = []
         for ref in paragraph.refs:
             if refs_used >= MAX_REFS:
                 break
-            if ref.id > len(records):
-                raise ValueError("Unknown evidence ID")
+            if ref.id > len(records) or ref.id < 1:
+                continue  # 坏引用只跳过，不牵连整段/整单
             refs_used += 1
             original = records[ref.id - 1]
-            quote = ref.quote.strip()
-            if len(quote) < 2 or quote not in original["text"] or unsafe(quote):
-                raise ValueError("Unverifiable quote")
+            quote_in = ref.quote.strip()
+            if len(quote_in) < 2 or unsafe(quote_in):
+                continue
+            quote = _find_quote(original["text"], quote_in)
+            if quote is None:
+                continue
             citation = {k: v for k, v in original.items() if k != "text"}
             citation["snippet"] = quote
             if citation not in citations:
@@ -292,10 +347,10 @@ def validate(raw, records, decision):
             if mark not in marks:
                 marks.append(mark)
         if not marks:
-            continue  # 配额用尽时整段丢弃，不输出无引用断言
+            continue  # 无可用引用时整段丢弃，不输出无引用断言
         paragraphs.append(_insert_sentence_marks(text, marks))
     answer = "\n\n".join(paragraphs)
     # 正文已截断到 MAX_ANSWER_CHARS，含引用标记允许少量溢出；缺书在服务层声明，不整单拒答。
-    if not paragraphs or not sufficient(citations, decision):
+    if not paragraphs or not sufficient(citations, decision, records):
         raise ValueError("Incomplete evidence")
     return answer, citations

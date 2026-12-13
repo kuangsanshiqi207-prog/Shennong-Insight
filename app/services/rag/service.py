@@ -11,6 +11,7 @@ from app.services.context.store import ContextStore
 from .extract import excerpts
 from .generation import (citations_of, evidence, filter_records, messages,
                          missing_books, sufficient, unsafe, validate)
+from .entities import resolve_turn_scope
 from .intent import FIELDS, requested_fields
 from .protocol import RagService
 from .router import plan
@@ -34,16 +35,23 @@ def _retrieval_reasons(retriever):
     return reasons
 
 
-def refusal(route, reason, count=0, degraded_reasons=()):
+def refusal(route, reason, count=0, degraded_reasons=(), candidates=(), entry=None):
     text = {
         "MEDICAL_ADVICE": "不能提供诊断或用药方案，请咨询执业中医师。",
         "MAPPING_REQUIRED": "请先确认当前药材和药用部位。",
         "ENTRY_REQUIRED": "当前知识库未收录该药材的古籍条目，暂时无法核实原文记载。",
         "TABOO_RULES_UNAVAILABLE": "缺少可核实的配伍依据，请咨询执业中医师。",
         "SOURCE_UNAVAILABLE": "当前知识库没有所指定的文献。",
+        "SCOPE_REQUIRED": "请在问题中写明药材名，例如“甘草的别名是什么？”；识别后也可直接追问“它的别名呢？”。",
+        "CLARIFY": "问题中的称呼可能指多味药材，请确认指哪一味。",
     }.get(reason, "当前没有足够的可核验证据。")
-    return _degraded_result({"answer": text, "citations": [], "refused": True, "reason": reason,
+    result = _degraded_result({"answer": text, "citations": [], "refused": True, "reason": reason,
                 "route": route, "evidence_count": count}, list(degraded_reasons))
+    if candidates:
+        result["candidates"] = list(candidates)
+    if entry:
+        result["entry"] = entry
+    return result
 
 
 def default_timeout():
@@ -69,17 +77,60 @@ class GroundedRagService(RagService):
         self.llm = llm if llm is not None else LLMClient()
         self.timeout = default_timeout() if timeout is None else timeout
 
-    async def ask(self, context_id: str, question: str) -> dict:
-        if not context_id.strip() or not question.strip() or len(question) > MAX_QUESTION_CHARS:
+    async def ask(self, context_id: str | None = None, question: str = "", entry: str | None = None) -> dict:
+        if not question.strip() or len(question) > MAX_QUESTION_CHARS:
             raise InvalidParam()
+        if context_id is not None and not context_id.strip():
+            raise InvalidParam()
+        question = question.strip()
         try:
             async with asyncio.timeout(self.timeout):
-                scope = await self.contexts.resolve(context_id)
-                if scope is None:
-                    raise ContextExpired()
-                result = await self.answer_scope(scope, question.strip())
-                await self.contexts.record(context_id, question, result)
+                stored = None
+                if context_id:
+                    if self.contexts is None:
+                        raise ContextExpired()
+                    stored = await self.contexts.resolve(context_id)
+                    if stored is None:
+                        raise ContextExpired()
+                if self.coordinator is not None:
+                    scope, candidates = resolve_turn_scope(
+                        question, self.coordinator, fallback=stored, entry_hint=entry
+                    )
+                else:
+                    scope, candidates = stored, []
+                if scope is None or not (scope.name or "").strip():
+                    reason = "CLARIFY" if candidates else "SCOPE_REQUIRED"
+                    result = refusal("REFUSE", reason, candidates=candidates)
+                    result["entry"] = None
+                    result["context_id"] = context_id
+                    if context_id and self.contexts is not None:
+                        await self.contexts.record(context_id, question, result)
+                    return result
+                result = await self.answer_scope(scope, question)
+                result.setdefault("entry", scope.name)
+                if candidates and result.get("refused"):
+                    result.setdefault("candidates", list(candidates))
+                # 持久化：已有上下文则回写并滚动更新当前实体；无上下文则新建，
+                # 使自由问答首轮之后也能用“它”追问。先附字段再 record，保证历史与返回一致。
+                effective_id = context_id
+                if effective_id:
+                    result["context_id"] = effective_id
+                if self.contexts is not None:
+                    if effective_id:
+                        await self.contexts.record(effective_id, question, result)
+                        if stored is not None and scope.name != stored.name and hasattr(self.contexts, "update_scope"):
+                            await self.contexts.update_scope(effective_id, scope)
+                    else:
+                        try:
+                            effective_id = await self.contexts.create(scope)
+                        except Exception:
+                            effective_id = None
+                        if effective_id:
+                            result["context_id"] = effective_id
+                            await self.contexts.record(effective_id, question, result)
                 return result
+        except (ContextExpired, InvalidParam):
+            raise
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise QaTimeout() from exc
 
@@ -123,7 +174,9 @@ class GroundedRagService(RagService):
             )
             return _degraded_result({"answer": answer, "citations": citations_of(selected), "refused": False,
                     "reason": "OK", "route": route, "evidence_count": len(selected)}, degraded_reasons)
-        if data["preview"] or not sufficient(records, decision):
+        if data.get("partial_channel"):
+            degraded_reasons.append("partial_channel_" + str(data["partial_channel"]).lower())
+        if data["preview"] or not sufficient(records, decision, records):
             return refusal(route, "EVIDENCE_NOT_FOUND")
         try:
             if self.mode == "local" and decision.route != "KG":
@@ -138,8 +191,13 @@ class GroundedRagService(RagService):
                                               disable_thinking=True)
                     if not _has_paragraphs(raw):
                         # 空返回/非 JSON：用紧凑证据重试一次（更少条数、更短前缀）
-                        compact = [dict(r, text=(r.get("text") or "")[:180])
-                                   for r in records[:6]]
+                        _kgs = [dict(r, text=(r.get("text") or "")[:180]) for r in records if r.get("source_type") == "KG"][:3]
+                        _vecs = [dict(r, text=(r.get("text") or "")[:180]) for r in records if r.get("source_type") == "VECTOR"][:3]
+                        compact = []
+                        for _a, _b in zip(_kgs, _vecs):
+                            compact.extend((_a, _b))
+                        compact.extend(_kgs[len(_vecs):] if len(_kgs) > len(_vecs) else _vecs[len(_kgs):])
+                        compact = compact or [dict(r, text=(r.get("text") or "")[:180]) for r in records[:6]]
                         raw2 = await self.llm.chat(messages(question, scope, compact),
                                                    temperature=0.0, max_tokens=4000,
                                                    disable_thinking=True)
@@ -170,7 +228,7 @@ class GroundedRagService(RagService):
                 self.diagnostic(reason, len(records))
             # 大模型优先模式下校验失败（引文改写、超长等）回落本地摘录兜底；
             # strict 模式保持原有拒答语义。
-            if self.mode == "course-llm" and decision.route != "KG":
+            if self.mode in ("course-llm", "local"):
                 try:
                     answer, citations = validate(
                         excerpts(question, records, decision), records, decision
@@ -180,8 +238,13 @@ class GroundedRagService(RagService):
                     return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
             else:
                 return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
-        # HYBRID 缺某本书时降级为部分回答并声明缺口，不整单拒答。
-        if missing:
+        # HYBRID 缺整条通道（仅图谱/仅古籍）时降级为部分回答并声明缺口，不整单拒答。
+        if data.get("partial_channel"):
+            _miss_kind = "古籍原文" if data["partial_channel"] == "KG" else "现代药典图谱"
+            answer += "\n\n注：当前知识库未检索到该药材的" + _miss_kind + "证据，以上为已核实来源的部分回答。"
+            result_reason = "PARTIAL"
+            degraded_reasons.append("partial_channel")
+        elif missing:
             answer += "\n\n注：当前知识库未检索到《" + "》《".join(missing) + "》中该药材的条目，以上为已核实来源的部分回答。"
             result_reason = "PARTIAL"
             degraded_reasons.append("missing_books_partial")

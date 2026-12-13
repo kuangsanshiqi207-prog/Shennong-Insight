@@ -61,6 +61,21 @@ class LocalContexts:
         return db.execute("SELECT scope FROM rag_context WHERE id=? AND owner=? AND expires>?",
                           (uid, self.session_id, time.time())).fetchone()
 
+    async def update_scope(self, context_id, scope):
+        """本轮解析到的实体与建上下文时的实体不同时，把“当前药材”滚动更新到新药。
+
+        这样同一对话里先问甘草、再问黄连，下一句“它的别名呢”指黄连，
+        且不需要新开对话。归属/过期校验与 resolve 一致，不匹配则抛 ContextExpired。
+        """
+        def save():
+            with closing(self._open()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                if not self._get(db, context_id):
+                    raise ContextExpired()
+                db.execute("UPDATE rag_context SET scope=? WHERE id=? AND owner=?",
+                           (json.dumps(asdict(scope)), context_id, self.session_id))
+        await asyncio.to_thread(save)
+
     async def resolve(self, context_id):
         def load():
             with closing(self._open()) as db:

@@ -494,6 +494,10 @@ class WebQA:
         if route.route in ("KG", "HYBRID"):
             card = await self.kg.get_card(scope.herb_id)
             if not card:
+                if result and not result.get("refused") and result.get("citations"):
+                    # HYBRID 已有部分回答（仅古籍通道）时不因图谱卡片缺失整单拒答
+                    result.update(entry=name, route=route.route)
+                    return _with_degraded(result, self._base_degraded_reasons() + ["partial_channel_kg"])
                 return refusal("KG", "EVIDENCE_NOT_FOUND")
             fields = requested_fields(question)
             if not fields:
@@ -508,6 +512,10 @@ class WebQA:
                 }
             base = len(result["citations"])
             fact, snippet, missing, selected = describe_card(card, fields, base=base)
+            if not fact and result and not result.get("refused") and result.get("citations"):
+                # 已有 HYBRID 部分回答时，图谱字段缺失只跳过追加，不整单拒答
+                result.update(entry=name, route=route.route)
+                return _with_degraded(result, self._base_degraded_reasons() + ["kg_fields_unavailable"])
             if not fact:
                 unavailable = refusal("KG", "EVIDENCE_NOT_FOUND")
                 unavailable.update(
