@@ -48,7 +48,7 @@ python web/dev_server.py --port 9000
 | GET | `/api/herb/{herb_id}` | 药材详情（含 `related_formulas`） |
 | GET | `/api/formulas?q=&page=&size=` | 方剂列表 |
 | GET | `/api/formula/{formula_id}` | 方剂详情（含 `herb_list`） |
-| POST | `/api/recognize` | 识别（当前 mock） |
+| POST | `/api/recognize` | 识别（经 `proxy.py` 转发到后端真模型） |
 | POST | `/api/qa` | 问答，传 question 和可选的上轮 entry，返回 answer 与 citations |
 
 ## 切换到 FastAPI 后端
@@ -86,7 +86,7 @@ app.mount("/", StaticFiles(directory="web", html=True), name="web")
 
 | 项 | 说明 |
 |---|---|
-| 识别是 mock | `dev_server.py` 固定返回薄荷；真模型接入后替换 `_recognize` |
+| 识别走代理 | `dev_server.py` 不再处理 `/api/recognize`，由 `proxy.py` 转发到后端真识别 |
 | 问答 | 直接复用 Python RAG 服务，不依赖另一个 FastAPI 进程 |
 | 无鉴权 | 开发服务器不校验 token，生产需接 JWT |
 

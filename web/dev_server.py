@@ -201,8 +201,6 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
 
-        if parsed.path.endswith("/recognize"):
-            return self._recognize()
         if parsed.path.endswith("/qa"):
             try:
                 payload = json.loads(body.decode("utf-8")) if body else {}
@@ -210,29 +208,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"code": 400, "message": "INVALID_JSON"}, 400)
             return self._qa(payload)
         self._json({"code": 404, "message": "NOT_FOUND"}, 404)
-
-    def _recognize(self):
-        """mock：固定返回薄荷。真模型接入后替换此处。"""
-        target = API.herb_by_name.get("薄荷") or HERBS[0]
-        card = asyncio.run(SERVICE.get_card(target["id"]))
-        results = [{
-            "plant_id": target.get("plant") or target["id"],
-            "herb_id": target["id"],
-            "name": target["name"],
-            "confidence": 0.93,
-            "part": target.get("part"),
-        }]
-        self._json({
-            "code": 0, "message": "ok",
-            "data": {
-                "refused": False, "reason": None,
-                "results": results,
-                "per_image": [{"image_id": "0", "results": results}],
-                "model_version": "mock-0.1", "latency_ms": 12,
-                "context_id": uuid.uuid4().hex, "card": card, "degraded": False,
-            },
-            "request_id": uuid.uuid4().hex, "timestamp": "",
-        })
 
     def _qa(self, payload):
         if not isinstance(payload, dict) or not isinstance(payload.get("question"), str):
