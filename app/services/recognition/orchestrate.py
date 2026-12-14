@@ -14,11 +14,20 @@ from app.services.context.scope import Scope
 
 
 class RecognitionOrchestrator:
-    def __init__(self, recognizer: Any, contexts: Any, kg: Any, *, top_k: int) -> None:
+    def __init__(
+        self,
+        recognizer: Any,
+        contexts: Any,
+        kg: Any,
+        *,
+        top_k: int,
+        fallback: Any = None,
+    ) -> None:
         self.recognizer = recognizer
         self.contexts = contexts
         self.kg = kg
         self.top_k = top_k
+        self.fallback = fallback
 
     async def recognize_and_attach(
         self,
@@ -27,6 +36,17 @@ class RecognitionOrchestrator:
         top_k: int | None = None,
     ) -> dict:
         result = await self.recognizer.extract(images, text=text, top_k=top_k or self.top_k)
+
+        # 拒识兜底：视觉大模型看图给候选。失败/仍拒识时保持 ONNX 原结果不动。
+        llm_fallback = False
+        if result["refused"] and self.fallback is not None:
+            try:
+                fb = await self.fallback.extract(images, text=text, top_k=top_k or self.top_k)
+            except Exception:
+                fb = None
+            if fb is not None and not fb.get("refused") and fb.get("results"):
+                result = fb
+                llm_fallback = True
 
         context_id = None
         card = None
@@ -74,10 +94,12 @@ class RecognitionOrchestrator:
         elif model_version.startswith("stub"):
             degraded_reasons.append("stub_recognition")
             engine = "stub"
+        elif model_version.startswith("vlm") or model_version.startswith("llm"):
+            engine = "vlm"
         else:
             engine = "onnx" if model_version else type(self.recognizer).__name__
         if degraded:
             degraded_reasons.append("kg_card_unavailable")
         return {**result, "context_id": context_id, "card": card,
                 "degraded": bool(degraded_reasons), "degraded_reasons": degraded_reasons,
-                "engine": engine}
+                "engine": engine, "llm_fallback": llm_fallback}

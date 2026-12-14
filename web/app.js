@@ -20,7 +20,9 @@ function renderRecogCtx() {
   if (!recog) return;
   document.getElementById("qaRecogLabel").textContent = "📷 识别上下文"; // 固定展示识别结果，不随每轮提问切换
   document.getElementById("qaRecogName").textContent = recog.name || "";
-  document.getElementById("qaRecogConf").textContent = (recog.confidence != null ? "· 置信度 " + (recog.confidence * 100).toFixed(1) + "%" : "") + (recog.hasKg === false ? " · 未关联到知识图谱" : "");
+  document.getElementById("qaRecogConf").textContent = recog.llm
+    ? "· 大模型识别" + (recog.hasKg === false ? " · 未关联到知识图谱" : "")
+    : (recog.confidence != null ? "· 置信度 " + (recog.confidence * 100).toFixed(1) + "%" : "") + (recog.hasKg === false ? " · 未关联到知识图谱" : "");
   const img = document.getElementById("qaRecogImg");
   if (recog.thumb) { img.src = recog.thumb; img.hidden = false; } else img.hidden = true;
 }
@@ -38,6 +40,7 @@ function applyRecogContext(data, cand, thumb) {
   t.recog = {
     name,
     confidence: cand && cand.confidence != null ? cand.confidence : null,
+    llm: !!(data && data.llm_fallback),
     hasKg: !!(cand && cand.herb_id),
     thumb: thumb || "",
   };
@@ -566,10 +569,10 @@ function renderRecognizeResult(json) {
     <div class="grid">
       ${results.map((r, i) => `
         <div class="herb-card recog-cand${i === 0 ? " selected" : ""}${r.herb_id ? "" : " no-kg"}" data-cand="${i}" tabindex="0" role="button" aria-pressed="${i === 0}">
-          <div class="name">${escapeHtml(r.name)} ${i === 0 ? '<span class="tag">Top1</span>' : ""} ${r.herb_id ? "" : '<span class="tag tag-nokg">无图谱</span>'}</div>
+          <div class="name">${escapeHtml(r.name)} ${i === 0 ? (data.llm_fallback ? '<span class="tag">大模型识别</span>' : '<span class="tag">Top1</span>') : ""} ${r.herb_id ? "" : '<span class="tag tag-nokg">无图谱</span>'}</div>
           <div class="latin">${escapeHtml(r.plant_id || "")}</div>
           ${r.herb_name && r.herb_name !== r.name ? `<div class="desc" style="color:#ac3c00;font-weight:600;">对应药材：${escapeHtml(r.herb_name)}${r.part ? "（" + escapeHtml(r.part) + "）" : ""} · 识别植物「${escapeHtml(r.name)}」在图谱中以药材名「${escapeHtml(r.herb_name)}」建卡，并非检索错误</div>` : ""}
-          <div class="desc">置信度 ${(r.confidence * 100).toFixed(1)}%</div>
+          <div class="desc">${data.llm_fallback ? "由视觉大模型识别" : "置信度 " + (r.confidence * 100).toFixed(1) + "%"}</div>
         </div>
       `).join("")}
     </div>
@@ -977,10 +980,10 @@ function renderQaRecogMsg(json, thumbs) {
   const div = document.createElement("div");
   div.className = "qa-msg bot qa-recog-msg";
   const cands = results.map((r, i) =>
-    `<button type="button" class="qa-recog-cand${highConf && i === 0 ? " sel" : ""}" data-i="${i}">${escapeHtml(r.herb_name || r.name)} · ${(r.confidence * 100).toFixed(1)}%</button>`
+    `<button type="button" class="qa-recog-cand${highConf && i === 0 ? " sel" : ""}" data-i="${i}">${escapeHtml(r.herb_name || r.name)} · ${data.llm_fallback ? "大模型识别" : (r.confidence * 100).toFixed(1) + "%"}</button>`
   ).join("");
   div.innerHTML = `
-    <div class="recog-top">${highConf ? "已识别（置信度高，自动选用）：" : "识别有多个候选，请点选一个作为追问对象："}</div>
+    <div class="recog-top">${data.llm_fallback ? "大模型识别（自动选用）：" : highConf ? "已识别（置信度高，自动选用）：" : "识别有多个候选，请点选一个作为追问对象："}</div>
     <div class="thumbs">${thumbs.map((s) => `<img src="${s}" alt="识别图片">`).join("")}</div>
     <div class="qa-recog-cands">${cands}</div>
   `;

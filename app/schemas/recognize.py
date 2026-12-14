@@ -63,6 +63,7 @@ class RecognizeData(BaseModel):
     degraded: bool = True
     degraded_reasons: list[str] = []
     engine: str = ""
+    llm_fallback: bool = False
 
 
 class RecognizeResponse(BaseModel):
