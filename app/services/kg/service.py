@@ -189,6 +189,7 @@ class SnapshotKGService(KGService):
             "toxic": bool(herb.get("toxic")),
             "toxicity": herb.get("toxicity"),
             "effects": herb.get("efficacy") or [],
+            "image": self._repo._image_url(herb),
         }
 
     def _slim_formula(self, formula: dict) -> dict:

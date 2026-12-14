@@ -269,6 +269,7 @@ function chipList(arr) {
 function renderHerbDetail(h) {
   const formulas = h.related_formulas || [];
   modalContent.innerHTML = `
+    ${h.image ? `<div class="detail-image"><img src="${escapeHtml(h.image)}" alt="${escapeHtml(h.name)}" loading="lazy"></div>` : ""}
     <div class="detail-title">${escapeHtml(h.name)}</div>
     <div class="detail-latin">${escapeHtml(h.latin_name || "")} ${h.plant ? "· 基原：" + escapeHtml(h.plant) : ""}</div>
 
@@ -506,6 +507,7 @@ function renderRecognizeResult(json) {
         ? `<div class="detail-latin" style="color:#ac3c00;">基原植物：${escapeHtml(c.plant)} · 药材：${escapeHtml(c.name)}${c.part ? "（" + escapeHtml(c.part) + "）" : ""}</div>` : "");
     const formulas = c.related_formulas || [];
     return `
+      ${c.image ? `<div class="detail-image"><img src="${escapeHtml(c.image)}" alt="${escapeHtml(c.name)}" loading="lazy"></div>` : ""}
       <div class="detail-title">${escapeHtml(c.name)}</div>
       <div class="detail-latin">${escapeHtml(c.latin_name || "")} ${c.plant ? "· 基原：" + escapeHtml(c.plant) : ""}</div>
       ${alias}

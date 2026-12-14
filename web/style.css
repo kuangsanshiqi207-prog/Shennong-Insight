@@ -604,3 +604,18 @@ body {
 .attr-row label { font-size:12px; color:#8c7d70; font-family:ui-monospace,Menlo,Consolas,monospace; }
 .attr-row input { padding:7px 10px; border:1px solid #e6d8ca; border-radius:8px; font-size:13px; }
 .neighbor-list { font-size:12px; line-height:1.9; max-height:220px; overflow:auto; }
+
+/* ========== 知识卡片植物图片 ========== */
+.detail-image {
+  margin: 0 0 16px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f7f1ec;
+  border: 1px solid #f0e6dc;
+}
+.detail-image img {
+  display: block;
+  width: 100%;
+  max-height: 340px;
+  object-fit: cover;
+}

@@ -75,6 +75,14 @@ class KnowledgeGraphRepository:
             with open(pi_path, encoding="utf-8") as f:
                 self.plant_index = json.load(f)
 
+        # 植物 → 图片文件名（{plant_id: "001.jpg"}）
+        # 只收录植物与图片对照表里确实存在的项，缺失的植物不在表内，卡片自然留空
+        self.plant_image = {}
+        image_path = os.path.join(data_dir, "herb_images.json")
+        if os.path.exists(image_path):
+            with open(image_path, encoding="utf-8") as f:
+                self.plant_image = json.load(f)
+
         self._build_indexes()
 
     @staticmethod
@@ -147,6 +155,7 @@ class KnowledgeGraphRepository:
                         if s in self.season_by_id],
             "contraindications": h.get("contraindications") or [],
             "source": h.get("source"),
+            "image": self._image_url(h),
         }
         plants = self.out.get("FROM_PLANT", {}).get(h["id"], [])
         if plants:
@@ -157,6 +166,14 @@ class KnowledgeGraphRepository:
                                                "storage", "identification")
                                   if not card.get(k)]
         return card
+
+    def _image_url(self, h):
+        """药材图片地址；对照表里没有对应植物时返回 None（前端留空）。"""
+        for plant_id in self.out.get("FROM_PLANT", {}).get(h["id"], []):
+            filename = self.plant_image.get(plant_id)
+            if filename:
+                return "/images/herbs/" + filename
+        return None
 
     def _formula_card(self, f):
         return {
