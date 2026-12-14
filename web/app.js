@@ -266,6 +266,31 @@ function chipList(arr) {
   return `<div class="chip-list">${arr.map((x) => `<span class="chip">${escapeHtml(x)}</span>`).join("")}</div>`;
 }
 
+/* 毒性提示：单列一行，按毒性等级给出醒目警示。
+   等级文案直接取自知识图谱的 toxicity 字段，不额外编造属性。 */
+function toxRow(c) {
+  const level = String(c.toxicity || "").trim();
+  if (!c.toxic) {
+    return `<div class="tox-row safe">
+      <span class="tox-icon">✔</span>
+      <span class="tox-level">毒性：无毒</span>
+    </div>`;
+  }
+  const isHigh = level.includes("大毒");
+  const isLow = level.includes("小毒");
+  const cls = isHigh ? "danger-high" : isLow ? "danger-low" : "danger-mid";
+  const hint = isHigh
+    ? "大毒，内服须严格炮制并遵医嘱，切勿自行服用"
+    : isLow
+      ? "小毒，不宜过量或长期服用"
+      : "有毒，内服须炮制并遵医嘱";
+  return `<div class="tox-row ${cls}">
+    <span class="tox-icon">⚠</span>
+    <span class="tox-level">毒性：${escapeHtml(level || "有毒")}</span>
+    <span class="tox-hint">${escapeHtml(hint)}</span>
+  </div>`;
+}
+
 function renderHerbDetail(h) {
   const formulas = h.related_formulas || [];
   modalContent.innerHTML = `
@@ -273,8 +298,9 @@ function renderHerbDetail(h) {
     <div class="detail-title">${escapeHtml(h.name)}</div>
     <div class="detail-latin">${escapeHtml(h.latin_name || "")} ${h.plant ? "· 基原：" + escapeHtml(h.plant) : ""}</div>
 
+    ${toxRow(h)}
+
     <div class="tags">
-      ${h.toxic ? `<span class="tag toxic">${escapeHtml(h.toxicity || "有毒")}</span>` : '<span class="tag safe">无毒</span>'}
       ${h.part ? `<span class="tag">${escapeHtml(h.part)}</span>` : ""}
       ${h.seasons && h.seasons.length ? `<span class="tag">${escapeHtml(h.seasons.join("/"))}采</span>` : ""}
     </div>
@@ -511,8 +537,8 @@ function renderRecognizeResult(json) {
       <div class="detail-title">${escapeHtml(c.name)}</div>
       <div class="detail-latin">${escapeHtml(c.latin_name || "")} ${c.plant ? "· 基原：" + escapeHtml(c.plant) : ""}</div>
       ${alias}
+      ${toxRow(c)}
       <div class="tags">
-        ${c.toxic ? `<span class="tag toxic">${escapeHtml(c.toxicity || "有毒")}</span>` : '<span class="tag safe">无毒</span>'}
         ${c.part ? `<span class="tag">${escapeHtml(c.part)}</span>` : ""}
         ${c.seasons && c.seasons.length ? `<span class="tag">${escapeHtml(c.seasons.join("/"))}采</span>` : ""}
       </div>
