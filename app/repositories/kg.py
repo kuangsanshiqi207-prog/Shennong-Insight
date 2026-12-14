@@ -110,6 +110,7 @@ class KnowledgeGraphRepository:
         self.plant_by_id = {n["id"]: n for n in nodes.get("plant", [])}
         self.part_by_id = {n["id"]: n for n in nodes.get("part", [])}
         self.season_by_id = {n["id"]: n for n in nodes.get("season", [])}
+        self.plant_by_name = {n.get("name_zh"): n for n in nodes.get("plant", []) if n.get("name_zh")}
 
         # 邻接表
         self.out = {}   # (relation) -> from -> [to]
@@ -118,6 +119,14 @@ class KnowledgeGraphRepository:
             rel, frm, to = e["relation"], e["from"], e["to"]
             self.out.setdefault(rel, {}).setdefault(frm, []).append(to)
             self.inn.setdefault(rel, {}).setdefault(to, []).append(frm)
+
+        # 植物 → 该植物入药的全部药材（反向 FROM_PLANT，保持图谱边顺序）
+        self.plant_to_herbs = {}
+        for herb_id, plant_ids in self.out.get("FROM_PLANT", {}).items():
+            if herb_id not in self.herb_by_id:
+                continue
+            for plant_id in plant_ids:
+                self.plant_to_herbs.setdefault(plant_id, []).append(herb_id)
 
     # ---------------- 工具 ----------------
     def _formulas_containing(self, herb_id):
@@ -161,11 +170,45 @@ class KnowledgeGraphRepository:
         if plants:
             p = self.plant_by_id.get(plants[0])
             card["plant"] = p["name_zh"] if p else None
+        # 同一植物的其它入药部位：识别只给植物名时，前端据此展示全部候补药材
+        card["plant_herbs"] = [
+            {**item, "current": item["herb_id"] == h["id"]}
+            for item in self.herbs_of_plant(plants[0] if plants else None)
+        ]
         card["missing_fields"] = [k for k in ("origin", "nature", "meridian", "effects",
                                                "indications", "processing",
                                                "storage", "identification")
                                   if not card.get(k)]
         return card
+
+    def herbs_of_plant(self, name):
+        """植物名 / plant_id / 药材名 → 该植物入药的全部部位。
+
+        返回 ``[{"herb_id","herb","part"}]``，按图谱 FROM_PLANT 边顺序；
+        植物只对应一味药时返回单元素列表，无对应植物时返回空列表。
+        """
+        if not name:
+            return []
+        plant_id = None
+        if name in self.plant_by_id:
+            plant_id = name
+        elif name in self.plant_by_name:
+            plant_id = self.plant_by_name[name]["id"]
+        elif name in self.herb_by_name:
+            # 传入的是药材名 → 反查它所属的植物
+            own = self.out.get("FROM_PLANT", {}).get(self.herb_by_name[name]["id"], [])
+            plant_id = own[0] if own else None
+        elif name in self.herb_by_id:
+            own = self.out.get("FROM_PLANT", {}).get(name, [])
+            plant_id = own[0] if own else None
+        if not plant_id:
+            return []
+        out = []
+        for herb_id in self.plant_to_herbs.get(plant_id, []):
+            h = self.herb_by_id.get(herb_id)
+            if h:
+                out.append({"herb_id": h["id"], "herb": h["name"], "part": h.get("part")})
+        return out
 
     def _image_url(self, h):
         """药材图片地址；对照表里没有对应植物时返回 None（前端留空）。"""

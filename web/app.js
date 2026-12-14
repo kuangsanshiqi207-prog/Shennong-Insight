@@ -291,6 +291,31 @@ function toxRow(c) {
   </div>`;
 }
 
+/* 同一植物的其它入药部位：识别只给植物名时，把全部候选摆出来，供用户选择。 */
+function plantPartsBlock(c) {
+  const list = (c.plant_herbs || []).filter((x) => x && x.herb_id);
+  if (list.length < 2) return "";
+  const items = list.map((x) => {
+    const label = escapeHtml(x.herb || "") + (x.part ? `（${escapeHtml(x.part)}）` : "");
+    return x.current
+      ? `<span class="plant-part current">${label}</span>`
+      : `<button type="button" class="plant-part" data-plant-herb="${escapeHtml(x.herb_id)}">${label}</button>`;
+  }).join("");
+  return `<div class="plant-parts">
+    <div class="plant-parts-title">同一植物的入药部位（${list.length}）</div>
+    <div class="plant-parts-list">${items}</div>
+    <div class="plant-parts-hint">识别只给出植物名、无法确定药用部位时，以上为该植物的全部可能，点击查看对应药材。</div>
+  </div>`;
+}
+
+function bindPlantParts(root, handler) {
+  if (!root) return;
+  const onPick = typeof handler === "function" ? handler : openHerb;
+  root.querySelectorAll("[data-plant-herb]").forEach((el) => {
+    el.addEventListener("click", () => onPick(el.dataset.plantHerb));
+  });
+}
+
 function renderHerbDetail(h) {
   const formulas = h.related_formulas || [];
   modalContent.innerHTML = `
@@ -304,6 +329,8 @@ function renderHerbDetail(h) {
       ${h.part ? `<span class="tag">${escapeHtml(h.part)}</span>` : ""}
       ${h.seasons && h.seasons.length ? `<span class="tag">${escapeHtml(h.seasons.join("/"))}采</span>` : ""}
     </div>
+
+    ${plantPartsBlock(h)}
 
     <div class="detail-section">
       <h3>性味归经</h3>
@@ -354,6 +381,7 @@ function renderHerbDetail(h) {
       <p style="font-size:12px;color:#999">${escapeHtml(h.source || "")}</p>
     </div>
   `;
+  bindPlantParts(modalContent);
 }
 
 async function openFormula(formulaId) {
@@ -506,12 +534,16 @@ function renderRecognizeResult(json) {
         </div>
       `).join("")}
     </div>
+    <div id="partsSlot"></div>
     <div class="section-head" style="margin-top:28px"><h2>知识卡片</h2><span class="muted" id="cardFor"></span></div>
     <div class="upload-card" id="cardSlot"></div>
   `;
 
   const slot = document.getElementById("cardSlot");
   const cardFor = document.getElementById("cardFor");
+  const partsSlot = document.getElementById("partsSlot");
+  let slotToken = 0;
+  let currentParts = [];
   function noKgHtml(r) {
     return `
       <div style="border:1px dashed #e5b98a;background:#fdf6ee;border-radius:12px;padding:16px;">
@@ -560,6 +592,57 @@ function renderRecognizeResult(json) {
       <button class="btn-ghost" id="openCardBtn">查看完整详情</button>
     `;
   }
+  function bindOpenCard(herbId) {
+    const btn = document.getElementById("openCardBtn");
+    if (btn) btn.addEventListener("click", () => openHerb(herbId));
+  }
+
+  /* 部位选择栏固定在识别结果下方；点部位就地换卡，不弹新窗口 */
+  function renderParts(card) {
+    if (!partsSlot) return;
+    const list = (card && card.plant_herbs) || [];
+    if (list.length >= 2) currentParts = list;
+    partsSlot.innerHTML = plantPartsBlock(card);
+    bindPlantParts(partsSlot, (hid) => showHerbInSlot(hid, results[selectedCand]));
+  }
+
+  /* 目标部位取不到卡片时，用上一次的部位列表把按钮放回去，保证还能切回别的部位 */
+  function restoreParts(herbId) {
+    if (!partsSlot || currentParts.length < 2) return;
+    const list = currentParts.map((x) => ({ ...x, current: x.herb_id === herbId }));
+    partsSlot.innerHTML = plantPartsBlock({ plant_herbs: list });
+    bindPlantParts(partsSlot, (hid) => showHerbInSlot(hid, results[selectedCand]));
+  }
+
+  async function showHerbInSlot(herbId, r) {
+    const token = ++slotToken;
+    // 同一植物的部位切换时不清空选择栏，避免闪一下
+    const cached = cardCache.get(herbId);
+    if (cached && Array.isArray(cached.plant_herbs)) {
+      slot.innerHTML = cardHtml(cached, r);
+      renderParts(cached);
+      bindOpenCard(herbId);
+      return;
+    }
+    slot.innerHTML = '<p class="muted">正在加载该药材的知识卡片…</p>';
+    try {
+      const full = await apiGet("/herb/" + encodeURIComponent(herbId));
+      if (token !== slotToken) return;
+      const payload = full.data || full;
+      cardCache.set(herbId, payload);
+      slot.innerHTML = cardHtml(payload, r);
+      renderParts(payload);
+      bindOpenCard(herbId);
+    } catch (e) {
+      if (token !== slotToken) return;
+      slot.innerHTML = noKgHtml(r).replace(
+        "暂无图谱卡片",
+        "该部位在知识图谱中暂无独立卡片（" + e.message + "），可点上方其它部位切换"
+      );
+      restoreParts(herbId);
+    }
+  }
+
   async function selectCandidate(i) {
     const r = results[i];
     if (!r) return;
@@ -569,23 +652,13 @@ function renderRecognizeResult(json) {
       el.setAttribute("aria-pressed", String(j === i));
     });
     if (cardFor) cardFor.textContent = "当前查看：" + r.name + (r.herb_name && r.herb_name !== r.name ? " → 对应药材：" + r.herb_name + (r.part ? "（" + r.part + "）" : "") : "") + " · 置信度 " + (r.confidence * 100).toFixed(1) + "%";
-    if (!r.herb_id) { slot.innerHTML = noKgHtml(r); return; }
-    if (cardCache.has(r.herb_id)) {
-      slot.innerHTML = cardHtml(cardCache.get(r.herb_id), r);
-    } else {
-      slot.innerHTML = '<p class="muted">正在加载该药材的知识卡片…</p>';
-      try {
-        const full = await apiGet("/herb/" + encodeURIComponent(r.herb_id));
-        const payload = full.data || full;
-        cardCache.set(r.herb_id, payload);
-        if (selectedCand === i) slot.innerHTML = cardHtml(payload, r);
-      } catch (e) {
-        if (selectedCand === i) slot.innerHTML = noKgHtml(r).replace("暂无图谱卡片", "图谱卡片加载失败（" + e.message + "）");
-        return;
-      }
+    if (!r.herb_id) {
+      currentParts = [];
+      if (partsSlot) partsSlot.innerHTML = "";
+      slot.innerHTML = noKgHtml(r);
+      return;
     }
-    const btn = document.getElementById("openCardBtn");
-    if (btn) btn.addEventListener("click", () => openHerb(r.herb_id));
+    await showHerbInSlot(r.herb_id, r);
   }
   recognizeResult.querySelectorAll(".recog-cand").forEach((el) => {
     el.addEventListener("click", () => selectCandidate(Number(el.dataset.cand)));

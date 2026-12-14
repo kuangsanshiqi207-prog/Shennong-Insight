@@ -40,6 +40,22 @@ async def list_herbs(
     return ok(data=data, request_id=get_request_id())
 
 
+@router.get("/herb/candidates", summary="同一植物的全部入药部位")
+async def herb_candidates(
+    request: Request,
+    principal: Annotated[object, Depends(optional_auth)],
+    plant: str = Query(..., min_length=1, max_length=50,
+                       description="植物名 / 植物 id / 药材名，如 桑、morus-alba-l、桑叶"),
+):
+    """识别只给出植物名时，用本接口拿到该植物入药的全部药材（不猜部位）。
+
+    注意：本路由必须声明在 ``/herb/{herb_id}`` 之前，否则会被路径参数吞掉。
+    """
+    items = _kg(request).list_candidates(plant)
+    return ok(data={"plant": plant, "total": len(items), "items": items},
+              request_id=get_request_id())
+
+
 @router.get("/herb/{herb_id}", summary="药材知识卡片")
 async def herb_card(
     herb_id: str,

@@ -65,6 +65,14 @@ class SnapshotKGService(KGService):
         return {"herb_id": node["id"], "herb": node["name"],
                 "part": (info or {}).get("part")}
 
+    def list_candidates(self, name: str) -> list[dict]:
+        """植物名 / plant_id / 药材名 → 该植物全部入药部位。
+
+        与 :meth:`resolve_herb` 的区别：不猜、不折叠成单个，返回全部候选。
+        ``resolve_herb`` 的行为保持不变，识别与 RAG 的既有调用不受影响。
+        """
+        return self._repo.herbs_of_plant(name)
+
     async def get_card(self, herb_id: str) -> dict | None:
         herb = self._repo.herb_by_id.get(herb_id)
         if herb is None:
