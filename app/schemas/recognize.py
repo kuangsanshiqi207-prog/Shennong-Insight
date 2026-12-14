@@ -42,6 +42,7 @@ class HerbCard(BaseModel):
     seasons: list[str] = []
     contraindications: list[str] = []
     source: str | None = None
+    image: str | None = None
     missing_fields: list[str] = []
     related_formulas: list[dict] = []
 
