@@ -1,0 +1,41 @@
+.knowledge-head { flex-wrap:wrap; gap:14px; }
+.knowledge-switch { display:flex; padding:4px; border-radius:12px; background:#eae7e3; }
+#tab-classics .knowledge-switch button { border:0; background:transparent; color:#65564c; font-size:14px; }
+#tab-classics .knowledge-switch button[aria-pressed=true] { color:#a43a09; background:#fff; font-weight:600; box-shadow:0 1px 4px #65401c1c; }
+#termView { scroll-margin-top:155px; }
+.term-tools, #termFilters, #termPager:not([hidden]) { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#termQuery { flex:1; min-width:min(270px,100%); background:white; border:1px solid #ded6ce; border-radius:12px; padding:14px 16px; font-size:15px; }
+#termQuery:focus-visible { outline:2px solid var(--brand); }
+#termStatus { font-size:14px; color:#756453; }
+#termFilters { margin:16px 0 22px; gap:8px; }
+#tab-classics #termFilters button { font-size:14px; border-radius:24px; padding:6px 15px; color:#604b3b; border-color:#e6dfd9; }
+#tab-classics #termFilters button[aria-pressed=true] { background:var(--brand); color:white; border-color:var(--brand); }
+#tab-classics #termFilters button:hover { border-color:var(--brand); }
+#termCards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:16px; align-items:stretch; }
+#termCards > div { grid-column:1/-1; padding:40px 0; text-align:center; }
+#termCards article { display:flex; flex-direction:column; min-height:226px; padding:20px 22px 14px; border:1px solid #ebe5df; border-radius:16px; background:#fff; }
+#termCards header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+#termCards h3 { font-size:21px; color:#392918; }
+#termCards header span { background:#edf4ee; color:#396548; padding:3px 9px; border-radius:6px; font-size:12px; }
+#termCards small { color:#826e5a; font-size:13px; }
+#termCards p { line-height:1.8; margin:12px 0 16px; font-size:15px; }
+#termCards details { margin-top:auto; border-top:1px solid #f0ebe6; padding-top:10px; font-size:13px; color:#695d50; }
+#termCards summary, #termCards a { cursor:pointer; color:#ad4007; }
+#termCards details[open] summary { margin-bottom:8px; }
+#termPager { justify-content:center; margin:24px 0; }
+#termPager button:disabled { opacity:.45; }
+/* 同行共享标题、别称、释义和来源的行高，展开只增加来源行。 */
+@supports (grid-template-rows: subgrid) {
+  #termCards { row-gap:0; }
+  #termCards article {
+    display:grid; grid-row:span 4; grid-template-rows:subgrid;
+    margin-bottom:16px; min-height:0;
+  }
+  #termCards p { grid-row:3; }
+  #termCards details { grid-row:4; margin-top:0; }
+}
+@media(max-width:640px) {
+  #termCards article { min-height:0; }
+  #termQuery { font-size:16px; }
+  #tab-classics #termFilters button { padding:5px 10px; }
+}

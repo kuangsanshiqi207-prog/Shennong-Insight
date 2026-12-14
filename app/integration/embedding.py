@@ -26,8 +26,6 @@ def _candidates() -> list[Path]:
     dirs.append(_repo_root() / "models" / "bge-base-zh-v1.5")
     hf_home = Path(os.getenv("HF_HOME", "")).expanduser() if os.getenv("HF_HOME") else Path.home() / ".cache" / "huggingface"
     dirs.append(hf_home / "hub" / "models--BAAI--bge-base-zh-v1.5" / "snapshots")
-    # legacy local path (only used if present)
-    dirs.append(Path("D:/CodexData/models/bge-base-zh-v1.5"))
     return dirs
 
 

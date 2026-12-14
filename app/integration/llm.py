@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import base64
+
 import httpx
 
 from app.core.config import settings
@@ -30,11 +32,42 @@ class LLMClient:
         disable_thinking=True 时对 DeepSeek 模型关闭推理模式，避免 reasoning tokens
         耗尽 max_tokens 导致正文为空（RAG 生成/意图分类等短任务应开启）。
         """
-        if not settings.llm_api_base or not settings.llm_api_key:
-            raise RuntimeError("SN_LLM_API_BASE / SN_LLM_API_KEY 未配置")
-        model = model or settings.llm_model
-        if not model:
-            raise RuntimeError("未指定 LLM 模型（SN_LLM_MODEL）")
+        model = self._model(model)
+        payload: dict = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        if disable_thinking and "deepseek" in model.lower():
+            payload["thinking"] = {"type": "disabled"}
+        return await self._post(payload)
+
+    async def vision(
+        self,
+        images: list[bytes],
+        prompt: str,
+        *,
+        system: str | None = None,
+        model: str | None = None,
+        temperature: float = 0.2,
+        max_tokens: int | None = None,
+        disable_thinking: bool = False,
+    ) -> str:
+        """图片 + 文本 → 生成文本（OpenAI 兼容多模态 content 数组）。
+
+        图片以 base64 data URL 内联进 user 消息；模型/超时/thinking 与 chat 共用。
+        """
+        model = self._model(model)
+        content: list[dict] = [
+            {"type": "image_url", "image_url": {"url": self._data_url(img)}} for img in images
+        ]
+        content.append({"type": "text", "text": prompt})
+        messages: list[dict] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": content})
 
         payload: dict = {
             "model": model,
@@ -45,7 +78,18 @@ class LLMClient:
             payload["max_tokens"] = max_tokens
         if disable_thinking and "deepseek" in model.lower():
             payload["thinking"] = {"type": "disabled"}
+        return await self._post(payload)
 
+    @staticmethod
+    def _model(model: str | None) -> str:
+        if not settings.llm_api_base or not settings.llm_api_key:
+            raise RuntimeError("SN_LLM_API_BASE / SN_LLM_API_KEY 未配置")
+        model = model or settings.llm_model
+        if not model:
+            raise RuntimeError("未指定 LLM 模型（SN_LLM_MODEL）")
+        return model
+
+    async def _post(self, payload: dict) -> str:
         url = settings.llm_api_base.rstrip("/") + "/chat/completions"
         headers = {"Authorization": f"Bearer {settings.llm_api_key}"}
         async with httpx.AsyncClient(timeout=settings.llm_timeout_s) as client:
@@ -53,3 +97,12 @@ class LLMClient:
             resp.raise_for_status()
             data = resp.json()
         return data["choices"][0]["message"]["content"] or ""
+
+    @staticmethod
+    def _data_url(raw: bytes) -> str:
+        mime = "image/jpeg"
+        if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+            mime = "image/webp"
+        return f"data:{mime};base64,{base64.b64encode(raw).decode()}"

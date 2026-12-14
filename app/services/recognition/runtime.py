@@ -12,13 +12,15 @@ from app.services.context.runtime import contexts
 
 
 class RecognitionRuntime:
-    def __init__(self, recognizer: Any, kg: Any = None) -> None:
+    def __init__(self, recognizer: Any, kg: Any = None, fallback: Any = None) -> None:
         self.recognizer = recognizer
         self.kg = kg
+        self.fallback = fallback
 
     def service(self, owner: str):
         from .orchestrate import RecognitionOrchestrator
 
         return RecognitionOrchestrator(
-            self.recognizer, contexts(owner), self.kg, top_k=settings.top_k_default
+            self.recognizer, contexts(owner), self.kg, top_k=settings.top_k_default,
+            fallback=self.fallback,
         )

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>神农智鉴 · 中草药识别与知识科普</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="terms.css">
 </head>
 <body>
 
@@ -103,7 +104,15 @@
   </section>
 
   <section id="tab-classics" class="tab-panel">
-    <div class="section-head"><h2>古籍知识库</h2><span id="bookCount"></span></div>
+    <div class="section-head knowledge-head">
+      <h2>知识库</h2>
+      <div class="knowledge-switch" role="group" aria-label="知识库类型">
+        <button id="showBooks" aria-pressed="true" aria-controls="bookView">古籍文献</button>
+        <button id="showTerms" aria-pressed="false" aria-controls="termView">中医药术语</button>
+      </div>
+      <span id="bookCount"></span>
+    </div>
+    <div id="bookView">
     <div id="bookShelf" role="group" aria-label="选择古籍"></div>
     <form id="bookForm" role="search">
       <input id="bookQuery" type="search" aria-label="搜索古籍片段" maxlength="100" placeholder="搜索药名、篇名或原文，多个关键词用空格分隔">
@@ -113,6 +122,18 @@
     <div id="bookHits"></div>
     <div id="bookPager" hidden><button id="bookPrev">上一页</button><span id="bookPage"></span><button id="bookNext">下一页</button></div>
     <p class="book-note">展示系统收录的古籍切片，非完整校勘本。原文可能有缺字，版本与授权待核，仅供本地学习参考。</p>
+    </div>
+    <div id="termView" hidden>
+      <div class="term-tools">
+        <input type="search" id="termQuery" aria-label="搜索中医药术语" placeholder="搜索术语、别称或释义，如「十八反」" maxlength="100">
+        <span id="termStatus" role="status"></span>
+      </div>
+      <div id="termFilters" role="group" aria-label="按分类筛选"></div>
+      <div id="termCards"></div>
+      <div id="termPager" hidden>
+        <button id="termPrev">上一页</button><span id="termPage"></span><button id="termNext">下一页</button>
+      </div>
+    </div>
   </section>
 
   <!-- ========== 问答 ========== -->
@@ -137,14 +158,34 @@
         <button type="button" id="qaRecogClear" aria-label="清除识别上下文">清除 ×</button>
       </div>
       <div id="qaHistory" class="qa-history">
-        <div class="qa-msg bot">可以直接问“甘草有哪些别名？”，也可以指定书名，或打开药材或方剂详情后追问。古籍摘录仅供文献学习。</div>
+        <div class="qa-msg bot">可以描述植物的叶形、茎和花色，或描述中药材的外观，查找可能的候选。也可以上传照片。也可以直接问“甘草有哪些别名？”，也可以指定书名，或打开药材或方剂详情后追问。古籍摘录仅供文献学习。</div>
       </div>
       <div id="qaContext" class="qa-context" hidden>
         <div role="status" aria-live="polite"><span id="qaKind"></span><strong id="qaName"></strong><small id="qaHint"></small></div>
         <button id="qaClear" type="button" aria-label="清除当前问答对象">清除 ×</button>
       </div>
+      <div class="qa-web-mode">
+        <label for="qaWebMode">联网搜索</label>
+        <select id="qaWebMode">
+          <option value="auto">自动联网</option>
+          <option value="on">主动联网</option>
+          <option value="off">关闭联网</option>
+        </select>
+        <small id="qaWebHint">仅支持部分公开科普主题，联网消耗模型额度</small>
+      </div>
+      <input id="qaPhotos" type="file" multiple accept="image/jpeg,image/png,image/webp" hidden>
+      <div id="qaAttachments" hidden>
+        <div id="qaPreviews"></div>
+        <small id="qaPhotoHint" role="status"></small>
+      </div>
       <div class="qa-input-row">
         <input id="qaInput" maxlength="200" placeholder="例如：《本草纲目》如何记载甘草？">
+        <button type="button" id="qaAttach" aria-label="上传药材图片" title="上传同一株植物的照片，最多 4 张">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.6"/>
+            <path d="m3 17 5-5 4 4 4-5 5 6"/>
+          </svg>
+        </button>
         <button id="qaSend" class="btn-primary">发送</button>
       </div>
     </div>
@@ -361,6 +402,7 @@
 
 <script src="app.js"></script>
 <script src="classics.js"></script>
+<script src="terms.js"></script>
 <script src="admin.js"></script>
 <script src="vendor/3d-force-graph.min.js"></script>
 <script src="kg_graph.js"></script>

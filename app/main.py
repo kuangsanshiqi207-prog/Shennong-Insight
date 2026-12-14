@@ -78,9 +78,22 @@ async def lifespan(app: FastAPI):
     kg = get_service()
     app.state.kg = kg
 
+    # 识别兜底：视觉大模型（复用 LLM 配置）。无 key / 初始化失败时置空，识别照常走 ONNX。
+    fallback = None
+    if settings.vlm_fallback_enabled and settings.llm_api_key:
+        try:
+            from app.integration.llm import LLMClient
+            from app.services.recognition.vlm import VlmRecognitionService
+
+            fallback = VlmRecognitionService(
+                LLMClient(), confidence=settings.vlm_confidence, model=settings.llm_model
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("VLM fallback init failed; LLM fallback disabled")
+
     from app.services.recognition.runtime import RecognitionRuntime
 
-    app.state.recognition_runtime = RecognitionRuntime(recognizer, kg)
+    app.state.recognition_runtime = RecognitionRuntime(recognizer, kg, fallback=fallback)
     app.state.recognition_engine = engine
 
     try:

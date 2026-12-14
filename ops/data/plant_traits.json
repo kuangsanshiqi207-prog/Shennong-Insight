@@ -1,0 +1,61 @@
+[
+  {
+    "name": "薄荷",
+    "extra": {
+      "text": "薄荷地上部分带有清凉气味。",
+      "source": "西湖大学神农知识平台",
+      "url": "https://shennongalpha.westlake.edu.cn/zh/knowledge/nmm-022w"
+    },
+    "text": "茎四棱，叶对生，叶缘有锯齿，花冠淡紫色至白色，芳香。",
+    "source": "南京中医药大学",
+    "url": "https://zwy.njucm.edu.cn/2019/0417/c5052a72814/page.htm"
+  },
+  {
+    "name": "紫苏",
+    "text": "方茎，叶对生，卵形叶带粗锯齿，叶背可呈紫色，有芳香。",
+    "source": "广西中医药大学",
+    "url": "https://www.gxtcmu.edu.cn/zzykc/jnry/content_71118"
+  },
+  {
+    "name": "荆芥",
+    "text": "方茎，叶对生，叶片羽状深裂，香气明显。",
+    "source": "南京中医药大学",
+    "url": "https://zwy.njucm.edu.cn/2019/0427/c4723a51960/pagem.htm"
+  },
+  {
+    "name": "鱼腥草",
+    "text": "叶互生，叶片心形或宽卵形，全缘，叶背常呈紫红色，穗状花序周围有四片白色苞片，全株有鱼腥味。",
+    "source": "南方医科大学",
+    "url": "https://portal.smu.edu.cn/lnzcykpjd/info/1054/1142.htm"
+  },
+  {
+    "name": "蒲公英",
+    "text": "叶片基生，呈莲座状，花黄色，植株有白色乳汁。",
+    "source": "南京中医药大学",
+    "url": "https://zwy.njucm.edu.cn/2019/0425/c4723a51884/page.htm"
+  },
+  {
+    "name": "忍冬",
+    "text": "缠绕藤本，茎中空，卵形叶对生，全缘，花成对开放，花色由白色变为黄色。",
+    "source": "南京中医药大学",
+    "url": "https://zwy.njucm.edu.cn/2019/0507/c4723a52153/pagem.htm"
+  },
+  {
+    "name": "车前",
+    "text": "叶基生，叶片卵形，叶柄长，穗状花序。",
+    "source": "天津中医药大学",
+    "url": "https://tjzyzwy.tjutcm.edu.cn/info/1115/1058.htm"
+  },
+  {
+    "name": "益母草",
+    "text": "茎四棱，叶对生，中部叶掌状三裂，花冠淡紫红色。",
+    "source": "南方医科大学",
+    "url": "https://portal.smu.edu.cn/lnzcykpjd/info/1054/1121.htm"
+  },
+  {
+    "name": "银杏",
+    "text": "乔木，叶扇形，叶柄长，叶脉分叉，叶端可有缺刻。",
+    "source": "河南中医药大学",
+    "url": "https://yxy.hactcm.edu.cn/info/1195/15406.htm"
+  }
+]

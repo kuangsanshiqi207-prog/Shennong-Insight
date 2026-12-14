@@ -109,5 +109,9 @@ class Settings:
     rag_top_k: int = _i("SN_RAG_TOP_K", 15)
     rag_timeout_s: float = _f("SN_RAG_TIMEOUT_S", 0.0)  # 0 = 按检索+生成自动推导
 
+    # 识别兜底：ONNX 拒识时用视觉大模型看图（复用 llm_api_base / llm_api_key / llm_model）
+    vlm_fallback_enabled: bool = _b("SN_VLM_FALLBACK", True)
+    vlm_confidence: float = _f("SN_VLM_CONFIDENCE", 0.80)  # LLM 无真实概率，用名义值
+
 
 settings = Settings()

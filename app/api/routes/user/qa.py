@@ -27,5 +27,5 @@ async def ask(body: AskRequest, request: Request, principal: Annotated[Principal
     if runtime is None:
         raise RagUnavailable()
     service = await run_in_threadpool(runtime.service, owner)
-    result = await service.ask(body.context_id, body.question, entry=body.entry)
+    result = await service.ask(body.context_id, body.question, entry=body.entry, web_mode=body.web_mode)
     return ok(data=result, request_id=get_request_id())
