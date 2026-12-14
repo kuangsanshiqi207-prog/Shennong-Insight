@@ -193,6 +193,32 @@ body {
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0,0,0,.12);
 }
+.preview-thumbs { display: flex; flex-wrap: wrap; gap: 10px; }
+.preview-thumbs .thumb { position: relative; }
+.preview-thumbs .thumb img {
+  height: 90px;
+  width: 90px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.preview-thumbs .thumb .x {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  padding: 0;
+}
 
 .btn-primary {
   background: var(--brand);
