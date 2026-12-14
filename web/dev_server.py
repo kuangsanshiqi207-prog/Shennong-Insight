@@ -75,6 +75,7 @@ def slim_herb(h):
         "toxicity": h.get("toxicity"),
         "effects": h.get("efficacy") or [],
         "seasons": [SEASON_NAME.get(x, x) for x in SEASONS.get(h["id"], [])],
+        "image": API._image_url(h),
     }
 
 

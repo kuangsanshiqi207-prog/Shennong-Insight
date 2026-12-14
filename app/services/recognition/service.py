@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.core.exceptions import InvalidImage
 
@@ -39,6 +39,8 @@ class OnnxRecognitionService:
         self.engine = engine
         self.settings = settings
         self.labels = labels
+        # 已上线词表：默认 300 类全上线；species.yaml 到位后按"已上线"标记裁剪。
+        self.vocab = {label["plant_id"] for label in labels}
 
     async def extract(
         self,
@@ -53,11 +55,12 @@ class OnnxRecognitionService:
         probs = np.atleast_2d(self._softmax(np.asarray(logits, dtype=np.float32)))
         fused, weights, fusion_degraded = self._fuse(probs)
         results = self._top_k(fused, top_k)
-        refused, reason = self._decide(results)
+        refused, reason, suggestion_key = self._decide(results)
         per_image = self._per_image(probs, weights, top_k)
         return {
             "refused": refused,
             "reason": reason,
+            "suggestion_key": suggestion_key,
             "results": results,
             "per_image": per_image,
             "fusion_degraded": fusion_degraded,
@@ -70,7 +73,8 @@ class OnnxRecognitionService:
         tensors = []
         for raw in images:
             try:
-                img = Image.open(io.BytesIO(raw)).convert("RGB")
+                img = Image.open(io.BytesIO(raw))
+                img = ImageOps.exif_transpose(img).convert("RGB")
             except Exception as exc:
                 raise InvalidImage() from exc
             img = self._resize_short(img, RESIZE_SHORT)
@@ -142,13 +146,22 @@ class OnnxRecognitionService:
         e = np.exp(logits - logits.max(axis=-1, keepdims=True))
         return e / e.sum(axis=-1, keepdims=True)
 
-    def _decide(self, results: list[Candidate]) -> tuple[bool, str | None]:
-        """阈值判定：top1 达到阈值即通过，否则拒识。"""
+    def _decide(self, results: list[Candidate]) -> tuple[bool, str | None, str | None]:
+        """阈值 + 词表判定，返回 (refused, reason, suggestion_key)。
+
+        - 低置信 → LOW_CONFIDENCE（FR-IMG-12）
+        - 高置信但物种不在已上线词表 → NOT_IN_VOCAB（FR-IMG-13）
+        词表默认 300 类全上线，species.yaml 到位后按"已上线"标记裁剪；
+        届时 NOT_IN_VOCAB 分支需把 results 过滤为「已收录」候选。
+        """
         if not results:
-            return (True, "LOW_CONFIDENCE")
-        if results[0]["confidence"] >= self.settings.confidence_threshold:
-            return (False, None)
-        return (True, "LOW_CONFIDENCE")
+            return (True, "LOW_CONFIDENCE", "suggest_retake")
+        top = results[0]
+        if top["confidence"] < self.settings.confidence_threshold:
+            return (True, "LOW_CONFIDENCE", "suggest_retake")
+        if top["plant_id"] not in self.vocab:
+            return (True, "NOT_IN_VOCAB", "suggest_not_in_vocab")
+        return (False, None, None)
 
     def _per_image(self, probs: np.ndarray, weights: list[float], top_k: int) -> list[PerImage]:
         """逐图单图结果 + 融合权重（S2：可解释的融合依据）。"""

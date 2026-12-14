@@ -37,6 +37,7 @@ class RecognizeResult(TypedDict):
     fusion_degraded: bool        # 融合是否降级（单图 / 强分歧回退到最好单图）
     model_version: str
     latency_ms: int
+    suggestion_key: str | None   # 拍摄建议文案 key；拒识时给，正常识别为 None
 
 
 class RecognitionService(ABC):

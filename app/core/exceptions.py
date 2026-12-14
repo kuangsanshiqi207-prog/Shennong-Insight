@@ -32,6 +32,10 @@ class InvalidImage(AppError):
     code = ErrorCode.INVALID_IMAGE
 
 
+class UnsupportedFormat(AppError):
+    code = ErrorCode.UNSUPPORTED_FORMAT
+
+
 class ImageTooLarge(AppError):
     code = ErrorCode.IMAGE_TOO_LARGE
 

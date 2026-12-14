@@ -52,6 +52,7 @@ class RecognizeData(BaseModel):
 
     refused: bool
     reason: str | None = None
+    suggestion_key: str | None = None
     results: list[RecognizeCandidate]
     per_image: list[PerImage]
     fusion_degraded: bool = False

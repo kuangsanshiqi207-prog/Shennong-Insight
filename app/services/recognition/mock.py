@@ -50,6 +50,7 @@ class MockRecognitionService:
         return {
             "refused": False,
             "reason": None,
+            "suggestion_key": None,
             "results": results,
             "per_image": per_image,
             "fusion_degraded": n <= 1,
