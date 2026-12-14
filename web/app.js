@@ -8,25 +8,39 @@ const state = {
   formulas: { page: 0, q: "", total: 0 },
   selection: null,
 };
-// 统一链路软状态：识别建立的上下文与最近点开的卡片，仅作追问回落，不锁死对话。
-let qaContextId = null;
-let softEntry = null;
-let recogCtx = null; // {name, confidence, thumb} 识别建上下文时的可见提示
+// 识别建立的上下文与最近点开的卡片挂在“当前对话线程”上，各窗口独立；仅作追问回落，不锁死对话。
+// 置信度达标（Top1 ≥ HIGH_CONF）自动单拿；否则让用户从 Top3 中点选一个作追问对象
+const HIGH_CONF = 0.80;
+function currentThread() { return threads.get(active); }
 function renderRecogCtx() {
   const bar = document.getElementById("qaRecogCtx");
   if (!bar) return;
-  bar.hidden = !recogCtx;
-  if (!recogCtx) return;
+  const recog = currentThread()?.recog || null;
+  bar.hidden = !recog;
+  if (!recog) return;
   document.getElementById("qaRecogLabel").textContent = "📷 识别上下文"; // 固定展示识别结果，不随每轮提问切换
-  document.getElementById("qaRecogName").textContent = recogCtx.name || "";
-  document.getElementById("qaRecogConf").textContent = (recogCtx.confidence != null ? "· 置信度 " + (recogCtx.confidence * 100).toFixed(1) + "%" : "") + (recogCtx.hasKg === false ? " · 未关联到知识图谱" : "");
+  document.getElementById("qaRecogName").textContent = recog.name || "";
+  document.getElementById("qaRecogConf").textContent = (recog.confidence != null ? "· 置信度 " + (recog.confidence * 100).toFixed(1) + "%" : "") + (recog.hasKg === false ? " · 未关联到知识图谱" : "");
   const img = document.getElementById("qaRecogImg");
-  if (recogCtx.thumb) { img.src = recogCtx.thumb; img.hidden = false; } else img.hidden = true;
+  if (recog.thumb) { img.src = recog.thumb; img.hidden = false; } else img.hidden = true;
 }
 function clearRecogCtx() {
-  qaContextId = null;
-  softEntry = null;
-  recogCtx = null;
+  const t = currentThread();
+  if (t) { t.context_id = null; t.entry = null; t.recog = null; }
+  renderRecogCtx();
+}
+function applyRecogContext(data, cand, thumb) {
+  const name = (cand && (cand.herb_name || cand.name)) || "";
+  const t = currentThread();
+  if (!t) return;
+  if (data && data.context_id) t.context_id = data.context_id;
+  if (name) t.entry = name;
+  t.recog = {
+    name,
+    confidence: cand && cand.confidence != null ? cand.confidence : null,
+    hasKg: !!(cand && cand.herb_id),
+    thumb: thumb || "",
+  };
   renderRecogCtx();
 }
 
@@ -248,7 +262,8 @@ async function openHerb(herbId) {
   try {
     const data = await apiGet("/herb/" + encodeURIComponent(herbId));
     // 点卡片只看详情，并记为软提示（问题未明写药名时才生效），不再切线程/定死药材。
-    softEntry = data.name || softEntry;
+    const t = currentThread();
+    if (t && data.name) t.entry = data.name;
     renderHerbDetail(data);
     modal.classList.remove("hidden");
   } catch (e) {
@@ -387,7 +402,8 @@ function renderHerbDetail(h) {
 async function openFormula(formulaId) {
   try {
     const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
-    softEntry = f.name || softEntry;
+    const t = currentThread();
+    if (t && f.name) t.entry = f.name;
     modalContent.innerHTML = `
       <div class="detail-title">${escapeHtml(f.name)}</div>
       <div class="detail-latin">出处：${escapeHtml(f.source || "—")}</div>
@@ -515,10 +531,7 @@ function renderRecognizeResult(json) {
   recognizeResult.classList.remove("hidden");
 
   if (data.refused) {
-    qaContextId = null;
-    softEntry = null;
-    recogCtx = null;
-    renderRecogCtx();
+    clearRecogCtx();
     recognizeResult.innerHTML = `
       <div class="upload-card">
         <h3 style="color:var(--red)">未能识别</h3>
@@ -529,20 +542,27 @@ function renderRecognizeResult(json) {
 
   const results = data.results || [];
   const card = data.card;
-  qaContextId = data.context_id || qaContextId;
-  softEntry = (results[0] && results[0].herb_name) || (card && card.name) || (results[0] && results[0].name) || softEntry;
-  recogCtx = {name: (results[0] && (results[0].herb_name || results[0].name)) || softEntry || "",
-              confidence: results[0] && results[0].confidence != null ? results[0].confidence : null,
-              hasKg: !!card, source: "recog",
-              thumb: (previewThumbs.querySelector("img") || {}).src || ""};
-  renderRecogCtx();
+  const thumb = (previewThumbs.querySelector("img") || {}).src || "";
+  const top1 = results[0];
+  if (top1 && top1.confidence >= HIGH_CONF) {
+    applyRecogContext(data, top1, thumb);   // 高置信：自动单拿 Top1
+  } else {
+    // 低置信：保留本次识别会话，候选待用户点选后再定为追问对象
+    const t = currentThread();
+    if (t) {
+      if (data.context_id) t.context_id = data.context_id;
+      t.entry = null;
+      t.recog = null;
+    }
+    renderRecogCtx();
+  }
 
   let selectedCand = 0;
   const cardCache = new Map();
   if (card && card.herb_id) cardCache.set(card.herb_id, card);
 
   recognizeResult.innerHTML = `
-    <div class="section-head"><h2>识别结果</h2><span class="muted">耗时 ${data.latency_ms || 0} ms · 点击候选可切换下方知识卡片</span></div>
+    <div class="section-head"><h2>识别结果</h2><span class="muted">耗时 ${data.latency_ms || 0} ms · 点击候选可切换知识卡片并设为追问对象</span></div>
     <div class="grid">
       ${results.map((r, i) => `
         <div class="herb-card recog-cand${i === 0 ? " selected" : ""}${r.herb_id ? "" : " no-kg"}" data-cand="${i}" tabindex="0" role="button" aria-pressed="${i === 0}">
@@ -571,9 +591,9 @@ function renderRecognizeResult(json) {
       </div>`;
   }
   function i0Note(r) {
-    return (results[0] && r.name === results[0].name)
-      ? "该候选为置信度最高的识别结果，已进入问答上下文（问答页会显示识别图片、药名与置信度）。"
-      : "如需围绕它提问，请在问题中写明药名。";
+    return (results[0] && r.name === results[0].name && results[0].confidence >= HIGH_CONF)
+      ? "该候选为置信度最高的识别结果，已自动进入问答上下文（问答页会显示识别图片、药名与置信度）。"
+      : "点击候选即可将其设为问答追问对象；也可以在问题中直接写明药名。";
   }
   function cardHtml(c, r) {
     const plantName = (r && r.name) || c.plant || "";
@@ -680,12 +700,17 @@ function renderRecognizeResult(json) {
     await showHerbInSlot(r.herb_id, r);
   }
   recognizeResult.querySelectorAll(".recog-cand").forEach((el) => {
-    el.addEventListener("click", () => selectCandidate(Number(el.dataset.cand)));
+    const pick = () => {
+      const i = Number(el.dataset.cand);
+      selectCandidate(i);
+      applyRecogContext(data, results[i], thumb);   // 点选候选 = 设为追问对象
+    };
+    el.addEventListener("click", pick);
     el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectCandidate(Number(el.dataset.cand)); }
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
     });
   });
-  selectCandidate(0);
+  selectCandidate(0);   // 仅展示 Top1 卡片；低置信时上下文待用户点选
 }
 
 /* ---------- 问答 ---------- */
@@ -729,13 +754,13 @@ function threadKey(subject) {
 }
 function getThread(subject) {
   const key = threadKey(subject);
-  if (!threads.has(key)) threads.set(key, {key, subject, turns: [], updated: 0, entry: null});
+  if (!threads.has(key)) threads.set(key, {key, subject, turns: [], updated: 0, entry: null, context_id: null, recog: null});
   return threads.get(key);
 }
 let chatSeq = 0;
 function createFreeThread() {
   const key = "free:" + Date.now().toString(36) + (chatSeq++);
-  const t = {key, subject: null, turns: [], updated: Date.now(), entry: null};
+  const t = {key, subject: null, turns: [], updated: Date.now(), entry: null, context_id: null, recog: null};
   threads.set(key, t);
   return t;
 }
@@ -748,8 +773,7 @@ function selectThread(key) {
   state.selection = t.subject;
   saveThreads();
   renderConversation();
-  // 识别上下文条固定不变：切线程/问答换药都不改它，只随识别、清除、新建变化
-  qaContextId = t.context_id || qaContextId;
+  // 识别上下文条随当前线程切换：每个窗口独立展示各自的识别上下文
   renderRecogCtx();
   document.getElementById("qaContext").hidden = !t.subject;
   const subject = t.subject;
@@ -761,7 +785,9 @@ function selectThread(key) {
 }
 function saveThreads() {
   try {
-    const saved = [...threads.values()].filter(t => t.turns.length || (t.key || threadKey(t.subject)) === active);
+    const saved = [...threads.values()]
+      .filter(t => t.turns.length || (t.key || threadKey(t.subject)) === active)
+      .map(t => ({key: t.key, subject: t.subject, turns: t.turns, updated: t.updated, entry: t.entry}));
     localStorage.setItem(storageKey, JSON.stringify({active, saved}));
   } catch {
     document.getElementById("qaStorage").textContent = "本地保存失败，当前修改仅在此页面有效";
@@ -774,7 +800,7 @@ function restoreThreads() {
     for (const t of data?.saved || []) {
       if (Array.isArray(t.turns) && (!t.subject || ["herb","formula"].includes(t.subject.kind))) {
         const key = t.key || threadKey(t.subject);
-        threads.set(key, {key, subject: t.subject || null, turns: t.turns, updated: t.updated || 0, entry: t.entry || null});
+        threads.set(key, {key, subject: t.subject || null, turns: t.turns, updated: t.updated || 0, entry: t.entry || null, context_id: null, recog: null});
       }
     }
     active = threads.has(data?.active) ? data.active : "free";
@@ -834,6 +860,7 @@ function selectSubject(subject) {
   document.getElementById("qaName").textContent = subject?.name || "";
   document.getElementById("qaHint").textContent = formula ? "可追问组成、主治、注意事项和出处" : "可追问别名、归经、主治、禁忌等";
   qaInput.placeholder = !subject ? defaultHint : formula ? "例如：它由哪些药材组成？" : "例如：它有哪些别名？";
+  renderRecogCtx();
 }
 document.getElementById("qaClear").addEventListener("click", () => {
   selectSubject(null);
@@ -863,7 +890,7 @@ document.getElementById("qaErase").onclick = () => {
   if (!confirm("清空「" + (t.subject?.name || "自由问答") + "」的全部记录？其他会话不受影响。")) return;
   const key = active;
   threads.delete(key);
-  threads.set(key, {key, subject: t.subject, turns: [], updated: 0, entry: null});
+  threads.set(key, {key, subject: t.subject, turns: [], updated: 0, entry: null, context_id: null, recog: null});
   pending.delete(key);
   drafts.delete(key);
   clearRecogCtx();
@@ -877,12 +904,99 @@ document.getElementById("qaRecogClear")?.addEventListener("click", () => {
 });
 document.getElementById("qaNew")?.addEventListener("click", () => {
   if (pending.has(active)) return;
-  clearRecogCtx();
   const t = createFreeThread();
   selectThread(t.key);
   qaInput.value = "";
   qaInput.focus();
 });
+
+/* ---------- 问答页：上传图片识别后追问（前端编排，不改后端） ---------- */
+const qaImageBtn = document.getElementById("qaImageBtn");
+const qaImageInput = document.getElementById("qaImageInput");
+qaImageBtn?.addEventListener("click", () => {
+  if (pending.has(active)) return;
+  qaImageInput.value = "";
+  qaImageInput.click();
+});
+qaImageInput?.addEventListener("change", (e) => {
+  if (e.target.files.length) handleQaImage(e.target.files);
+});
+
+async function handleQaImage(files) {
+  const key = active;
+  const imgs = [];
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) { alert("请选择图片文件"); return; }
+    if (imgs.length >= 4) { alert("最多上传 4 张图片"); break; }
+    imgs.push(f);
+  }
+  if (!imgs.length) return;
+  const thumbs = imgs.map((f) => URL.createObjectURL(f));
+  const userMsg = addQaMsg("📷 上传了 " + imgs.length + " 张图片", "user");
+
+  const fd = new FormData();
+  imgs.forEach((f) => fd.append("files", f));
+  fd.append("top_k", "3");
+  try {
+    const res = await fetch(API + "/recognize", { method: "POST", headers: authHeaders(), body: fd });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || json.code !== 0) throw new Error(json.message || json.error || "HTTP " + res.status);
+    if (active === key) renderQaRecogMsg(json, thumbs);
+  } catch (e) {
+    if (active === key) userMsg.textContent = "图片识别失败：" + e.message;
+  }
+}
+
+function renderQaRecogMsg(json, thumbs) {
+  const data = json.data || json;
+  const results = data.results || [];
+  if (data.refused) {
+    addQaMsg("未能识别：" + (data.reason || "置信度不足") + "。请换更清晰的照片或换个角度再试。", "bot");
+    return;
+  }
+  if (!results.length) {
+    addQaMsg("未识别出药材，请换一张更清晰的照片。", "bot");
+    return;
+  }
+  const thumb = thumbs[0] || "";
+  const top1 = results[0];
+  const highConf = top1 && top1.confidence >= HIGH_CONF;
+  if (highConf) {
+    applyRecogContext(data, top1, thumb);   // 高置信：自动单拿
+  } else {
+    // 低置信：保留本次识别会话，候选待用户点选后再定为追问对象
+    const t = currentThread();
+    if (t) {
+      if (data.context_id) t.context_id = data.context_id;
+      t.entry = null;
+      t.recog = null;
+    }
+    renderRecogCtx();
+  }
+
+  const div = document.createElement("div");
+  div.className = "qa-msg bot qa-recog-msg";
+  const cands = results.map((r, i) =>
+    `<button type="button" class="qa-recog-cand${highConf && i === 0 ? " sel" : ""}" data-i="${i}">${escapeHtml(r.herb_name || r.name)} · ${(r.confidence * 100).toFixed(1)}%</button>`
+  ).join("");
+  div.innerHTML = `
+    <div class="recog-top">${highConf ? "已识别（置信度高，自动选用）：" : "识别有多个候选，请点选一个作为追问对象："}</div>
+    <div class="thumbs">${thumbs.map((s) => `<img src="${s}" alt="识别图片">`).join("")}</div>
+    <div class="qa-recog-cands">${cands}</div>
+  `;
+  qaHistory.appendChild(div);
+  qaHistory.scrollTop = qaHistory.scrollHeight;
+
+  div.querySelectorAll(".qa-recog-cand").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.i);
+      applyRecogContext(data, results[i], thumb);
+      div.querySelectorAll(".qa-recog-cand").forEach((b) => b.classList.toggle("sel", b === btn));
+      qaInput.placeholder = "已选「" + (results[i].herb_name || results[i].name) + "」，请输入你的问题…";
+      qaInput.focus();
+    });
+  });
+}
 
 async function askQuestion() {
   const q = qaInput.value.trim();
@@ -897,18 +1011,14 @@ async function askQuestion() {
   try {
     const res = await apiPost("/qa", {
       question: q,
-      context_id: qaContextId || undefined,
-      entry: softEntry || origin.entry || (subject?.kind === "herb" ? subject.name : undefined),
+      context_id: origin.context_id || undefined,
+      entry: origin.entry || (subject?.kind === "herb" ? subject.name : undefined),
     });
     if (threads.get(key) !== origin) return;
     const data = res.data || res;
-    if (data.context_id) qaContextId = data.context_id;
-    // 提示条固定显示识别结果，不随本轮命中的药材改变；实际回答对象只更新会话软提示/entry
-    if (data.entry) {
-      origin.entry = data.entry;
-      origin.context_id = data.context_id || qaContextId;
-      softEntry = data.entry;
-    }
+    if (data.context_id) origin.context_id = data.context_id;
+    // 提示条固定显示识别结果，不随本轮命中的药材改变；实际回答对象只更新本会话的软提示 entry
+    if (data.entry) origin.entry = data.entry;
     const sources = (data.citations || []).map((c, i) =>
       typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
     let answer = data.answer || "（无回答）";
