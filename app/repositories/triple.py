@@ -375,8 +375,15 @@ class TripleRepository:
             where.append("type = ?")
             args.append(ntype)
         if q:
-            where.append("(name LIKE ? OR id LIKE ?)")
-            args += [f"%{q}%", f"%{q}%"]
+            # 植物等节点的 name 为空，真实名称在 attrs.name_zh / attrs.name_latin，
+            # 一并纳入匹配，否则在页面里搜不到它们。
+            where.append(
+                "(name LIKE ? OR id LIKE ?"
+                " OR json_extract(attrs, '$.name_zh') LIKE ?"
+                " OR json_extract(attrs, '$.name_latin') LIKE ?)"
+            )
+            like = f"%{q}%"
+            args += [like, like, like, like]
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         total = self.conn.execute(
             "SELECT COUNT(*) FROM nodes" + clause, args

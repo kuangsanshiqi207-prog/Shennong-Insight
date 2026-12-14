@@ -761,3 +761,224 @@ body {
   color: #7a8a72;
   line-height: 1.6;
 }
+
+/* ========== 知识图谱可视化 ========== */
+.kg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 6px 0 14px;
+}
+.kg-head h2 {
+  font-size: 20px;
+  margin: 0;
+}
+.kg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+#graphSearchInput {
+  flex: 1 1 280px;
+  min-width: 200px;
+  padding: 10px 14px;
+  border: 1px solid #e6d8ca;
+  border-radius: 10px;
+  font-size: 14px;
+  outline: none;
+}
+#graphSearchInput:focus {
+  border-color: #ff5000;
+}
+.kg-examples {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.kg-example {
+  border: 1px solid #e6d8ca;
+  background: #fff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: #8a5a2b;
+  cursor: pointer;
+}
+.kg-example:hover {
+  border-color: #ff5000;
+  color: #ff5000;
+}
+.kg-results {
+  min-height: 0;
+  margin: 6px 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.kg-hit {
+  border: 1px solid #e6d8ca;
+  background: #fff;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.kg-hit em {
+  font-style: normal;
+  font-size: 11px;
+  margin-left: 6px;
+}
+.kg-hit:hover {
+  border-color: #ff5000;
+}
+.kg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 4px 0 10px;
+  font-size: 12px;
+  color: #6b5a4b;
+}
+.kg-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kg-legend-item i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.kg-legend-item em {
+  font-style: normal;
+  color: #b0a294;
+  margin-left: 2px;
+}
+.kg-canvas {
+  background: #fff;
+  border: 1px solid #f0e6dc;
+  border-radius: 16px;
+  min-height: 560px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.kg-canvas p {
+  padding: 24px;
+}
+.kg-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.kg-edge {
+  stroke: #93c0a0;
+  stroke-width: 1.8;
+  fill: none;
+  opacity: .85;
+}
+.kg-edge.deep {
+  stroke: #cfe2d4;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  opacity: .7;
+}
+.kg-edge-label {
+  font-size: 12px;
+  fill: #6f8f78;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.kg-edge-label.deep {
+  fill: #a9c2b0;
+}
+.kg-node {
+  cursor: pointer;
+}
+.kg-node circle {
+  stroke: #fff;
+  stroke-width: 3;
+  transition: filter .15s;
+}
+.kg-node.center circle {
+  stroke: #ff5000;
+  stroke-width: 3.5;
+}
+.kg-node:hover circle {
+  filter: brightness(0.9);
+}
+.kg-node-label {
+  font-size: 15px;
+  font-weight: 700;
+  fill: #3d3d3d;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.kg-node.d2 .kg-node-label,
+.kg-node.d3 .kg-node-label {
+  font-size: 13px;
+  font-weight: 600;
+  fill: #6d6d6d;
+}
+.kg-svg {
+  cursor: grab;
+}
+.kg-svg:active {
+  cursor: grabbing;
+}
+.kg-detail {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* ========== 全库图谱（深色 Canvas） ========== */
+.kg-full-canvas {
+  display: block;
+  width: 100%;
+  height: 620px;
+  background: #07131f;
+  border-radius: 16px;
+  cursor: grab;
+}
+.kg-full-canvas:active {
+  cursor: grabbing;
+}
+.kg-3d {
+  position: relative;
+  width: 100%;
+  height: 620px;
+  background: #07131f;
+  border-radius: 16px;
+  overflow: hidden;
+  cursor: grab;
+}
+.kg-3d:active {
+  cursor: grabbing;
+}
+.kg-3d canvas {
+  border-radius: 16px;
+}
+.kg-label-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
