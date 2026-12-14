@@ -423,15 +423,17 @@ async function openFormula(formulaId) {
 const dropZone = document.getElementById("dropZone");
 const fileInput = document.getElementById("fileInput");
 const preview = document.getElementById("preview");
-const previewImg = document.getElementById("previewImg");
+const previewThumbs = document.getElementById("previewThumbs");
 const recognizeBtn = document.getElementById("recognizeBtn");
 const recognizeStatus = document.getElementById("recognizeStatus");
 const recognizeResult = document.getElementById("recognizeResult");
-let selectedFile = null;
+let selectedFiles = [];
+
+const MAX_FILES = 4;
 
 dropZone.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", (e) => {
-  if (e.target.files.length) selectFile(e.target.files[0]);
+  if (e.target.files.length) addFiles(e.target.files);
 });
 ["dragover", "dragenter"].forEach((ev) =>
   dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.style.borderColor = "#ff5000"; })
@@ -440,36 +442,53 @@ fileInput.addEventListener("change", (e) => {
   dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.style.borderColor = ""; })
 );
 dropZone.addEventListener("drop", (e) => {
-  if (e.dataTransfer.files.length) selectFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
 });
 
-function selectFile(file) {
-  if (!file.type.startsWith("image/")) { alert("请选择图片文件"); return; }
-  selectedFile = file;
-  previewImg.src = URL.createObjectURL(file);
-  preview.classList.remove("hidden");
-  dropZone.classList.add("hidden");
-  recognizeBtn.disabled = false;
+function addFiles(list) {
+  for (const file of list) {
+    if (!file.type.startsWith("image/")) { alert("请选择图片文件"); continue; }
+    if (selectedFiles.length >= MAX_FILES) { alert("最多上传 " + MAX_FILES + " 张图片"); break; }
+    selectedFiles.push(file);
+  }
+  renderThumbs();
+}
+
+function renderThumbs() {
+  previewThumbs.innerHTML = "";
+  selectedFiles.forEach((file, i) => {
+    const d = document.createElement("div");
+    d.className = "thumb";
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    img.alt = "预览";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "x";
+    x.textContent = "×";
+    x.addEventListener("click", () => { selectedFiles.splice(i, 1); renderThumbs(); });
+    d.append(img, x);
+    previewThumbs.appendChild(d);
+  });
+  preview.classList.toggle("hidden", selectedFiles.length === 0);
+  recognizeBtn.disabled = selectedFiles.length === 0;
   recognizeStatus.textContent = "";
 }
 
 document.getElementById("clearBtn").addEventListener("click", () => {
-  selectedFile = null;
+  selectedFiles = [];
   fileInput.value = "";
-  preview.classList.add("hidden");
-  dropZone.classList.remove("hidden");
-  recognizeBtn.disabled = true;
+  renderThumbs();
   recognizeResult.classList.add("hidden");
-  recognizeStatus.textContent = "";
 });
 
 recognizeBtn.addEventListener("click", async () => {
-  if (!selectedFile) return;
+  if (!selectedFiles.length) return;
   recognizeBtn.disabled = true;
   recognizeStatus.textContent = "识别中…";
 
   const fd = new FormData();
-  fd.append("files", selectedFile);
+  selectedFiles.forEach((f) => fd.append("files", f));
   fd.append("top_k", "3");
 
   try {
@@ -515,7 +534,7 @@ function renderRecognizeResult(json) {
   recogCtx = {name: (results[0] && (results[0].herb_name || results[0].name)) || softEntry || "",
               confidence: results[0] && results[0].confidence != null ? results[0].confidence : null,
               hasKg: !!card, source: "recog",
-              thumb: document.getElementById("previewImg")?.src || ""};
+              thumb: (previewThumbs.querySelector("img") || {}).src || ""};
   renderRecogCtx();
 
   let selectedCand = 0;

@@ -48,11 +48,11 @@
       <div id="dropZone" class="drop-zone">
         <div class="drop-icon">📷</div>
         <div class="drop-text">点击选择图片，或拖拽到这里</div>
-        <div class="drop-hint">支持 JPG / PNG，单张不超过 10MB</div>
-        <input type="file" id="fileInput" accept="image/*" hidden>
+        <div class="drop-hint">支持 JPG / PNG / WebP，单张不超过 10MB，最多 4 张</div>
+        <input type="file" id="fileInput" accept="image/*" multiple hidden>
       </div>
       <div id="preview" class="preview hidden">
-        <img id="previewImg" alt="预览">
+        <div id="previewThumbs" class="preview-thumbs"></div>
         <button id="clearBtn" class="btn-ghost">重新选择</button>
       </div>
       <button id="recognizeBtn" class="btn-primary" disabled>开始识别</button>
