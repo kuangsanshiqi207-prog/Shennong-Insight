@@ -28,7 +28,7 @@ function renderRecogCtx() {
 }
 function clearRecogCtx() {
   const t = currentThread();
-  if (t) { t.context_id = null; t.entry = null; t.recog = null; }
+  if (t) { t.context_id = null; t.entry = null; t.recog = null; t.awaitingChoice = false; }
   renderRecogCtx();
 }
 function applyRecogContext(data, cand, thumb) {
@@ -36,7 +36,7 @@ function applyRecogContext(data, cand, thumb) {
   const t = currentThread();
   if (!t) return;
   if (data && data.context_id) t.context_id = data.context_id;
-  if (name) t.entry = name;
+  if (name) { t.entry = name; t.awaitingChoice = false; }
   t.recog = {
     name,
     confidence: cand && cand.confidence != null ? cand.confidence : null,
@@ -141,6 +141,12 @@ document.getElementById("libSearch").addEventListener("input", (e) => {
 function doSearch() {
   const q = document.getElementById("searchInput").value.trim();
   if (document.getElementById("tab-classics").classList.contains("active")) {
+    if (!document.getElementById("termView").hidden) {
+      const input = document.getElementById("termQuery");
+      input.value = q;
+      input.dispatchEvent(new Event("input"));
+      return;
+    }
     document.getElementById("bookQuery").value = q;
     document.getElementById("bookForm").requestSubmit();
     return;
@@ -719,6 +725,14 @@ function renderRecognizeResult(json) {
 /* ---------- 问答 ---------- */
 const qaHistory = document.getElementById("qaHistory");
 const qaInput = document.getElementById("qaInput");
+const qaWebMode = document.getElementById("qaWebMode");
+qaWebMode.onchange = () => {
+  document.getElementById("qaWebHint").textContent = {
+    off: "不使用网页搜索，仍可调用大模型",
+    auto: "仅支持部分公开科普主题，联网消耗模型额度",
+    on: "仅对支持的科普主题请求联网，按 Token 计费",
+  }[qaWebMode.value];
+};
 document.getElementById("qaSend").addEventListener("click", askQuestion);
 qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) askQuestion(); });
 
@@ -749,6 +763,87 @@ window.addEventListener("storage", e => {
 const threads = new Map();
 const drafts = new Map();
 const pending = new Map();
+// Files belong to a draft, never to the serialized conversation.
+const photoDrafts = new WeakMap();
+const photoPicker = document.getElementById("qaPhotos");
+const attach = document.getElementById("qaAttach");
+const previews = document.getElementById("qaPreviews");
+const photoHint = document.getElementById("qaPhotoHint");
+attach.onclick = () => photoPicker.click();
+photoPicker.onchange = () => {
+  const t = threads.get(active);
+  const files = [...(photoDrafts.get(t) || []), ...photoPicker.files];
+  photoPicker.value = "";
+  if (!t || pending.has(active)) return;
+  let warning = "";
+  if (files.length > 4) warning = "同一株植物最多选 4 张图片。";
+  else if (files.some(f => !["image/jpeg", "image/png", "image/webp"].includes(f.type)))
+    warning = "请选择 JPG、PNG 或 WebP 图片。";
+  else if (files.some(f => f.size > 10 * 1024 ** 2) ||
+           files.reduce((sum, f) => sum + f.size, 0) > 30 * 1024 ** 2)
+    warning = "每张图片最多 10 MB，合计最多 30 MB。";
+  else photoDrafts.set(t, files);
+  renderPhotos(warning);
+  qaInput.focus();
+};
+
+function renderPhotos(warning = "") {
+  const t = threads.get(active);
+  const files = photoDrafts.get(t) || [];
+  const busy = pending.has(active);
+  attach.disabled = busy || files.length >= 4;
+  document.getElementById("qaRecogClear").disabled = busy;
+  document.getElementById("qaAttachments").hidden = !files.length && !warning;
+  previews.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));
+  previews.replaceChildren();
+  files.forEach((file, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.disabled = busy;
+    button.setAttribute("aria-label", "移除图片 " + (i + 1));
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    img.alt = file.name;
+    button.append(img);
+    button.onclick = () => {
+      files.splice(i, 1);
+      renderPhotos();
+    };
+    previews.append(button);
+  });
+  photoHint.textContent = warning || (busy ? "正在识别药材，请稍候…" :
+    "同一株植物 · " + files.length + "/4 张 · 可直接发送识别，也可输入问题");
+}
+
+async function identifyPhotos(files) {
+  const body = new FormData();
+  files.forEach(file => body.append("files", file));
+  body.append("top_k", "3");
+  const res = await fetch(API + "/recognize", {method: "POST", headers: authHeaders(), body});
+  const packet = await res.json();
+  if (!res.ok || packet.code !== 0) throw new Error(packet.message || "图片上传失败");
+  const data = packet.data;
+  const best = data?.results?.[0];
+  const name = best?.herb_name || data?.card?.name || best?.name;
+  if (data?.refused || !name) throw new Error("未能可靠识别，请换一张清晰的药材照片或直接输入药名。");
+  return {...data, results: data.results.slice(0, 3).map((item, index) => ({
+    ...item, name: item.herb_name || (index === 0 && data.card?.name) || item.name,
+  })).filter(item => item.name)};
+}
+
+// Only retain small previews and candidate controls in memory for this page.
+const photoResults = new WeakMap();
+async function makeThumb(file) {
+  try {
+    const image = await createImageBitmap(file, {resizeWidth: 96, resizeHeight: 96});
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 96;
+    canvas.getContext("2d").drawImage(image, 0, 0);
+    image.close();
+    return canvas.toDataURL("image/jpeg", 0.75);
+  } catch { return ""; }
+}
+
 const welcome = qaHistory.textContent.trim();
 let active = "free";
 function threadKey(subject) {
@@ -833,6 +928,7 @@ function renderThreads() {
 }
 function renderConversation() {
   const t = threads.get(active);
+  renderPhotos();
   qaHistory.replaceChildren();
   document.getElementById("qaTitle").textContent = t.subject?.name || "自由问答";
   document.getElementById("qaErase").disabled = !t.turns.length && !pending.has(active);
@@ -841,12 +937,13 @@ function renderConversation() {
   if (!t.turns.length && !pending.has(active)) addQaMsg(t.subject ? "已选择" + t.subject.name + "，可以直接追问。" : welcome, "bot");
   for (const turn of t.turns) {
     addQaMsg(turn.q, "user");
-    addQaMsg(turn.answer, "bot", turn.cite);
+    addQaMsg(turn.answer, "bot", turn.cite, turn.sourceTypes, turn.sourceLinks, turn.evidence);
+    if (photoResults.has(turn)) renderQaRecogMsg(turn, t);
   }
   if (pending.has(active)) addQaMsg(pending.get(active), "user");
   const send = document.getElementById("qaSend");
   send.disabled = pending.has(active);
-  send.textContent = send.disabled ? "检索中…" : "发送";
+  send.textContent = send.disabled ? (photoDrafts.get(t)?.length ? "识别中…" : "检索中…") : "发送";
   renderThreads();
 }
 function selectSubject(subject) {
@@ -870,10 +967,106 @@ document.getElementById("qaClear").addEventListener("click", () => {
   qaInput.focus();
 });
 
-function addQaMsg(text, who, cite) {
+function renderEvidenceAnswer(div, text, evidence) {
+  const {refs, count, fallback} = evidence;
+  const details = document.createElement("details");
+  details.className = "qa-evidence";
+  const summary = document.createElement("summary");
+  summary.textContent = "检索到 " + count + " 条资料 · 引用 " + refs.length + " 处";
+  const chips = new Map();
+  const cards = refs.map((ref, i) => {
+    const label = {VECTOR:"古籍文献", WEB:"联网资料", TERM:"术语库"}[ref.source_type] || "知识图谱";
+    chips.set(label, (chips.get(label) || 0) + 1);
+    const item = document.createElement("div");
+    item.tabIndex = -1;
+    const title = document.createElement("strong");
+    title.textContent = "[" + (i+1) + "] 《" + ref.title + "》 " + ref.section;
+    item.append(title, document.createElement("br"), ref.snippet);
+    if (ref.url?.startsWith("https://")) {
+      const link = document.createElement("a");
+      link.href = ref.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "查看原网页 ↗";
+      item.append(document.createElement("br"), link);
+    }
+    return item;
+  });
+  for (const [label, n] of chips) {
+    const chip = document.createElement("span");
+    chip.textContent = label + "引用 " + n;
+    summary.append(chip);
+  }
+  details.append(summary, ...cards);
+  div.append(details);
+  const note = document.createElement("small");
+  note.textContent = refs.some(r => r.source_type === "WEB") ? "联网内容由 AI 整理，点击编号核对网页" :
+    fallback ? "以下为知识库摘录" : "以下内容根据检索资料整理";
+  div.append(note);
+  const paragraphs = text.split(/\n\n+/);
+  let previous = "";
+  for (const line of paragraphs) {
+    const ids = [...line.matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])-1);
+    const used = ids.map(i => refs[i]).filter(Boolean);
+    const fields = used.map(r => r.section.split("·").pop());
+    const heading = used.length && used.every(r => r.source_type === "VECTOR") ? "古籍记载" :
+      fields.some(f => ["禁忌","配伍禁忌","毒性"].includes(f)) ? "使用注意" :
+      fields.some(f => ["功效","主治"].includes(f)) ? "功效与主治" :
+      fields.some(f => ["性味","归经"].includes(f)) ? "性味与归经" : "";
+    if (paragraphs.length > 1 && heading && heading !== previous) {
+      const h = document.createElement("h4");
+      h.textContent = heading;
+      div.append(h);
+    }
+    previous = heading;
+    const p = document.createElement("p");
+    for (const part of line.split(/(\[\d+\])/g)) {
+      const id = /^\[(\d+)\]$/.exec(part);
+      const target = id && cards[Number(id[1])-1];
+      if (!target) {
+        const label = /^(功效|主治|性味|归经|禁忌|毒性|药用部位|别名)：/.exec(part);
+        if (label) {
+          const strong = document.createElement("strong");
+          strong.textContent = label[0];
+          p.append(strong, part.slice(label[0].length));
+        } else p.append(part);
+        continue;
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "qa-ref";
+      button.textContent = part;
+      button.title = "查看来源 " + part;
+      button.onclick = () => {
+        details.open = true;
+        target.focus({preventScroll:true});
+        qaHistory.scrollTop += target.getBoundingClientRect().top - qaHistory.getBoundingClientRect().top - 18;
+      };
+      p.append(button);
+    }
+    div.append(p);
+  }
+}
+
+function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence) {
   const div = document.createElement("div");
   div.className = "qa-msg " + who;
+  if (evidence?.refs?.length && who === "bot") {
+    div.classList.add("qa-grounded");
+    renderEvidenceAnswer(div, text, evidence);
+    qaHistory.append(div);
+    qaHistory.scrollTop += div.getBoundingClientRect().top - qaHistory.getBoundingClientRect().top;
+    return;
+  }
   div.textContent = text;
+  const labels = {PLANT: "植物形态资料", TERM: "中医药术语", AI: "AI 生成", PHARMACOPOEIA: "中国药典", KG: "知识图谱", VECTOR: "古籍文献"};
+  const badges = sourceTypes.map(type => labels[type]).filter(Boolean);
+  if (badges.length) {
+    const meta = document.createElement("small");
+    meta.className = "cite";
+    meta.textContent = badges.join(" · ");
+    div.appendChild(meta);
+  }
   if (cite) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
@@ -882,6 +1075,15 @@ function addQaMsg(text, who, cite) {
     source.textContent = cite;
     details.className = "cite";
     details.append(summary, source);
+    sourceLinks.forEach((url, i) => {
+      if (typeof url !== "string" || !url.startsWith("https://")) return;
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "[" + (i + 1) + "] 查看原文";
+      details.append(link, " ");
+    });
     div.appendChild(details);
   }
   qaHistory.appendChild(div);
@@ -903,6 +1105,7 @@ document.getElementById("qaErase").onclick = () => {
 };
 document.getElementById("qaRecogClear")?.addEventListener("click", () => {
   clearRecogCtx();
+  saveThreads();
   qaInput.focus();
 });
 document.getElementById("qaNew")?.addEventListener("click", () => {
@@ -913,125 +1116,149 @@ document.getElementById("qaNew")?.addEventListener("click", () => {
   qaInput.focus();
 });
 
-/* ---------- 问答页：上传图片识别后追问（前端编排，不改后端） ---------- */
-const qaImageBtn = document.getElementById("qaImageBtn");
-const qaImageInput = document.getElementById("qaImageInput");
-qaImageBtn?.addEventListener("click", () => {
-  if (pending.has(active)) return;
-  qaImageInput.value = "";
-  qaImageInput.click();
-});
-qaImageInput?.addEventListener("change", (e) => {
-  if (e.target.files.length) handleQaImage(e.target.files);
-});
-
-async function handleQaImage(files) {
-  const key = active;
-  const imgs = [];
-  for (const f of files) {
-    if (!f.type.startsWith("image/")) { alert("请选择图片文件"); return; }
-    if (imgs.length >= 4) { alert("最多上传 4 张图片"); break; }
-    imgs.push(f);
+function renderQaRecogMsg(turn, thread) {
+  const {results, thumbs, contextId, llm} = photoResults.get(turn);
+  const box = document.createElement("div");
+  box.className = "qa-msg bot qa-recog-msg";
+  const strip = document.createElement("div");
+  strip.className = "thumbs";
+  for (const url of thumbs) {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "识别图片";
+    strip.append(img);
   }
-  if (!imgs.length) return;
-  const thumbs = imgs.map((f) => URL.createObjectURL(f));
-  const userMsg = addQaMsg("📷 上传了 " + imgs.length + " 张图片", "user");
-
-  const fd = new FormData();
-  imgs.forEach((f) => fd.append("files", f));
-  fd.append("top_k", "3");
-  try {
-    const res = await fetch(API + "/recognize", { method: "POST", headers: authHeaders(), body: fd });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || json.code !== 0) throw new Error(json.message || json.error || "HTTP " + res.status);
-    if (active === key) renderQaRecogMsg(json, thumbs);
-  } catch (e) {
-    if (active === key) userMsg.textContent = "图片识别失败：" + e.message;
-  }
-}
-
-function renderQaRecogMsg(json, thumbs) {
-  const data = json.data || json;
-  const results = data.results || [];
-  if (data.refused) {
-    addQaMsg("未能识别：" + (data.reason || "置信度不足") + "。请换更清晰的照片或换个角度再试。", "bot");
-    return;
-  }
-  if (!results.length) {
-    addQaMsg("未识别出药材，请换一张更清晰的照片。", "bot");
-    return;
-  }
-  const thumb = thumbs[0] || "";
-  const top1 = results[0];
-  const highConf = top1 && top1.confidence >= HIGH_CONF;
-  if (highConf) {
-    applyRecogContext(data, top1, thumb);   // 高置信：自动单拿
-  } else {
-    // 低置信：保留本次识别会话，候选待用户点选后再定为追问对象
-    const t = currentThread();
-    if (t) {
-      if (data.context_id) t.context_id = data.context_id;
-      t.entry = null;
-      t.recog = null;
-    }
-    renderRecogCtx();
-  }
-
-  const div = document.createElement("div");
-  div.className = "qa-msg bot qa-recog-msg";
-  const cands = results.map((r, i) =>
-    `<button type="button" class="qa-recog-cand${highConf && i === 0 ? " sel" : ""}" data-i="${i}">${escapeHtml(r.herb_name || r.name)} · ${data.llm_fallback ? "大模型识别" : (r.confidence * 100).toFixed(1) + "%"}</button>`
-  ).join("");
-  div.innerHTML = `
-    <div class="recog-top">${data.llm_fallback ? "大模型识别（自动选用）：" : highConf ? "已识别（置信度高，自动选用）：" : "识别有多个候选，请点选一个作为追问对象："}</div>
-    <div class="thumbs">${thumbs.map((s) => `<img src="${s}" alt="识别图片">`).join("")}</div>
-    <div class="qa-recog-cands">${cands}</div>
-  `;
-  qaHistory.appendChild(div);
-  qaHistory.scrollTop = qaHistory.scrollHeight;
-
-  div.querySelectorAll(".qa-recog-cand").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const i = Number(btn.dataset.i);
-      applyRecogContext(data, results[i], thumb);
-      div.querySelectorAll(".qa-recog-cand").forEach((b) => b.classList.toggle("sel", b === btn));
-      qaInput.placeholder = "已选「" + (results[i].herb_name || results[i].name) + "」，请输入你的问题…";
+  const choices = document.createElement("div");
+  choices.className = "qa-recog-cands";
+  results.forEach((item, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    const selected = thread.recog?.name === item.name;
+    button.className = "qa-recog-cand" + (selected ? " sel" : "");
+    button.setAttribute("aria-pressed", String(selected));
+    button.disabled = pending.has(active);
+    button.textContent = item.name + (llm ? " · 大模型识别" : item.confidence == null ? "" : " · " + (item.confidence * 100).toFixed(1) + "%");
+    button.onclick = () => {
+      if (thread !== currentThread() || pending.has(active)) return;
+      // The server-issued recognition context is tied to Top1 only.
+      thread.context_id = i === 0 ? contextId : null;
+      applyRecogContext({llm_fallback: llm}, item, thumbs[0]);
+      saveThreads();
+      renderConversation();
       qaInput.focus();
-    });
+    };
+    choices.append(button);
   });
+  box.append(strip, choices);
+  qaHistory.appendChild(box);
+  qaHistory.scrollTop = qaHistory.scrollHeight;
 }
 
 async function askQuestion() {
   const q = qaInput.value.trim();
+  const webMode = qaWebMode.value;
   const key = active;
-  if (!q || pending.has(key)) return;
   const origin = threads.get(key);
-  const subject = origin.subject;
-  pending.set(key, q);
+  const files = photoDrafts.get(origin) || [];
+  if ((!q && !files.length) || pending.has(key)) return;
+  if (!files.length && origin.awaitingChoice && !origin.entry) {
+    renderPhotos("请先点选候选药材，或点击按钮跳过识别。");
+    const skip = document.createElement("button");
+    skip.type = "button";
+    skip.textContent = "跳过识别";
+    skip.onclick = () => { origin.awaitingChoice = false; renderPhotos(); qaInput.focus(); };
+    photoHint.append(" ", skip);
+    return;
+  }
+  let context = origin.context_id;
+  let entry = origin.entry || origin.subject?.name;
+  const label = files.length ? "📷 " + files.length + " 张图片" + (q ? "\n" + q : "") : q;
+  pending.set(key, label);
   qaInput.value = "";
+  drafts.delete(key);
   renderConversation();
   let turn;
+  let identification = "";
+  let photoResult;
+  let identifying = files.length > 0;
   try {
-    const res = await apiPost("/qa", {
-      question: q,
-      context_id: origin.context_id || undefined,
-      entry: origin.entry || (subject?.kind === "herb" ? subject.name : undefined),
-    });
-    if (threads.get(key) !== origin) return;
-    const data = res.data || res;
-    if (data.context_id) origin.context_id = data.context_id;
-    // 提示条固定显示识别结果，不随本轮命中的药材改变；实际回答对象只更新本会话的软提示 entry
-    if (data.entry) origin.entry = data.entry;
-    const sources = (data.citations || []).map((c, i) =>
-      typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
-    let answer = data.answer || "（无回答）";
-    if ((data.candidates || []).length) answer += "\n可能指：" + data.candidates.join("、") + "（请在问题中写明药名）";
-    turn = {q, answer, cite:sources.join("\n\n")};
+    if (identifying) {
+      const photo = await identifyPhotos(files);
+      const thumbs = (await Promise.all(files.map(makeThumb))).filter(Boolean);
+      if (threads.get(key) !== origin) return;
+      identifying = false;
+      photoDrafts.delete(origin);
+      photoResult = {llm: !!photo.llm_fallback, results: photo.results, contextId: photo.context_id || null, thumbs};
+      const best = photo.results[0];
+      origin.awaitingChoice = !(best.confidence >= HIGH_CONF);
+      if (origin.awaitingChoice) {
+        origin.entry = origin.recog = origin.context_id = null;
+        turn = {q: label, answer: "识别结果不够确定，请先点选候选药材。" +
+          (q ? "确认后再发送问题。" : "")};
+        if (q && !(active === key ? qaInput.value : drafts.get(key))) {
+          drafts.set(key, q);
+          if (active === key) qaInput.value = q;
+        }
+      } else {
+        entry = origin.entry = best.name;
+        context = origin.context_id = photoResult.contextId;
+        origin.recog = {name: entry, llm: photoResult.llm, confidence: best.confidence, thumb: thumbs[0],
+                        hasKg: !!(best.herb_id || photo.card)};
+        identification = "图片识别结果可能是" + entry +
+          (photoResult.llm ? "（大模型识别）。" : "（置信度 " + (best.confidence * 100).toFixed(1) + "%）。");
+        if (!q || /^(?:请问)?这(?:个|种|张图里)?是(?:什么|啥)(?:药材|中药|植物|药)?[？?。]*$/.test(q)) {
+          turn = {q: label, answer: identification + "仅供参考，不能据此用药。你可以继续问它的别名或古籍记载。"};
+        }
+      }
+      if (active === key) {
+        renderRecogCtx();
+        renderConversation();
+      }
+    }
+    if (!turn) {
+      const res = await apiPost("/qa", {
+        question: q, context_id: context || undefined, entry: entry || undefined,
+        web_mode: files.length ? "off" : webMode,
+      });
+      if (threads.get(key) !== origin) return;
+      const data = res.data || res;
+      if (data.route === "TEXT_ID") {
+        origin.entry = origin.recog = null;
+        origin.context_id = data.context_id || null;
+        if (active === key) renderRecogCtx();
+      }
+      if (data.context_id) origin.context_id = data.context_id;
+      if (data.entry) origin.entry = data.entry;
+      const sources = (data.citations || []).map((c, i) =>
+        typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
+      let answer = (identification ? identification + "\n" : "") + (data.answer || "（无回答）");
+      if (webMode === "on" && data.route !== "WEB" && !data.degraded_reasons?.some(r => r.startsWith("web_"))) {
+        answer += files.length ? "\n\n图片问答不使用网页搜索。" : "\n\n本轮未使用联网资料。";
+      }
+      if ((data.candidates || []).length) answer += "\n可能指：" + data.candidates.join("、") + "（请在问题中写明药名）";
+      turn = {q: label, answer, sourceTypes: data.source_types || [],
+              sourceLinks: (data.citations || []).map(c => c.url), cite: sources.join("\n\n")};
+      if (["KG","VECTOR","HYBRID","WEB"].includes(data.route) && data.citations?.length && !data.refused) {
+        turn.evidence = {
+          refs: data.citations, count: data.evidence_count ?? data.citations.length,
+          fallback: (data.degraded_reasons || []).some(r => r.includes("local_excerpts")),
+        };
+        delete turn.cite;
+        delete turn.sourceLinks;
+      }
+    }
   } catch (e) {
-    turn = {q, answer:"问答服务暂不可用：" + e.message};
+    if (identifying) {
+      photoDrafts.delete(origin);
+      origin.awaitingChoice = false;
+      origin.context_id = origin.entry = origin.recog = null;
+      if (active === key) renderRecogCtx();
+    }
+    turn = {q: label, answer: identification + (identifying ? "识别失败：" : "问答服务暂不可用：") + e.message};
   }
   if (threads.get(key) !== origin) return;
   pending.delete(key);
+  if (photoResult) photoResults.set(turn, photoResult);
   origin.turns.push(turn);
   origin.updated = Date.now();
   // 不按后端解析到的药材自动切线程：实体由每轮问题决定，旧线程列表仅作历史回看。

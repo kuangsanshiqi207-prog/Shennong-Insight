@@ -1,0 +1,445 @@
+{
+  "sources": {
+    "bj": {
+      "title": "北京市药监局公开资料·中药用药禁忌",
+      "section": "附录Ⅲ·配伍禁忌",
+      "url": "https://yjj.beijing.gov.cn/yjj/resource/cms/article/yjj_722907/436201572/2023082812473662375.pdf#page=9"
+    },
+    "th": {
+      "title": "天河区中医医院·中药的性能",
+      "section": "药性与配伍",
+      "url": "https://zxyy.thnet.gov.cn/thqzyy/zyzs/201410/658b08da6935443795a92a3deac0c219.shtml"
+    },
+    "qs": {
+      "title": "沁水县·全国基层中医药示范县创建应知应会手册",
+      "section": "中药篇·中药的性能",
+      "url": "https://xxgk.qinshui.gov.cn/xzf/qswtj/fdzdgknr/gzdt/202312/t20231207_1899438.shtml"
+    },
+    "yt": {
+      "title": "烟台市政府公开资料·中医药健康讲座",
+      "section": "中药配伍",
+      "url": "https://www.yantai.gov.cn/art/2022/2/22/art_95351_3054789.html"
+    },
+    "lg": {
+      "title": "龙港街道社区卫生服务中心·中药的科普知识",
+      "section": "中药的配伍与炮制",
+      "url": "https://www.yantai.gov.cn/art/2025/5/23/art_95621_3297467.html"
+    },
+    "std": {
+      "title": "中医基础理论术语（征求意见稿）",
+      "section": "总论、阴阳类、五行类",
+      "url": "https://std.samr.gov.cn/dcpspTools/gbPlan/download?path=%2Fzxd%2F2018101248%2F20_%E6%A0%87%E5%87%86%E8%B5%B7%E8%8D%89%2F20_WD_2018101248_%E4%B8%AD%E5%8C%BB%E5%9F%BA%E7%A1%80%E7%90%86%E8%AE%BA%E6%9C%AF%E8%AF%AD.pdf"
+    }
+  },
+  "terms": [
+    {
+      "term": "十八反",
+      "aliases": [
+        "18反"
+      ],
+      "category": "配伍禁忌",
+      "definition": "传统配伍禁忌中的一组药物关系，按乌头、甘草、藜芦三组归纳。例如甘草与甘遂被列为不宜同用。",
+      "source": "bj"
+    },
+    {
+      "term": "十九畏",
+      "aliases": [
+        "19畏"
+      ],
+      "category": "配伍禁忌",
+      "definition": "一组传统配伍禁忌，按药物之间不宜同用的关系成对记述，例如丁香与郁金、人参与五灵脂。",
+      "source": "bj"
+    },
+    {
+      "term": "配伍禁忌",
+      "aliases": [
+        "中药配伍禁忌"
+      ],
+      "category": "配伍禁忌",
+      "definition": "指某些药物不宜合用的情形。传统中药学常用“十八反”和“十九畏”来归纳。",
+      "source": "bj"
+    },
+    {
+      "term": "四气",
+      "aliases": [
+        "四性",
+        "寒热温凉"
+      ],
+      "category": "药性理论",
+      "definition": "中药学用寒、热、温、凉概括药性的差别，描述的是传统药性，不是药物的实际温度。",
+      "source": "th"
+    },
+    {
+      "term": "五味",
+      "aliases": [
+        "辛甘酸苦咸"
+      ],
+      "category": "药性理论",
+      "definition": "中药学把药味概括为辛、甘、酸、苦、咸五类，并借此描述作用特点。",
+      "source": "th"
+    },
+    {
+      "term": "性味",
+      "aliases": [
+        "四气五味",
+        "四性五味"
+      ],
+      "category": "药性理论",
+      "definition": "“性”通常指寒、热、温、凉等药性，“味”指辛、甘、酸、苦、咸等药味。两者从不同角度描述中药。",
+      "source": "th"
+    },
+    {
+      "term": "归经",
+      "aliases": [
+        "药物归经"
+      ],
+      "category": "药性理论",
+      "definition": "在中医理论中，指药物作用偏向哪些脏腑或经络。它回答的是“作用主要体现在哪里”。",
+      "source": "th"
+    },
+    {
+      "term": "升降浮沉",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "概括中药作用的方向。升、浮偏向上和向外，降、沉偏向下和向内。",
+      "source": "th"
+    },
+    {
+      "term": "配伍",
+      "aliases": [
+        "中药配伍",
+        "药物配伍"
+      ],
+      "category": "配伍理论",
+      "definition": "指根据药物特性与使用目的，选择两味或更多药物组合使用。",
+      "source": "th"
+    },
+    {
+      "term": "辛味",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "传统药性理论用辛味概括发散、推动气血运行等特点。",
+      "source": "qs"
+    },
+    {
+      "term": "甘味",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "传统药性理论常把甘味与补益、调和及缓急等作用联系起来。",
+      "source": "qs"
+    },
+    {
+      "term": "酸味",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "传统药性理论常以酸味概括收敛、固涩的特点。",
+      "source": "qs"
+    },
+    {
+      "term": "苦味",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "在传统药性理论里，苦味常与清泄、燥湿等特点相关。",
+      "source": "qs"
+    },
+    {
+      "term": "咸味",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "传统药性理论常把咸味与软坚、泻下等作用联系起来。",
+      "source": "qs"
+    },
+    {
+      "term": "寒凉药",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "药性偏寒或凉的一类中药，在传统分类中常与清热等作用相关。",
+      "source": "qs"
+    },
+    {
+      "term": "温热药",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "药性偏温或热的一类中药，在传统分类中常与温里散寒等作用相关。",
+      "source": "qs"
+    },
+    {
+      "term": "补泻",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "中医以补、泻区分作用方向。补侧重弥补不足，泻侧重祛除病邪。",
+      "source": "qs"
+    },
+    {
+      "term": "补性药物",
+      "aliases": [
+        "补药"
+      ],
+      "category": "药性理论",
+      "definition": "中医把以补益不足为主要作用的药物归为这一类，如益气类和补血类。",
+      "source": "qs"
+    },
+    {
+      "term": "泻性药物",
+      "aliases": [],
+      "category": "药性理论",
+      "definition": "以祛除病邪为主要作用的一类药物，涵盖解表、祛痰等多种作用，不限于泻下。",
+      "source": "qs"
+    },
+    {
+      "term": "七情配伍",
+      "aliases": [
+        "配伍七情",
+        "中药七情",
+        "药物七情"
+      ],
+      "category": "配伍理论",
+      "definition": "传统中药学把单味使用及药物间的作用关系归为七类，即单行、相须、相使、相畏、相杀、相恶、相反。",
+      "source": "yt"
+    },
+    {
+      "term": "单行",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "单独使用一味药，区别于多味药配伍。",
+      "source": "yt"
+    },
+    {
+      "term": "相须",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "两味药作用相近，合用时原有作用得到增强。",
+      "source": "yt"
+    },
+    {
+      "term": "相使",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "两药有主辅之分，辅药增强主药的作用。",
+      "source": "yt"
+    },
+    {
+      "term": "相畏",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "从被减弱的一方看，一味药的毒性或副作用受到另一味药的抑制。",
+      "source": "yt"
+    },
+    {
+      "term": "相杀",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "从起抑制作用的一方看，一味药能减轻另一味药的毒性或副作用。与“相畏”观察角度相反。",
+      "source": "yt"
+    },
+    {
+      "term": "相恶",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "一味药使另一味药的原有功效减弱。",
+      "source": "yt"
+    },
+    {
+      "term": "相反",
+      "aliases": [],
+      "category": "配伍理论",
+      "definition": "在中药配伍中，指合用可能引发或加重毒副反应的关系。",
+      "source": "yt"
+    },
+    {
+      "term": "方剂",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "按一定原则选择药物、确定用量比例并制成相应剂型的组合。",
+      "source": "yt"
+    },
+    {
+      "term": "君臣佐使",
+      "aliases": [
+        "君药臣药佐药使药"
+      ],
+      "category": "方剂理论",
+      "definition": "方剂中各味药的分工。君药针对主证，臣药协助君药或兼顾其他证候，佐药辅助或制约，使药引导或调和。",
+      "source": "lg"
+    },
+    {
+      "term": "君药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "在方剂中担负主要作用、针对主病或主证的药物。",
+      "source": "lg"
+    },
+    {
+      "term": "臣药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "辅助君药，或兼顾伴随病证的药物。",
+      "source": "lg"
+    },
+    {
+      "term": "佐药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "在方中起辅助、制约或反佐作用的药物。",
+      "source": "lg"
+    },
+    {
+      "term": "使药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "在方中负责引经或协调各药作用的药物。",
+      "source": "lg"
+    },
+    {
+      "term": "佐助药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "协助君臣药或兼顾次要证候的佐药。",
+      "source": "lg"
+    },
+    {
+      "term": "佐制药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "用于缓和方中其他药物烈性或毒性的佐药。",
+      "source": "lg"
+    },
+    {
+      "term": "反佐药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "性味与君药相反，却能配合全方发挥作用的佐药。",
+      "source": "lg"
+    },
+    {
+      "term": "引经药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "按传统方剂理论，指引导其他药物作用于特定部位的使药。",
+      "source": "lg"
+    },
+    {
+      "term": "调和药",
+      "aliases": [],
+      "category": "方剂理论",
+      "definition": "承担协调方中各味药作用的使药。",
+      "source": "lg"
+    },
+    {
+      "term": "炮制",
+      "aliases": [
+        "中药炮制"
+      ],
+      "category": "中药炮制",
+      "definition": "对药材进行加工处理，可用于调整药性、降低部分毒副作用或方便制剂。",
+      "source": "lg"
+    },
+    {
+      "term": "修治",
+      "aliases": [],
+      "category": "中药炮制",
+      "definition": "炮制中的基础整理工序，包括挑拣、清洗、切制等。",
+      "source": "lg"
+    },
+    {
+      "term": "水制",
+      "aliases": [],
+      "category": "中药炮制",
+      "definition": "借助水处理药材的一类炮制方法，如漂洗、浸泡。",
+      "source": "lg"
+    },
+    {
+      "term": "火制",
+      "aliases": [],
+      "category": "中药炮制",
+      "definition": "以加热处理药材的一类炮制方法，如炒、炙、煅、煨。",
+      "source": "lg"
+    },
+    {
+      "term": "水火共制",
+      "aliases": [],
+      "category": "中药炮制",
+      "definition": "同时利用水与热处理药材，如蒸、煮、炖。",
+      "source": "lg"
+    },
+    {
+      "term": "整体观念",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "中医从整体理解人体各部分的联系，也关注人与环境的关系。",
+      "source": "std"
+    },
+    {
+      "term": "辨证论治",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "中医分析四诊资料，判断证候，再据此确定治疗原则和方法的思路。",
+      "source": "std"
+    },
+    {
+      "term": "阴阳",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "用来描述相互对立又彼此关联的两种属性。",
+      "source": "std"
+    },
+    {
+      "term": "阴阳对立",
+      "aliases": [
+        "阴阳对待"
+      ],
+      "category": "基础理论",
+      "definition": "强调阴与阳之间存在相互制约的关系。",
+      "source": "std"
+    },
+    {
+      "term": "阴阳互根",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "阴阳双方相互依赖，一方的存在以另一方为条件。",
+      "source": "std"
+    },
+    {
+      "term": "阴阳消长",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "指阴与阳的相对强弱随时间发生增减变化。",
+      "source": "std"
+    },
+    {
+      "term": "阴阳转化",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "指在一定条件下，事物的属性从阴转为阳，或从阳转为阴。",
+      "source": "std"
+    },
+    {
+      "term": "阴阳平衡",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "阴阳之间保持相对稳定、协调的状态。",
+      "source": "std"
+    },
+    {
+      "term": "五行",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "用木、火、土、金、水五类属性和它们之间的关系描述事物。",
+      "source": "std"
+    },
+    {
+      "term": "五行相生",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "五行中一行促进另一行的关系，按木、火、土、金、水、木循环。",
+      "source": "std"
+    },
+    {
+      "term": "五行相克",
+      "aliases": [],
+      "category": "基础理论",
+      "definition": "五行中一行制约另一行的关系，按木、土、水、火、金、木循环。",
+      "source": "std"
+    }
+  ]
+}

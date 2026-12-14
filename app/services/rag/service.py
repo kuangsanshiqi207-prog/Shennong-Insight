@@ -6,8 +6,11 @@ import httpx
 from app.core.config import MAX_QUESTION_CHARS, settings
 from app.core.exceptions import ContextExpired, InvalidParam, QaTimeout, RagUnavailable
 from app.integration.llm import LLMClient
+from app.services.context.scope import Scope
 from app.services.context.store import ContextStore
 
+from .conversation import general_reply, local_reply, needs_evidence, personal, unresolved_subject
+from .describe import MORE, RISK, WARNING, features, identify
 from .extract import excerpts
 from .generation import (citations_of, evidence, filter_records, messages,
                          missing_books, sufficient, unsafe, validate)
@@ -15,6 +18,8 @@ from .entities import resolve_turn_scope
 from .intent import FIELDS, requested_fields
 from .protocol import RagService
 from .router import plan
+from .terms import lookup
+from .web_search import supplement, topic_for
 
 
 def _degraded_result(result, reasons):
@@ -77,7 +82,49 @@ class GroundedRagService(RagService):
         self.llm = llm if llm is not None else LLMClient()
         self.timeout = default_timeout() if timeout is None else timeout
 
-    async def ask(self, context_id: str | None = None, question: str = "", entry: str | None = None) -> dict:
+    async def _standalone(self, question, explicit, candidates, *, selected, context_id, web_mode):
+        direct = local_reply(question)
+        if direct:
+            return direct
+        if personal(question) or unsafe(question) or plan(question, Scope("")).reason == "MEDICAL_ADVICE":
+            return refusal("REFUSE", "MEDICAL_ADVICE")
+        concept = lookup(question, selected=selected)
+        if web_mode != "off" and self.mode == "course-llm" and not candidates:
+            topic = topic_for(question, explicit, concept)
+            if topic and (not concept or web_mode == "on"):
+                return await supplement(topic, concept)
+        if concept:
+            return concept
+        previous = None
+        if context_id and hasattr(self.contexts, "history") and (
+            any(features(question)) or RISK.search(question) or MORE.search(question)
+        ):
+            history = await self.contexts.history(context_id)
+            if history and history[-1]["result"].get("route") == "TEXT_ID":
+                previous = history[-1]["result"].get("observations")
+                if RISK.search(question):
+                    return dict(refusal("REFUSE", "MEDICAL_ADVICE"), answer=WARNING)
+        identified = await asyncio.to_thread(identify, question, previous, self.coordinator)
+        if identified:
+            return identified
+        if not explicit and not candidates and unresolved_subject(question):
+            result = refusal("REFUSE", "CLARIFY")
+            result["answer"] = "没能确认你问的是哪味药材，请核对药名或在药材列表中重新选择。"
+            return result
+        if explicit or candidates or needs_evidence(question):
+            return None
+        result = await general_reply(question, None if self.mode == "local" else self.llm)
+        if result == "DOMAIN":
+            return None
+        if result == "SAFETY":
+            return refusal("REFUSE", "MEDICAL_ADVICE")
+        if result == "CLARIFY":
+            return refusal("REFUSE", "SCOPE_REQUIRED")
+        return result
+
+    async def ask(self, context_id: str | None = None, question: str = "", entry: str | None = None, *, web_mode="off") -> dict:
+        if web_mode not in ("off", "auto", "on"):
+            raise InvalidParam()
         if not question.strip() or len(question) > MAX_QUESTION_CHARS:
             raise InvalidParam()
         if context_id is not None and not context_id.strip():
@@ -92,12 +139,25 @@ class GroundedRagService(RagService):
                     stored = await self.contexts.resolve(context_id)
                     if stored is None:
                         raise ContextExpired()
+                scope, candidates = None, []
                 if self.coordinator is not None:
-                    scope, candidates = resolve_turn_scope(
-                        question, self.coordinator, fallback=stored, entry_hint=entry
-                    )
-                else:
-                    scope, candidates = stored, []
+                    scope, candidates = resolve_turn_scope(question, self.coordinator)
+                standalone = await self._standalone(
+                    question, scope, candidates, selected=bool(entry or stored), context_id=context_id, web_mode=web_mode
+                )
+                if standalone is not None:
+                    if standalone["route"] == "TEXT_ID" and (not context_id or stored.name) and self.contexts is not None:
+                        context_id = await self.contexts.create(Scope(""))
+                    standalone.update(context_id=context_id, entry=None)
+                    if context_id:
+                        await self.contexts.record(context_id, question, standalone)
+                    return standalone
+                if scope is None and not candidates:
+                    scope = stored
+                    if entry and self.coordinator is not None:
+                        scope, candidates = resolve_turn_scope(
+                            "", self.coordinator, fallback=stored, entry_hint=entry
+                        )
                 if scope is None or not (scope.name or "").strip():
                     reason = "CLARIFY" if candidates else "SCOPE_REQUIRED"
                     result = refusal("REFUSE", reason, candidates=candidates)
@@ -152,8 +212,20 @@ class GroundedRagService(RagService):
             raise RagUnavailable()
         records = evidence(data, include_pending=self.mode in ("local", "course-llm"))
         # 按问题意图字段收窄 KG 证据（只问性味就不送鉴别/基原）；古籍证据不受影响。
-        wanted = [FIELDS[k] for k in requested_fields(question)]
-        records = filter_records(records, wanted)
+        requested = set(requested_fields(question))
+        wanted = [FIELDS[k] for k in requested]
+        if not decision.formulas and not decision.compat:
+            combined = bool(requested & {"effects", "indications"} and requested & {"contraindications", "toxicity"})
+            if combined:
+                wanted += [FIELDS["indications"], FIELDS["toxicity"]]
+            records = filter_records(records, wanted)
+            if decision.route == "HYBRID" and not decision.books and combined:
+                records = [r for r in records if r["source_type"] == "KG" or "【主治】" in r["text"] or
+                           any(s.startswith("主") for s in r["text"].split("。"))]
+                if records and not any(r["source_type"] == "VECTOR" for r in records):
+                    data["partial_channel"] = "KG"
+        if decision.route == "HYBRID" and records and not any(r["source_type"] == "KG" for r in records):
+            data["partial_channel"] = "VECTOR"
         missing = data.get("missing_books") or missing_books(records, decision)
         route = decision.route
         degraded_reasons = _retrieval_reasons(self.coordinator.retriever if self.coordinator else None)
@@ -176,10 +248,15 @@ class GroundedRagService(RagService):
                     "reason": "OK", "route": route, "evidence_count": len(selected)}, degraded_reasons)
         if data.get("partial_channel"):
             degraded_reasons.append("partial_channel_" + str(data["partial_channel"]).lower())
+        if not records and requested and decision.route == "KG" and not decision.formulas:
+            result = refusal(route, "EVIDENCE_NOT_FOUND")
+            labels = "、".join(FIELDS[k][0] for k in FIELDS if k in requested)
+            result["answer"] = f"当前图谱中没有可核实的{scope.name}{labels}资料。"
+            return result
         if data["preview"] or not sufficient(records, decision, records):
             return refusal(route, "EVIDENCE_NOT_FOUND")
         try:
-            if self.mode == "local" and decision.route != "KG":
+            if self.mode == "local":
                 raw = excerpts(question, records, decision)
                 degraded_reasons.append("llm_local_excerpts")
             else:
@@ -220,7 +297,8 @@ class GroundedRagService(RagService):
             if not _has_paragraphs(raw):
                 raise QaTimeout() from exc
         try:
-            answer, citations = validate(raw, records, decision)
+            generated = not any("local_excerpts" in reason for reason in degraded_reasons)
+            answer, citations = validate(raw, records, decision, generated=generated)
         except (ValueError, TypeError) as exc:
             if self.diagnostic is not None:
                 # Never print raw model output or validation payloads.
@@ -231,13 +309,24 @@ class GroundedRagService(RagService):
             if self.mode in ("course-llm", "local"):
                 try:
                     answer, citations = validate(
-                        excerpts(question, records, decision), records, decision
+                        excerpts(question, records, decision), records, decision, generated=False
                     )
                     degraded_reasons.append("llm_validate_failed_local_excerpts")
                 except (ValueError, TypeError):
                     return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
             else:
                 return refusal(route, "EVIDENCE_NOT_FOUND", len(records))
+        # Do not let a missing or omitted graph warning imply that use is safe.
+        if decision.route in ("KG", "HYBRID") and not decision.formulas and "contraindications" in requested:
+            caution = next((r for r in records if r["source_type"] == "KG" and r["section"].endswith("·禁忌")), None)
+            if caution and caution["text"] not in answer:
+                ref = citations_of([caution])[0]
+                if ref not in citations:
+                    citations.append(ref)
+                answer += f"\n\n{caution['text']}[{citations.index(ref)+1}]"
+            elif not caution:
+                answer += "\n\n本次未查到可核实的用药注意事项，不能据此判断用药安全。"
+                degraded_reasons.append("missing_cautions")
         # HYBRID 缺整条通道（仅图谱/仅古籍）时降级为部分回答并声明缺口，不整单拒答。
         if data.get("partial_channel"):
             _miss_kind = "古籍原文" if data["partial_channel"] == "KG" else "现代药典图谱"

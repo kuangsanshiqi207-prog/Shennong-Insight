@@ -106,7 +106,45 @@ def _generic_claims(records, decision):
     return claims
 
 
+def structured_excerpts(question, records, decision):
+    """Keep graph fields separate and quote only topic-matching historical passages."""
+    fields = ("功效", "主治", "性味", "归经", "禁忌", "毒性")
+    graph = [(i, r) for i, r in enumerate(records, 1) if r["source_type"] == "KG"]
+    if not graph or decision.formulas or any(r["section"].endswith("方剂条目") for _, r in graph):
+        return None
+    ordered = {label: index for index, label in enumerate(fields)}
+    graph.sort(key=lambda pair: ordered.get(pair[1]["section"].split("·")[-1], 9))
+    parts = []
+    seen = set()
+    for i, row in graph:
+        field = row["section"].split("·")[-1]
+        quote = row["text"].strip()
+        if len(parts) >= (4 if decision.route == "HYBRID" else 6):
+            break
+        if field in seen or not _usable(quote) or field == "毒性" and quote == "无毒":
+            continue
+        seen.add(field)
+        parts.append(Paragraph(text=f"{field}：{quote}", refs=[Reference(id=i, quote=quote)]))
+    if decision.route == "HYBRID":
+        topics = [p for q, p in TOPICS if re.search(q, question)] or [r"【主治】|^主[^，。]{2,16}，|【气味】"]
+        for i, row in enumerate(records, 1):
+            if row["source_type"] != "VECTOR" or row["title"] in seen:
+                continue
+            quote = next((s for s in _sentences(row["text"]) if _usable(s)
+                          and any(re.search(p, s) for p in topics)), None)
+            if quote:
+                seen.add(row["title"])
+                parts.append(Paragraph(text=f"《{row['title']}》记载：“{quote}”",
+                                       refs=[Reference(id=i, quote=quote)]))
+                if len(parts) >= 6:
+                    break
+    return Draft(paragraphs=parts).model_dump_json() if parts else None
+
+
 def excerpts(question, records, decision):
+    grounded = structured_excerpts(question, records, decision)
+    if grounded:
+        return grounded
     pattern = next((p for q, p in TOPICS if re.search(q, question)), None)
     if not pattern and not re.search("记载|原文|介绍|描述|怎么说|区别|对比|异同", question):
         claims = _generic_claims(records, decision)

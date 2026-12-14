@@ -63,6 +63,11 @@ def plan(question: str, scope: Scope) -> Plan:
         route = "KG"
     elif re.search("别名|异名|又叫|又称|出处", q):
         route = "VECTOR" if scope.entries else "KG"
+    elif scope.herb_id and scope.entries and (
+        re.search("综合介绍|全面介绍|详细介绍|概述", q)
+        or (re.search("功效|主治|作用", q) and re.search("注意|禁忌|毒性", q))
+    ):
+        route = "HYBRID"
     else:
         route = "KG" if scope.herb_id else "VECTOR"
     # 现代图谱缺 herb_id -> MAPPING_REQUIRED（需确认药材对应关系）；
