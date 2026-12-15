@@ -1298,14 +1298,65 @@ function renderAuth() {
 }
 
 /* 欢迎页（进入正式功能前的入口） */
+function prefersReducedMotion() {
+  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+/* 进入主界面时：内容与左侧“古文”从书页里浮出 */
+function playAppEnter() {
+  const shell = document.querySelector(".app-shell");
+  if (!shell || prefersReducedMotion()) return;
+  shell.classList.remove("app-enter");
+  void shell.offsetWidth;
+  shell.classList.add("app-enter");
+  setTimeout(() => shell.classList.remove("app-enter"), 2200);
+}
+
+/* 书籍片头：先看到合上的线装书 → 翻开 → 书页内容浮现 */
+(function bindBookIntro() {
+  const page = document.getElementById("welcomePage");
+  const cover = document.getElementById("bookClosed");
+  const skip = document.getElementById("bookSkip");
+  if (!page || !cover) return;
+  let opened = false;
+  let seen = false;
+  try { seen = sessionStorage.getItem("sn_book_intro") === "1"; } catch (e) { /* 忽略 */ }
+  const finish = () => {
+    page.classList.remove("is-closed", "is-opening", "leaving");
+    page.classList.add("is-open");
+  };
+  const open = () => {
+    if (opened) return;
+    opened = true;
+    try { sessionStorage.setItem("sn_book_intro", "1"); } catch (e) { /* 忽略 */ }
+    if (prefersReducedMotion()) { finish(); return; }
+    page.classList.remove("is-closed");
+    page.classList.add("is-opening");
+    setTimeout(finish, 900);
+  };
+  if (seen || prefersReducedMotion()) { finish(); return; }
+  cover.addEventListener("click", open);
+  cover.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+  });
+  if (skip) skip.addEventListener("click", open);
+  setTimeout(open, 1900);            // 没操作时自动翻开
+})();
+
 function showWelcome() {
   const w = document.getElementById("welcomePage");
-  if (w) w.classList.remove("hidden");
+  if (!w) return;
+  w.classList.remove("hidden", "leaving", "is-closed", "is-opening");
+  w.classList.add("is-open");
 }
 
 function hideWelcome() {
   const w = document.getElementById("welcomePage");
-  if (w) w.classList.add("hidden");
+  if (!w || w.classList.contains("hidden")) return;
+  playAppEnter();
+  if (prefersReducedMotion()) { w.classList.add("hidden"); return; }
+  w.classList.add("leaving");
+  setTimeout(() => { w.classList.add("hidden"); w.classList.remove("leaving"); }, 380);
 }
 
 function renderWelcome(logged, user) {

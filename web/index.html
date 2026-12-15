@@ -10,8 +10,20 @@
 <body>
 
 <!-- ========== 欢迎页（进入正式功能前） ========== -->
-<div id="welcomePage" class="welcome-page">
-  <div class="welcome-inner">
+<div id="welcomePage" class="welcome-page book-welcome is-closed">
+  <button type="button" class="book-skip" id="bookSkip">跳过 ›</button>
+  <div class="book-stage" id="bookStage">
+    <div class="book-closed" id="bookClosed" role="button" tabindex="0" aria-label="翻开《神农智鉴》">
+      <div class="book-cover-front">
+        <span class="book-seal">神</span>
+        <div class="book-title">神农智鉴</div>
+        <span class="book-subtitle">中草药识别与知识科普</span>
+        <span class="book-open-hint">轻启书页</span>
+      </div>
+      <div class="book-pages-edge" aria-hidden="true"></div>
+    </div>
+  </div>
+  <div class="welcome-inner" id="bookSpread">
     <div class="welcome-hero">
       <div class="welcome-badge">中草药识别与知识科普</div>
       <h1 class="welcome-logo">神农智鉴</h1>
@@ -38,13 +50,13 @@
 <aside class="sidebar">
   <div class="sidebar-brand"><span class="sidebar-logo">神</span><span>神农智鉴</span></div>
   <nav class="sidebar-nav">
-    <a class="tab active" data-tab="recognize"><span class="seal">识</span>拍照识药</a>
-    <a class="tab" data-tab="syndrome"><span class="seal">证</span>辨证</a>
-    <a class="tab" data-tab="library"><span class="seal">药</span>药材库</a>
-    <a class="tab" data-tab="formula"><span class="seal">方</span>方剂</a>
-    <a class="tab" data-tab="classics"><span class="seal">典</span>知识库</a>
-    <a class="tab" data-tab="graph"><span class="seal">谱</span>知识图谱</a>
-    <a class="tab" data-tab="admin"><span class="seal">理</span>图谱管理</a>
+    <a class="tab active" data-tab="recognize" style="--i:0"><span class="seal">识</span><span class="tab-text">拍照识药</span></a>
+    <a class="tab" data-tab="syndrome" style="--i:1"><span class="seal">证</span><span class="tab-text">辨证</span></a>
+    <a class="tab" data-tab="library" style="--i:2"><span class="seal">药</span><span class="tab-text">药材库</span></a>
+    <a class="tab" data-tab="formula" style="--i:3"><span class="seal">方</span><span class="tab-text">方剂</span></a>
+    <a class="tab" data-tab="classics" style="--i:4"><span class="seal">典</span><span class="tab-text">知识库</span></a>
+    <a class="tab" data-tab="graph" style="--i:5"><span class="seal">谱</span><span class="tab-text">知识图谱</span></a>
+    <a class="tab" data-tab="admin" style="--i:6"><span class="seal">理</span><span class="tab-text">图谱管理</span></a>
   </nav>
   <div class="sidebar-foot">仅供学习参考<br>不构成诊疗建议</div>
 </aside>
@@ -120,18 +132,11 @@
                 </svg>
                 <span>上传图片</span>
               </button>
-              <div class="qa-web-mode">
-                <label for="qaWebMode">联网搜索</label>
-                <select id="qaWebMode">
-                  <option value="auto">自动联网</option>
-                  <option value="on">主动联网</option>
-                  <option value="off">关闭联网</option>
-                </select>
-              </div>
+
               <button id="qaSend" class="btn-primary qa-send-btn">发送</button>
             </div>
           </div>
-          <small id="qaWebHint" class="qa-composer-hint">仅支持部分公开科普主题，联网消耗模型额度</small>
+          <small id="qaWebHint" class="qa-composer-hint">默认自动联网：仅支持部分公开科普主题，联网消耗模型额度</small>
         </div>
         <div id="dailyHerb" class="daily-herb" hidden></div>
         <input id="qaPhotos" type="file" multiple accept="image/jpeg,image/png,image/webp" hidden>
@@ -238,58 +243,7 @@
     </div>
   </section>
 
-<<<<<<< HEAD
-<!-- ========== 图谱管理 ========== -->
-=======
-  <!-- ========== 问答 ========== -->
-  <section id="tab-qa" class="tab-panel">
-    <div class="section-head"><h2>智能问答</h2></div>
-    <div class="qa-layout">
-    <aside class="qa-side">
-      <div class="qa-side-head">
-        <h3>历史会话</h3>
-        <button type="button" id="qaNew">＋ 新建对话</button>
-      </div>
-      <div id="qaThreads" aria-label="切换会话"></div>
-      <small id="qaStorage">仅保存在当前浏览器</small>
-    </aside>
-    <div class="qa-box">
-      <div class="qa-heading"><strong id="qaTitle">自由问答</strong>
-        <button type="button" id="qaErase">清空本会话</button>
-      </div>
-      <div id="qaRecogCtx" class="qa-recog-ctx" hidden>
-        <img id="qaRecogImg" alt="识别图片预览" hidden>
-        <span class="qa-recog-text"><span id="qaRecogLabel">📷 识别上下文</span>：<strong id="qaRecogName"></strong> <span id="qaRecogConf" class="qa-recog-conf"></span><small>未写药名的问题将默认围绕它回答，写了药名则以问题为准</small></span>
-        <button type="button" id="qaRecogClear" aria-label="清除识别上下文">清除 ×</button>
-      </div>
-      <div id="qaHistory" class="qa-history">
-        <div class="qa-msg bot">可以描述植物的叶形、茎和花色，或描述中药材的外观，查找可能的候选。也可以上传照片。也可以直接问“甘草有哪些别名？”，也可以指定书名，或打开药材或方剂详情后追问。古籍摘录仅供文献学习。</div>
-      </div>
-      <div id="qaContext" class="qa-context" hidden>
-        <div role="status" aria-live="polite"><span id="qaKind"></span><strong id="qaName"></strong><small id="qaHint"></small></div>
-        <button id="qaClear" type="button" aria-label="清除当前问答对象">清除 ×</button>
-      </div>
-      <input id="qaPhotos" type="file" multiple accept="image/jpeg,image/png,image/webp" hidden>
-      <div id="qaAttachments" hidden>
-        <div id="qaPreviews"></div>
-        <small id="qaPhotoHint" role="status"></small>
-      </div>
-      <div class="qa-input-row">
-        <input id="qaInput" maxlength="200" placeholder="例如：《本草纲目》如何记载甘草？">
-        <button type="button" id="qaAttach" aria-label="上传药材图片" title="上传同一株植物的照片，最多 4 张">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.6"/>
-            <path d="m3 17 5-5 4 4 4-5 5 6"/>
-          </svg>
-        </button>
-        <button id="qaSend" class="btn-primary">发送</button>
-      </div>
-    </div>
-    </div>
-  </section>
-
   <!-- ========== 图谱管理 ========== -->
->>>>>>> 136038319d6f5b03d31891577eeb6d8f6dcc587e
   <section id="tab-admin" class="tab-panel">
     <div class="admin-head">
       <h2>图谱管理</h2>
