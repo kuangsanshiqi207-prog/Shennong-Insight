@@ -78,7 +78,7 @@ def resolve_reference(turn, question, coordinator, pending):
         return None
     if group:
         tail = re.sub(
-            r"^(?:它们|这两味药材|这两味药|这两种药|这几味药|两者|二者)(?:的)?",
+            r"^(?:它们|他们|她们|这两味药材|这两味药|这两种药|这几味药|两者|二者)(?:的)?",
             "",
             text,
         )

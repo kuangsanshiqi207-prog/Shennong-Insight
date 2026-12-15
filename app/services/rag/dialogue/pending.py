@@ -53,7 +53,7 @@ class Pending:
                 pos, alias = mention
                 return self.question[:pos] + name + self.question[pos + len(alias) :]
         tail = re.sub(
-            r"^(?:那么|那)?(?:它|此药|这味药材|这味药|该药|这种药|这个药)",
+            r"^(?:那么|那)?(?:它|他|她|此药|这味药材|这味药|该药|这种药|这个药)",
             "",
             self.question,
         )

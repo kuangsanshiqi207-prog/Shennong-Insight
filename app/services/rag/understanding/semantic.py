@@ -39,7 +39,7 @@ async def classify(vector, question, name):
         "",
         question.replace(name, ""),
     )
-    text = text.strip(" ，,。？?的中里呢它")
+    text = text.strip(" ，,。？?的中里呢它他她")
     if not text or re.search(r"[，,、；;]|以及|同时|分别|和|但是", text):
         return None
     try:

@@ -1235,7 +1235,7 @@ async function askQuestion() {
       const sources = (data.citations || []).map((c, i) =>
         typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
       let answer = (identification ? identification + "\n" : "") + (data.answer || "（无回答）");
-      if (data.candidates?.length && !data.candidates.every(name => answer.includes(name))) answer += "\n可能指：" + data.candidates.join("、") + "（请在问题中写明药名）";
+      if (data.candidates?.length && !data.candidates.every(name => answer.includes(name))) answer += "\n可能指：" + data.candidates.join("、") + "（请回复药名或序号确认）";
       turn = {q: label, answer, sourceTypes: data.source_types || [],
               sourceLinks: (data.citations || []).map(c => c.url), cite: sources.join("\n\n")};
       if (["KG","VECTOR","HYBRID","WEB"].includes(data.route) && data.citations?.length && !data.refused) {

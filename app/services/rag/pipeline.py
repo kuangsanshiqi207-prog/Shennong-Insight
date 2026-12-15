@@ -177,7 +177,7 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
         if expanded and len(expanded) <= MAX_QUESTION_CHARS:
             query, turn.labels = expanded, labels
     if not turn.labels and (
-        named or question.startswith(("它", "这味", "该药", "此药"))
+        named or question.startswith(("它", "他", "她", "这味", "该药", "此药"))
     ):
         retriever = getattr(coordinator, "retriever", None)
         labels = await infer_labels(
