@@ -908,6 +908,25 @@ body {
 .kg-canvas p {
   padding: 24px;
 }
+/* 图谱左上角：返回上一级悬浮按钮 */
+.kg-canvas-wrap { position: relative; }
+.kg-back-btn {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  z-index: 12;
+  border: 1px solid #e6d8ca;
+  background: rgba(255, 255, 255, .94);
+  color: #8a5a2b;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+}
+.kg-back-btn:hover:not(:disabled) { border-color: #ff5000; color: #ff5000; }
+.kg-back-btn:disabled { opacity: .45; cursor: default; }
 .kg-svg {
   width: 100%;
   height: auto;
@@ -1282,9 +1301,9 @@ body {
 .kg-float-card {
   position: absolute;
   left: 14px;
-  top: 14px;
+  top: 54px;
   width: 260px;
-  max-height: calc(100% - 28px);
+  max-height: calc(100% - 68px);
   overflow-y: auto;
   background: rgba(255, 255, 255, .97);
   border: 1px solid #eadfd2;

@@ -305,8 +305,11 @@
     <div id="graphResults" class="kg-results"></div>
     <div id="graphLegend" class="kg-legend"></div>
 
-    <div id="graphCanvas" class="kg-canvas">
-      <p class="muted">在上方搜索节点，或点击示例，查看该节点的关联关系图。</p>
+    <div class="kg-canvas-wrap">
+      <div id="graphCanvas" class="kg-canvas">
+        <p class="muted">在上方搜索节点，或点击示例，查看该节点的关联关系图。</p>
+      </div>
+      <button id="graphBackBtn" class="kg-back-btn" type="button" title="返回上一个以它为中心的节点" disabled>← 返回上一级</button>
     </div>
 
     <div id="graphDetail" class="kg-detail muted">点击图中的节点可跳转到该节点</div>

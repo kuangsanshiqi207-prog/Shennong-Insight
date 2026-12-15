@@ -72,6 +72,7 @@
   let full2d = null;          // ECharts 全库图实例
   let card2d = null;          // 知识卡片页（右）ECharts 实例
   let currentFocusId = null;  // 当前聚焦节点（切模式时重绘用）
+  let focusHistory = [];      // 图谱跳转历史：当前中心节点之前的节点（返回上一级用）
 
   function $(id) { return document.getElementById(id); }
 
@@ -206,6 +207,8 @@
         if (fullMode) exitFull(); else enterFull();
       });
     }
+    const backBtn = $("graphBackBtn");
+    if (backBtn) backBtn.addEventListener("click", goBack);
 
     const m2d = $("graphMode2d");
     const m3d = $("graphMode3d");
@@ -401,12 +404,17 @@
     });
   }
 
-  function focusNode(id) {
+  function focusNode(id, fromBack) {
     const my = ++seq;
     const slot = $("graphCanvas");
     const detail = $("graphDetail");
     if (!slot) return;
+    if (!fromBack && currentFocusId && currentFocusId !== id) {
+      focusHistory.push(currentFocusId);
+      if (focusHistory.length > 50) focusHistory.shift();
+    }
     currentFocusId = id;
+    updateBackUI();
     if (fullMode) exitFull();
     stopEgoGraph();
     stopEgo2d();
@@ -424,6 +432,22 @@
     }).catch(function (e) {
       if (alive() && slot) slot.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
     });
+  }
+
+  /* 返回上一个以它为中心的节点（图谱跳转历史） */
+  function goBack() {
+    if (!focusHistory.length) return;
+    const prev = focusHistory.pop();
+    focusNode(prev, true);
+  }
+
+  function updateBackUI() {
+    const b = $("graphBackBtn");
+    if (!b) return;
+    const n = focusHistory.length;
+    b.disabled = n === 0;
+    b.textContent = n ? "← 返回上一级（" + n + "）" : "← 返回上一级";
+    b.style.display = fullMode ? "none" : "";
   }
 
   /* 2D / 3D 模式切换 */
@@ -1087,8 +1111,8 @@
       .warmupTicks(10)
       .cooldownTicks(120)
       .onNodeClick(function (n) {
-        if (key === "card") renderCardGraph(slot, n.id);
-        else focusNode(n.id);
+        /* 与 2D 一致：单击节点弹出悬浮卡，可选「图谱跳转」或「查看完整知识卡片」 */
+        showFloatCard(n.id, n.name, n.type, slot, key);
       })
       .onEngineStop(function () { fitEgoCamera(); });
 
@@ -1387,6 +1411,7 @@
 
   function exitFull() {
     fullMode = false;
+    updateBackUI();
     if (full && full.graph) {
       try { full.graph.pauseAnimation(); } catch (e) { /* ignore */ }
       if (full.graph.__stopLabels) { try { full.graph.__stopLabels(); } catch (e) { /* ignore */ } }
@@ -1575,6 +1600,7 @@
     stopEgo2d();
     stopFull2d();
     fullMode = true;
+    updateBackUI();
     slot.innerHTML = '<p class="muted">正在加载全库图谱…</p>';
 
     Promise.all([fetchAllPaged("/kg/nodes"), fetchAllPaged("/kg/triples")])
