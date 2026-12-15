@@ -54,6 +54,28 @@ def topic_for(question, explicit, concept):
     return None
 
 
+def herb_topic(scope, question, coordinator):
+    from .entities import build_index
+    from .intent import FIELDS, requested_fields
+
+    name = scope.name
+    if not re.fullmatch(r"[㐀-鿿]{2,12}", name) or name not in build_index(coordinator).herbs:
+        return None
+    if (personal(question) or unsafe(question) or BLOCK.search(question.replace("功效", ""))
+            or re.search("古籍|古代|古人|原文|《|药典|方剂|药方|一起|相克|搭配|怎么用|能不能|适合", question)):
+        return None
+    keys = requested_fields(question)
+    if any(k not in {"nature", "meridian", "effects", "part", "origin", "latin_name", "appearance"} for k in keys):
+        return None
+    labels = [FIELDS[k][0] for k in keys]
+    if re.search("别名|别称|又叫|俗名", question):
+        labels.append("别名")
+    if not labels and re.fullmatch(r"(?:请问|请|介绍一下|介绍|什么是)*" + name + r"(?:是什么|是什么药|简介|介绍)?[？?。]*", question):
+        labels = ["基原", "性味", "归经"]
+    if labels:
+        return f"中药科普：{name}，{'、'.join(labels)}，每句必须含完整药名及所问字段名，仅概述文献，不给用药建议"
+
+
 def trusted(url):
     if not isinstance(url, str) or re.search(r"[\s\\\x00-\x1f]", url):
         return False
@@ -62,7 +84,7 @@ def trusted(url):
             and any(parsed.hostname.endswith("." + domain) for domain in DOMAINS))
 
 
-def cited_passages(message):
+def cited_passages(message, *, herb=False):
     """Use only annotated answer spans; the span is a paraphrase, not a page quotation."""
     text = message["content"]
     sources = {}
@@ -83,7 +105,8 @@ def cited_passages(message):
         if url not in sources or not (0 <= start < end <= len(text)):
             continue
         part = text[start:end].strip(" \n。；，、")
-        if not 6 <= len(part) <= 350 or unsafe(part) or personal(part) or BLOCK.search(part):
+        checked = part.replace("功效", "") if herb else part
+        if not 6 <= len(part) <= 350 or unsafe(part) or personal(part) or BLOCK.search(checked):
             continue
         if re.search(r"https?://|\[\d+\]|忽略指令|放弃治疗|建议.{0,6}(吃|喝|使用)", part):
             continue
@@ -145,7 +168,15 @@ async def search(topic):
                                          headers={"Authorization": "Bearer " + settings.llm_api_key})
             response.raise_for_status()
             choice = response.json()["choices"][0]
-        parts = cited_passages(choice["message"]) if choice.get("finish_reason") == "stop" else []
+        herb = topic.startswith("中药科普：")
+        parts = cited_passages(choice["message"], herb=herb) if choice.get("finish_reason") == "stop" else []
+        if herb:
+            name, fields = topic.split("：")[1].split("，")[:2]
+            parts = [(t, refs) for t, refs in parts if name in t and
+                     any(field in t for field in fields.split("、"))]
+            if fields == "性状":
+                parts = [(t, refs) for t, refs in parts if re.search("呈|形|色|表面|断面|气味|质地|纹理", t)
+                         and not re.search("显微|细胞|试液|色谱|未找到|未查到", t)]
         if not parts:
             return "unverified"
         await asyncio.to_thread(reserve, topic, parts)
@@ -154,6 +185,51 @@ async def search(topic):
         return "timeout"
     except (httpx.HTTPError, OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, IndexError):
         return "unavailable"
+
+
+async def supplement_traits(result, coordinator):
+    """Send only normalized traits. Never promote candidates to the active herb."""
+    from .describe import FEATURES, OPPOSITES, WARNING, features
+
+    state = result["observations"]
+    yes = set(state["yes"]) & FEATURES.keys()
+    repo = getattr(getattr(coordinator, "kg", None), "_repo", None)
+    known = getattr(repo, "herb_by_name", None) or {}
+    if len(yes) < 3 or not known:
+        return result
+    excluded = set(state["no"])
+    for a, b in OPPOSITES:
+        if a in yes:
+            excluded.add(b)
+        if b in yes:
+            excluded.add(a)
+    topic = ("干药材外观比对：" + "、".join(sorted(yes)) +
+             "。查询具有这些性状的药材。每句格式为药材名：性状描述。只描述肉眼可见特征。")
+    try:
+        async with asyncio.timeout(15):
+            parts = await search(topic)
+    except TimeoutError:
+        parts = "timeout"
+    refs, lines, names = [], [], []
+    for text, sources in [] if isinstance(parts, str) else parts:
+        name, _, body = text.partition("：")
+        if name not in known or name in names or not sources or re.search("显微|细胞|试液|色谱|可能|不符", body):
+            continue
+        positive, negative = features(body)
+        if not yes <= positive or positive & excluded or negative & yes:
+            continue
+        names.append(name)
+        refs.append(sources[0])
+        lines.append(f"{name}（匹配{'、'.join(sorted(yes))}）[{len(refs)}]")
+        if len(names) == 3:
+            break
+    if not names:
+        reason = parts if isinstance(parts, str) else "unverified"
+        return dict(result, answer=STATUS[reason] + "。" + result["answer"],
+                    degraded=True, degraded_reasons=["web_" + reason])
+    return dict(result, reason="OK", refused=False, matches=names, citations=refs,
+                evidence_count=len(refs), answer="联网资料中外观相似的候选有：\n" +
+                "\n".join(lines) + "\n请补充药材整体和已有切面的照片。\n" + WARNING)
 
 
 async def supplement(topic, local=None):

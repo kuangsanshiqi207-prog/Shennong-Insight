@@ -75,6 +75,56 @@ async def run(folder):
             assert fallback.route == "CONCEPT" and "超时" in fallback.answer
         with patch.object(web, "search", return_value="unverified"):
             assert (await ask("什么是中药饮片", "auto")).reason == "WEB_UNVERIFIED"
+        from app.services.kg.service import get_service
+        from app.services.rag.coordinator import RetrievalCoordinator
+        service.coordinator = RetrievalCoordinator(get_service(), None)
+        sample = "黄芪的功效为模拟测试字段。"
+        with (patch.dict(message, {"content": sample}), patch.dict(ref, {"end_index": len(sample)}),
+              patch.dict(os.environ, SN_WEB_DAILY_LIMIT="4")):
+            one = await ask("黄芪有什么功效", "auto")
+            assert one.entry == "黄芪" and one.route == "WEB" and sample in one.answer, one
+            both = await ask("人参和黄芪的功效", "auto")
+            assert both.route == "HYBRID" and both.citations[-1].source_type == "WEB", both
+            assert sample + f"[{len(both.citations)}]" in both.answer
+            assert len(calls) == 3
+            assert (await ask("黄芪的剂量", "on")).refused
+            assert (await ask("黄芪有什么功效", "off")).refused
+            assert (await ask("古籍中黄芪的记载", "auto")).refused
+            assert len(calls) == 3
+            with patch.dict(message, {"content": sample.replace("黄芪", "人参")}):
+                assert (await ask("黄芪的别名", "auto")).refused
+            with patch.object(web, "search", return_value="timeout") as search:
+                failed = await ask("黄芪的功效", "on")
+                assert failed.reason == "WEB_TIMEOUT"
+                search.assert_awaited_once()
+            with patch.object(web, "search", return_value="timeout") as search:
+                assert (await ask("人参的功效", "auto")).route == "KG"
+                search.assert_not_awaited()
+        with patch.dict(os.environ, SN_WEB_DAILY_LIMIT="10"):
+            sample = "甘草的性状为模拟圆柱形，表面红棕色。"
+            with patch.dict(message, {"content": sample}), patch.dict(ref, {"end_index": len(sample)}):
+                assert (await ask("甘草的性状是什么", "auto")).source_types == ["WEB"]
+                assert (await ask("甘草的性状是什么", "off")).refused
+            sample = "甘草：圆柱形，表面红棕色，有纵皱纹。"
+            with patch.dict(message, {"content": sample}), patch.dict(ref, {"end_index": len(sample)}):
+                dry = await ask("药材圆柱形，红棕色，有纵皱纹", "auto")
+                assert dry.matches == ["甘草"] and dry.route == "TEXT_ID" and not dry.entry, dry
+                assert dry.source_types == ["WEB"]
+                from app.services.context.store import LocalContexts
+                from pathlib import Path
+                service.contexts = LocalContexts(Path(folder) / "traits.sqlite3", "test")
+                first = await service.ask(question="药材圆柱形，红棕色", web_mode="auto")
+                follow = await service.ask(first["context_id"], "有纵皱纹", web_mode="auto")
+                assert follow["matches"] == ["甘草"] and not follow["entry"]
+                assert not (await service.contexts.resolve(first["context_id"])).name
+                denied = await service.ask(first["context_id"], "没有纵皱纹", web_mode="auto")
+                assert not denied["matches"]
+                service.contexts = None
+                assert not (await ask("药材圆柱形，红棕色，有纵皱纹，没有皮孔，质硬", "auto")).matches
+            with patch.object(web, "search") as search:
+                await ask("药材呈圆柱形", "auto")
+                await ask("药材圆柱形，红棕色，有纵皱纹", "off")
+                search.assert_not_awaited()
     print("PASS web routing, no network")
 
 

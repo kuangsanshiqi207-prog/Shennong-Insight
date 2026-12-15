@@ -1014,7 +1014,8 @@ function renderEvidenceAnswer(div, text, evidence) {
   const details = document.createElement("details");
   details.className = "qa-evidence";
   const summary = document.createElement("summary");
-  summary.textContent = "检索到 " + count + " 条资料 · 引用 " + refs.length + " 处";
+  summary.textContent = count > refs.length ? "检索到 " + count + " 条资料 · 引用 " + refs.length + " 处" :
+    "参考来源 · " + refs.length + " 条";
   const chips = new Map();
   const cards = refs.map((ref, i) => {
     const label = {VECTOR:"古籍文献", WEB:"联网资料", TERM:"术语库"}[ref.source_type] || "知识图谱";
@@ -1022,7 +1023,8 @@ function renderEvidenceAnswer(div, text, evidence) {
     const item = document.createElement("div");
     item.tabIndex = -1;
     const title = document.createElement("strong");
-    title.textContent = "[" + (i+1) + "] 《" + ref.title + "》 " + ref.section;
+    const name = ref.source_type === "WEB" || ref.title.startsWith("《") ? ref.title : "《" + ref.title + "》";
+    title.textContent = "[" + (i+1) + "] " + name + " " + ref.section;
     item.append(title, document.createElement("br"), ref.snippet);
     if (ref.url?.startsWith("https://")) {
       const link = document.createElement("a");
@@ -1036,37 +1038,44 @@ function renderEvidenceAnswer(div, text, evidence) {
   });
   for (const [label, n] of chips) {
     const chip = document.createElement("span");
-    chip.textContent = label + "引用 " + n;
+    chip.textContent = label + " " + n;
     summary.append(chip);
   }
   details.append(summary, ...cards);
   div.append(details);
   const note = document.createElement("small");
-  note.textContent = refs.some(r => r.source_type === "WEB") ? "联网内容由 AI 整理，点击编号核对网页" :
-    fallback ? "以下为知识库摘录" : "以下内容根据检索资料整理";
-  div.append(note);
-  const paragraphs = text.split(/\n\n+/);
+  note.className = "qa-source-hint";
+  note.textContent = refs.some(r => r.source_type === "WEB") ? "联网内容由 AI 整理，可点击编号核对网页。" :
+    fallback ? "以上为知识库摘录，可点击编号核对原文。" : "";
+  const paragraphs = text.trim().split(/\n\n+/);
+  const grouped = paragraphs.some(line => /^[^\n｜]{1,20}｜/.test(line));
   let previous = "";
-  for (const line of paragraphs) {
+  for (let line of paragraphs) {
+    const group = /^([^\n｜]{1,20})｜/.exec(line);
+    if (group) line = line.slice(group[0].length);
     const ids = [...line.matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])-1);
     const used = ids.map(i => refs[i]).filter(Boolean);
     const fields = used.map(r => r.section.split("·").pop());
-    const heading = used.length && used.every(r => r.source_type === "VECTOR") ? "古籍记载" :
+    const heading = group ? group[1] : grouped ? "" :
+      used.length && used.every(r => r.source_type === "VECTOR") ? (/别名|又称|又名|释名/.test(line) ? "古籍别名" : "古籍记载") :
+      used.length && used.every(r => r.source_type === "WEB") ? (/性状|外观/.test(line) ? "药材性状" : "联网补充") :
+      fields.includes("方剂条目") ? "相关方剂" :
       fields.some(f => ["禁忌","配伍禁忌","毒性"].includes(f)) ? "使用注意" :
       fields.some(f => ["功效","主治"].includes(f)) ? "功效与主治" :
       fields.some(f => ["性味","归经"].includes(f)) ? "性味与归经" : "";
-    if (paragraphs.length > 1 && heading && heading !== previous) {
+    if ((paragraphs.length > 1 || group) && heading && heading !== previous) {
       const h = document.createElement("h4");
       h.textContent = heading;
       div.append(h);
     }
     previous = heading;
     const p = document.createElement("p");
+    if (!used.length && /缺少可核对|^注：|未使用联网|资料不足/.test(line)) p.className = "qa-answer-note";
     for (const part of line.split(/(\[\d+\])/g)) {
       const id = /^\[(\d+)\]$/.exec(part);
       const target = id && cards[Number(id[1])-1];
       if (!target) {
-        const label = /^(功效|主治|性味|归经|禁忌|毒性|药用部位|别名)：/.exec(part);
+        const label = /^(功效|主治|性味|归经|禁忌|毒性|药用部位|别名|性状|基原|鉴别|贮藏|炮制|采收)：/.exec(part);
         if (label) {
           const strong = document.createElement("strong");
           strong.textContent = label[0];
@@ -1079,6 +1088,7 @@ function renderEvidenceAnswer(div, text, evidence) {
       button.className = "qa-ref";
       button.textContent = part;
       button.title = "查看来源 " + part;
+      button.setAttribute("aria-label", "查看来源 " + id[1] + " " + refs[Number(id[1])-1].title);
       button.onclick = () => {
         details.open = true;
         target.focus({preventScroll:true});
@@ -1088,6 +1098,7 @@ function renderEvidenceAnswer(div, text, evidence) {
     }
     div.append(p);
   }
+  if (note.textContent) div.append(note);
 }
 
 function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence) {
@@ -1274,7 +1285,7 @@ async function askQuestion() {
       const sources = (data.citations || []).map((c, i) =>
         typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
       let answer = (identification ? identification + "\n" : "") + (data.answer || "（无回答）");
-      if (webMode === "on" && data.route !== "WEB" && !data.degraded_reasons?.some(r => r.startsWith("web_"))) {
+      if (webMode === "on" && !data.source_types?.includes("WEB") && !data.degraded_reasons?.some(r => r.startsWith("web_"))) {
         answer += files.length ? "\n\n图片问答不使用网页搜索。" : "\n\n本轮未使用联网资料。";
       }
       if ((data.candidates || []).length) answer += "\n可能指：" + data.candidates.join("、") + "（请在问题中写明药名）";

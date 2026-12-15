@@ -1017,7 +1017,11 @@ body {
   pointer-events: none;
   z-index: 4;
 }
+<<<<<<< HEAD
 .qa-msg.bot.qa-grounded { background:white; border:1px solid #e5ebe8; padding:14px 18px; line-height:1.85; }
+=======
+.qa-msg.bot.qa-grounded { background:white; border:1px solid #e5ebe8; padding:14px 18px; line-height:1.85; overflow-wrap:anywhere; min-width:0; }
+>>>>>>> 33cef3b92ab0693f27bdd362a17db6fccf094075
 .qa-grounded h4 { font-size:16px; color:#233832; margin:14px 0 4px; }
 .qa-grounded p { margin:6px 0; }
 .qa-grounded small { color:#65756f; }
@@ -1029,6 +1033,7 @@ body {
 .qa-ref { border:none; color:#00695b; cursor:pointer; background:#e1f4ee; margin:0 2px; padding:1px 5px; border-radius:5px; font-size:12px; }
 .qa-ref:hover { background:#bfe9df; }
 @media(max-width:640px) { .qa-msg.bot.qa-grounded { max-width:100%; padding:10px; } }
+<<<<<<< HEAD
 
 /* ========== 知识卡片页（左详情 / 右 3D 图谱） ========== */
 .card-page {
@@ -1350,3 +1355,13 @@ body {
 .kg-filter-bar-light .kg-filter-btn:hover { border-color: #ff5000; color: #ff5000; }
 .kg-filter-bar-light .kg-filter-toggle { color: #8a5a2b; }
 .kg-filter-bar-light .kg-filter-sep { background: #e6d8ca; }
+=======
+.qa-grounded h4 { display:flex; align-items:center; gap:8px; }
+.qa-grounded h4::before { content:""; width:3px; height:1em; border-radius:3px; background:#308374; }
+.qa-grounded p strong { color:#176356; }
+.qa-grounded .qa-answer-note { color:#586864; border-top:1px solid #e2ebe7; padding-top:8px; font-size:13px; }
+.qa-grounded .qa-ref { vertical-align:2px; font-weight:600; line-height:1.5; }
+.qa-grounded .qa-ref:focus-visible { outline:2px solid #176356; }
+.qa-evidence summary span { margin-top:3px; }
+.qa-grounded .qa-source-hint { display:block; margin-top:10px; font-size:12px; }
+>>>>>>> 33cef3b92ab0693f27bdd362a17db6fccf094075

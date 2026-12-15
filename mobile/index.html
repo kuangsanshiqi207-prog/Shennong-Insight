@@ -161,6 +161,14 @@
         <button type="button" id="btnNewChat" style="border:1px solid #b9c4be;background:#fff;color:#25684c;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;">＋ 新建对话</button>
       </div>
       <div class="chat" id="chat"></div>
+      <label class="muted" style="display:flex;align-items:center;gap:8px;font-size:12px">
+        <select id="qaWebMode" aria-label="联网模式">
+          <option value="off">关闭联网</option>
+          <option value="auto">自动联网</option>
+          <option value="on">主动联网</option>
+        </select>
+        联网仅限部分科普问题，会消耗模型额度
+      </label>
       <div class="composer">
         <input id="qaInput" placeholder="输入追问，如：它有哪些禁忌？">
         <button id="qaSend">发送</button>
@@ -421,13 +429,22 @@ async function askQuestion() {
   const input = document.getElementById("qaInput");
   const q = input.value.trim();
   const send = document.getElementById("qaSend");
-  if (!q) return;
+  if (!q || send.disabled) return;
   if (!token()) { toast("请先到「我的」登录"); goto("me"); return; }
 
   addMsg(q, "user");
   input.value = ""; send.disabled = true;
   try {
-    const d = await call("/qa/ask", { method: "POST", json: { context_id: state.lastContext || undefined, entry: state.lastHerb || undefined, question: q } });
+    const webMode = document.getElementById("qaWebMode").value;
+    const d = await call("/qa/ask", { method: "POST", json: {
+      context_id: state.lastContext || undefined, entry: state.lastHerb || undefined,
+      question: q, web_mode: webMode
+    } });
+    if (d.route === "TEXT_ID") {
+      state.lastContext = state.lastHerb = state.recogHerb = null;
+      state.thumbUrl = "";
+      updateQaCtx();
+    }
     if (d.context_id) state.lastContext = d.context_id;
     if (d.entry) {
       if (d.entry !== state.lastHerb) { state.lastConf = null; state.lastKg = null; }
@@ -435,10 +452,14 @@ async function askQuestion() {
       updateQaCtx();
     } // 实际命中只更新后续追问的软提示，不改识别上下文条
     if (d.refused) {
-      addMsg("（未回答）" + (d.reason || ""), "bot", { refused: true });
+      const choices = d.candidates?.length ? "\n候选药材：" + d.candidates.join("、") : "";
+      addMsg((d.answer || "请补充问题信息。") + choices, "bot", { refused: true });
     } else {
-      const cites = (d.citations || []).map((c, i) =>
-        `<div class="cite"><b>[${i + 1}] 《${esc(c.title)}》${esc(c.section || "")}</b><br>${esc(c.snippet || "")}</div>`).join("");
+      const cites = (d.citations || []).map((c, i) => {
+        const link = c.url?.startsWith("https://")
+          ? `<br><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">查看来源 ↗</a>` : "";
+        return `<div class="cite"><b>[${i + 1}] ${esc(c.title)} · ${esc(c.section)}</b><br>${esc(c.snippet)}${link}</div>`;
+      }).join("");
       addMsg(d.answer || "（无回答）", "bot", { citeHtml: cites });
     }
   } catch (e) {

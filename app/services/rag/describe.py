@@ -1,7 +1,6 @@
 """Evidence-only matching for visual descriptions. Never set a guessed herb as the active scope."""
 import json
 import re
-import zipfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -96,38 +95,29 @@ def plants():
     return profiles
 
 
-@lru_cache(maxsize=1)
-def materials(path, modified, names):
-    # Only read the optional local reference; do not export its contents.
-    with zipfile.ZipFile(path) as doc:
-        text = re.sub(r"<[^>]+>|\s+", "", doc.read("word/document.xml").decode("utf-8"))
-    rows = []
-    for name, latin in names:
-        latin = re.sub(r"\s+", "", latin)
-        # Ignore suspected OCR errors in the local drug labels.
-        if name in {"红茂", "黄茂", "炙红茂"} or len(latin) < 5:
-            continue
-        i = text.find(latin + "本品")
-        if i < 0 or name not in text[max(0, i-32):i]:
-            continue
-        start = text.find("【性状】", i, i+400)
-        if start < 0:
-            continue
-        body = text[start+4:start+904].split("【")[0]
-        rows.append((name, features(body)[0], body))
-    return rows
-
-
-def local_materials(coordinator):
+def graph_appearance(coordinator, name):
     repo = getattr(getattr(coordinator, "kg", None), "_repo", None)
-    path = ROOT / "2020年药典一部(1).docx"
-    if not getattr(repo, "herb_by_name", None) or not path.is_file():
-        return []
-    names = tuple((k, v.get("latin") or "") for k, v in repo.herb_by_name.items())
-    try:
-        return materials(path, path.stat().st_mtime_ns, names)
-    except (KeyError, OSError, zipfile.BadZipFile, UnicodeError):
-        return []
+    node = (getattr(repo, "herb_by_name", None) or {}).get(name, {})
+    body = node.get("appearance") or node.get("性状")
+    if isinstance(body, str) and body.strip():
+        ref = dict(source_type="KG", doc_id=node.get("id") or name,
+                   title=node.get("source") or "中药知识图谱", section=name + "·性状", snippet=body[:350])
+        return dict(answer=name + "的性状：" + body[:350] + "[1]", citations=[ref],
+                    evidence_count=1, route="KG", reason="OK", refused=False)
+
+
+def graph_materials(coordinator):
+    """Only macroscopic descriptions qualify. 鉴别 often describes microscopy."""
+    repo = getattr(getattr(coordinator, "kg", None), "_repo", None)
+    rows = []
+    for name, node in (getattr(repo, "herb_by_name", None) or {}).items():
+        body = node.get("appearance") or node.get("性状")
+        if not isinstance(body, str) or not body.strip():
+            continue
+        traits = features(body)[0]
+        if traits:
+            rows.append((name, traits, (node, body)))
+    return rows
 
 
 MORE = re.compile(r"看不清|不确定|不知道|没注意|没看见|没开花|还需要补充|还要描述|还能看什么|还有什么特征")
@@ -207,10 +197,10 @@ def identify(question, previous, coordinator):
     if RISK.search(question):
         result.update(refused=True, reason="MEDICAL_ADVICE", answer=WARNING)
         return result
-    rows = local_materials(coordinator) if dry else plants()
+    rows = graph_materials(coordinator) if dry else plants()
     if not rows:
         result.update(reason="SOURCE_UNAVAILABLE", refused=True,
-                      answer="当前没有可用的药材性状资料，无法比对。" + WARNING)
+                      answer="知识图谱暂缺可用于外观比对的药材性状资料。可以上传清晰照片，或提供药材名查询相关记载。" + WARNING)
         return result
     excluded = set(no)
     for a, b in OPPOSITES:
@@ -235,11 +225,12 @@ def identify(question, previous, coordinator):
                 break
             matched = sorted(overlap)
             if dry:
-                parts = re.split(r"[，。；;]", source)
+                node, body = source
+                parts = re.split(r"[，。；;]", body)
                 evidence = list(dict.fromkeys(next(p for p in parts if PATTERNS[k].search(p))
                                                for k in matched if any(PATTERNS[k].search(p) for p in parts)))
-                source = dict(source_type="PHARMACOPOEIA", doc_id="local-traits:" + name,
-                              title="中国药典（2020年版一部）", section=name + "·性状",
+                source = dict(source_type="KG", doc_id="kg:herb:" + (node.get("id") or name),
+                              title=node.get("source") or "中药知识图谱", section=name + "·性状",
                               snippet="……".join(evidence))
             refs = [source] if dry else [ref for attrs, ref in source if overlap & attrs]
             start = len(result["citations"]) + 1

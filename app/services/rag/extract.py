@@ -1,7 +1,7 @@
 """Select verbatim passages for offline course QA."""
 import re
 
-from .generation import MAX_ANSWER_CHARS, MAX_REFS, Draft, Paragraph, Reference, unsafe
+from .generation import MAX_ANSWER_CHARS, MAX_REFS, Draft, Paragraph, Reference, unsafe, whole_single_field
 
 TOPICS = (
     ("别名|什么名字|叫什么|异名|又叫|又称|别称|古称", "【释名】|一名|又名|别名|亦名"),
@@ -121,7 +121,7 @@ def structured_excerpts(question, records, decision):
         quote = row["text"].strip()
         if len(parts) >= (4 if decision.route == "HYBRID" else 6):
             break
-        if field in seen or not _usable(quote) or field == "毒性" and quote == "无毒":
+        if field in seen or not (_usable(quote) or whole_single_field(row, quote)) or field == "毒性" and quote == "无毒":
             continue
         seen.add(field)
         parts.append(Paragraph(text=f"{field}：{quote}", refs=[Reference(id=i, quote=quote)]))

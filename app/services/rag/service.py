@@ -9,17 +9,20 @@ from app.integration.llm import LLMClient
 from app.services.context.scope import Scope
 from app.services.context.store import ContextStore
 
+from .aliases import alias_lookup
 from .conversation import general_reply, local_reply, needs_evidence, personal, unresolved_subject
-from .describe import MORE, RISK, WARNING, features, identify
+from .comparison import combine, comparison, separate_subjects
+from .describe import MORE, RISK, WARNING, features, graph_appearance, identify
 from .extract import excerpts
+from .fusion import synthesize
 from .generation import (citations_of, evidence, filter_records, messages,
                          missing_books, sufficient, unsafe, validate)
 from .entities import resolve_turn_scope
-from .intent import FIELDS, requested_fields
+from .intent import FIELDS, infer_labels, inherited_query, requested_fields, subqueries, switch_prompt
 from .protocol import RagService
 from .router import plan
 from .terms import lookup
-from .web_search import supplement, topic_for
+from .web_search import herb_topic, supplement, supplement_traits, topic_for
 
 
 def _degraded_result(result, reasons):
@@ -82,13 +85,45 @@ class GroundedRagService(RagService):
         self.llm = llm if llm is not None else LLMClient()
         self.timeout = default_timeout() if timeout is None else timeout
 
-    async def _standalone(self, question, explicit, candidates, *, selected, context_id, web_mode):
+    async def _standalone(self, question, explicit, candidates, *, selected, context_id, web_mode, deadline):
         direct = local_reply(question)
         if direct:
             return direct
         if personal(question) or unsafe(question) or plan(question, Scope("")).reason == "MEDICAL_ADVICE":
             return refusal("REFUSE", "MEDICAL_ADVICE")
+        # A documented alias such as 黄花地丁 must not become a "yellow flower" observation.
+        if explicit and not candidates:
+            alias = alias_lookup(question, explicit, self.coordinator, self.mode)
+            if alias:
+                return alias
+        group = comparison(question, self.coordinator) if explicit and not candidates else None
+        if group:
+            scopes, tail = group
+            if not scopes:
+                result = refusal("REFUSE", "CLARIFY")
+                result["answer"] = (f"暂时无法唯一确认“{tail}”，请核对药名或换用标准名后再比较。"
+                                    if tail else "请每次选择两到三味药材进行对比。")
+                return result
+            tasks = []
+            for item in scopes:
+                query = item.name + tail
+                parts = subqueries(query, item.name)
+                if parts:
+                    tasks.extend((item.name + "·" + label, item, part) for label, part in parts)
+                else:
+                    tasks.append((item.name, item, query))
+            result = await self._answer_parts(tasks, web_mode, deadline, comparing=True)
+            return dict(result, matches=[item.name for item in scopes])
         concept = lookup(question, selected=selected)
+        if explicit and not candidates and not concept and not plan(question, explicit).compat:
+            tasks = separate_subjects(question, self.coordinator)
+            if tasks is None:
+                result = refusal("REFUSE", "CLARIFY")
+                result["answer"] = "有一项查询的药材名未能确认，请分别写明每味药材和想了解的内容。"
+                return result
+            if tasks:
+                result = await self._answer_parts(tasks, web_mode, deadline, comparing=False)
+                return dict(result, matches=[label for label, _, _ in tasks])
         if web_mode != "off" and self.mode == "course-llm" and not candidates:
             topic = topic_for(question, explicit, concept)
             if topic and (not concept or web_mode == "on"):
@@ -106,6 +141,10 @@ class GroundedRagService(RagService):
                     return dict(refusal("REFUSE", "MEDICAL_ADVICE"), answer=WARNING)
         identified = await asyncio.to_thread(identify, question, previous, self.coordinator)
         if identified:
+            if (self.mode == "course-llm" and web_mode != "off" and not candidates
+                    and identified["reason"] in ("SOURCE_UNAVAILABLE", "NEED_MORE_TRAITS")
+                    and identified["observations"]["dry"] and not MORE.search(question)):
+                return await supplement_traits(identified, self.coordinator)
             return identified
         if not explicit and not candidates and unresolved_subject(question):
             result = refusal("REFUSE", "CLARIFY")
@@ -131,7 +170,8 @@ class GroundedRagService(RagService):
             raise InvalidParam()
         question = question.strip()
         try:
-            async with asyncio.timeout(self.timeout):
+            async with asyncio.timeout(self.timeout) as timer:
+                deadline = timer.when()
                 stored = None
                 if context_id:
                     if self.contexts is None:
@@ -142,10 +182,17 @@ class GroundedRagService(RagService):
                 scope, candidates = None, []
                 if self.coordinator is not None:
                     scope, candidates = resolve_turn_scope(question, self.coordinator)
+                named = scope is not None
                 standalone = await self._standalone(
-                    question, scope, candidates, selected=bool(entry or stored), context_id=context_id, web_mode=web_mode
+                    question, scope, candidates, selected=bool(entry or stored),
+                    context_id=context_id, web_mode=web_mode, deadline=deadline
                 )
-                if standalone is not None:
+                # Named alias evidence uses normal scope persistence for follow-up turns.
+                alias_result = standalone if standalone and standalone.get("entry") and named else None
+                if standalone is not None and not alias_result:
+                    if (not context_id and self.contexts is not None and standalone.get("matches")
+                            and standalone["route"] in ("KG", "VECTOR", "HYBRID", "WEB")):
+                        context_id = await self.contexts.create(Scope(""))
                     if standalone["route"] == "TEXT_ID" and (not context_id or stored.name) and self.contexts is not None:
                         context_id = await self.contexts.create(Scope(""))
                     standalone.update(context_id=context_id, entry=None)
@@ -153,6 +200,15 @@ class GroundedRagService(RagService):
                         await self.contexts.record(context_id, question, standalone)
                     return standalone
                 if scope is None and not candidates:
+                    if stored and hasattr(self.contexts, "history") and needs_evidence(question):
+                        history = await self.contexts.history(context_id)
+                        last = history[-1]["result"] if history else {}
+                        names = last.get("matches", [])
+                        if len(names) > 1 and last.get("route") in ("KG", "VECTOR", "HYBRID", "WEB"):
+                            result = refusal("REFUSE", "CLARIFY", candidates=names)
+                            result.update(answer="上轮比较了多味药材，请说明这次想了解哪一味。",
+                                          context_id=context_id, entry=None)
+                            return result
                     scope = stored
                     if entry and self.coordinator is not None:
                         scope, candidates = resolve_turn_scope(
@@ -166,7 +222,34 @@ class GroundedRagService(RagService):
                     if context_id and self.contexts is not None:
                         await self.contexts.record(context_id, question, result)
                     return result
-                result = await self.answer_scope(scope, question)
+                query, labels = question, []
+                if (stored and stored.name and scope.name != stored.name and not candidates
+                        and switch_prompt(question, scope.name) and hasattr(self.contexts, "history")):
+                    history = await self.contexts.history(context_id)
+                    expanded, labels = inherited_query(history, stored.name, scope.name)
+                    if expanded and len(expanded) <= MAX_QUESTION_CHARS:
+                        query = expanded
+                    else:
+                        labels = []
+                if (not alias_result and not labels and self.mode == "course-llm" and not candidates
+                        and (named or question.startswith(("它", "这味", "该药", "此药")))):
+                    labels = await infer_labels(question, scope.name, self.llm)
+                    if labels == ["safety"]:
+                        result = refusal("REFUSE", "MEDICAL_ADVICE")
+                        result.update(context_id=context_id, entry=None)
+                        if context_id:
+                            await self.contexts.record(context_id, question, result)
+                        return result
+                    if labels:
+                        query = scope.name + "的" + "、".join(labels)
+                parts = subqueries(query, scope.name)
+                if alias_result:
+                    result = alias_result
+                elif parts:
+                    tasks = [(label, scope, text) for label, text in parts]
+                    result = await self._answer_parts(tasks, web_mode, deadline, comparing=False)
+                else:
+                    result = await self._with_fallback(scope, query, web_mode)
                 result.setdefault("entry", scope.name)
                 if candidates and result.get("refused"):
                     result.setdefault("candidates", list(candidates))
@@ -177,7 +260,8 @@ class GroundedRagService(RagService):
                     result["context_id"] = effective_id
                 if self.contexts is not None:
                     if effective_id:
-                        await self.contexts.record(effective_id, question, result)
+                        saved = dict(result, _followup_labels=labels) if labels else result
+                        await self.contexts.record(effective_id, question, saved)
                         if stored is not None and scope.name != stored.name and hasattr(self.contexts, "update_scope"):
                             await self.contexts.update_scope(effective_id, scope)
                     else:
@@ -187,14 +271,69 @@ class GroundedRagService(RagService):
                             effective_id = None
                         if effective_id:
                             result["context_id"] = effective_id
-                            await self.contexts.record(effective_id, question, result)
+                            saved = dict(result, _followup_labels=labels) if labels else result
+                            await self.contexts.record(effective_id, question, saved)
                 return result
         except (ContextExpired, InvalidParam):
             raise
         except (TimeoutError, httpx.TimeoutException) as exc:
             raise QaTimeout() from exc
 
-    async def answer_scope(self, scope, question):
+    async def _answer_parts(self, tasks, web_mode, deadline, *, comparing):
+        rows = []
+        for label, scope, query in tasks:
+            try:
+                part = await self._with_fallback(scope, query, web_mode, extract_only=True)
+            except (QaTimeout, RagUnavailable, httpx.TimeoutException):
+                part = {}
+            rows.append((label, part))
+        fallback = combine(rows, comparing=comparing)
+        if self.mode == "course-llm":
+            return await synthesize(self.llm, tasks, rows, fallback, deadline=deadline)
+        return fallback
+
+    async def _with_fallback(self, scope, question, web_mode, extract_only=False):
+        topic = None
+        if self.mode == "course-llm" and web_mode != "off" and self.coordinator is not None:
+            topic = herb_topic(scope, question, self.coordinator)
+        if (requested_fields(question) == ["appearance"] and
+                not any(word in question for word in ("古籍", "古代", "古人", "古书", "原文", "《", "历代", "配伍"))):
+            local = graph_appearance(self.coordinator, scope.name)
+            if local:
+                return local
+            if topic:
+                remote = await supplement(topic)
+                return remote if remote["refused"] else self._web_answer(remote)
+            result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
+            result["answer"] = "本地图谱缺少可核对的药材性状资料。"
+            return result
+        retriever = getattr(self.coordinator, "retriever", None)
+        # The coordinator expands classical entry variants before searching.
+        no_local = not scope.herb_id and retriever is None
+        remote = None
+        if topic and web_mode == "on" and not scope.herb_id:
+            remote = await supplement(topic)
+            if not remote["refused"]:
+                return self._web_answer(remote)
+        if no_local:
+            result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
+        elif extract_only:
+            result = await self.answer_scope(scope, question, extract_only=True)
+        else:
+            result = await self.answer_scope(scope, question)
+        if not topic or not result.get("refused") or result.get("reason") not in {
+            "EVIDENCE_NOT_FOUND", "ENTRY_REQUIRED", "MAPPING_REQUIRED"
+        }:
+            return result
+        if remote is None:
+            remote = await supplement(topic)
+        return remote if remote["refused"] else self._web_answer(remote)
+
+    @staticmethod
+    def _web_answer(remote):
+        return dict(remote, answer="联网资料概述（非本地图谱）\n" + remote["answer"])
+
+    async def answer_scope(self, scope, question, *, extract_only=False):
         resolve_scope = getattr(self.coordinator, "resolve_scope", None)
         if resolve_scope is not None:
             scope = await resolve_scope(scope)
@@ -255,50 +394,46 @@ class GroundedRagService(RagService):
             return result
         if data["preview"] or not sufficient(records, decision, records):
             return refusal(route, "EVIDENCE_NOT_FOUND")
-        try:
-            if self.mode == "local":
-                raw = excerpts(question, records, decision)
-                degraded_reasons.append("llm_local_excerpts")
-            else:
-                try:
-                    # 关闭推理模式：推理 tokens 会耗尽 max_tokens 导致正文为空
-                    # （实测 finish=length）；正文仍由 validate() 截断到 450 字。
-                    raw = await self.llm.chat(messages(question, scope, records),
-                                              temperature=0.0, max_tokens=4000,
-                                              disable_thinking=True)
-                    if not _has_paragraphs(raw):
-                        # 空返回/非 JSON：用紧凑证据重试一次（更少条数、更短前缀）
-                        _kgs = [dict(r, text=(r.get("text") or "")[:180]) for r in records if r.get("source_type") == "KG"][:3]
-                        _vecs = [dict(r, text=(r.get("text") or "")[:180]) for r in records if r.get("source_type") == "VECTOR"][:3]
-                        compact = []
-                        for _a, _b in zip(_kgs, _vecs):
-                            compact.extend((_a, _b))
-                        compact.extend(_kgs[len(_vecs):] if len(_kgs) > len(_vecs) else _vecs[len(_kgs):])
-                        compact = compact or [dict(r, text=(r.get("text") or "")[:180]) for r in records[:6]]
-                        raw2 = await self.llm.chat(messages(question, scope, compact),
-                                                   temperature=0.0, max_tokens=4000,
-                                                   disable_thinking=True)
-                        if _has_paragraphs(raw2):
-                            raw = raw2
-                            # 校验时按紧凑记录验引文（前缀仍是原文子串）
-                            records = compact
-                            degraded_reasons.append("llm_compact_retry")
-                except (RuntimeError, httpx.HTTPError, KeyError, IndexError,
-                        TypeError, ValueError, TimeoutError):
-                    # 模型不可用（无密钥/未配置/上游故障/超时）时回落本地摘录，
-                    # 保留 local 模式作为离线兜底，而不是整单 503。
-                    raw = excerpts(question, records, decision)
-                    degraded_reasons.append("llm_unavailable_local_excerpts")
-                    if not _has_paragraphs(raw):
-                        raise RagUnavailable()
-        except httpx.TimeoutException as exc:
+        # A retry has its own source numbering. Keep full evidence for fallback and cautions.
+        validation_records = records
+        generated = self.mode != "local" and not extract_only
+        if not generated:
             raw = excerpts(question, records, decision)
-            degraded_reasons.append("llm_timeout_local_excerpts")
-            if not _has_paragraphs(raw):
-                raise QaTimeout() from exc
+            degraded_reasons.append("llm_local_excerpts")
+        else:
+            try:
+                raw = await self.llm.chat(messages(question, scope, records),
+                                          temperature=0.0, max_tokens=4000,
+                                          disable_thinking=True)
+                if not _has_paragraphs(raw):
+                    # 空返回/非 JSON：用紧凑证据重试一次（更少条数、更短前缀）
+                    _kgs = [dict(r, text=(r.get("text") or "")[:180]) for r in records if r.get("source_type") == "KG"][:3]
+                    _vecs = [dict(r, text=(r.get("text") or "")[:180]) for r in records if r.get("source_type") == "VECTOR"][:3]
+                    compact = []
+                    for _a, _b in zip(_kgs, _vecs):
+                        compact.extend((_a, _b))
+                    compact.extend(_kgs[len(_vecs):] if len(_kgs) > len(_vecs) else _vecs[len(_kgs):])
+                    compact = compact or [dict(r, text=(r.get("text") or "")[:180]) for r in records[:6]]
+                    raw2 = await self.llm.chat(messages(question, scope, compact),
+                                               temperature=0.0, max_tokens=4000,
+                                               disable_thinking=True)
+                    if _has_paragraphs(raw2):
+                        raw = raw2
+                        # 校验时按紧凑记录验引文（前缀仍是原文子串）
+                        validation_records = compact
+                        degraded_reasons.append("llm_compact_retry")
+            except (RuntimeError, httpx.HTTPError, KeyError, IndexError,
+                    TypeError, ValueError, TimeoutError) as exc:
+                generated = False
+                raw = excerpts(question, records, decision)
+                timed_out = isinstance(exc, (httpx.TimeoutException, TimeoutError))
+                degraded_reasons.append("llm_timeout_local_excerpts" if timed_out else "llm_unavailable_local_excerpts")
+                if not _has_paragraphs(raw):
+                    if timed_out:
+                        raise QaTimeout() from exc
+                    raise RagUnavailable() from exc
         try:
-            generated = not any("local_excerpts" in reason for reason in degraded_reasons)
-            answer, citations = validate(raw, records, decision, generated=generated)
+            answer, citations = validate(raw, validation_records, decision, generated=generated)
         except (ValueError, TypeError) as exc:
             if self.diagnostic is not None:
                 # Never print raw model output or validation payloads.
@@ -306,7 +441,7 @@ class GroundedRagService(RagService):
                 self.diagnostic(reason, len(records))
             # 大模型优先模式下校验失败（引文改写、超长等）回落本地摘录兜底；
             # strict 模式保持原有拒答语义。
-            if self.mode in ("course-llm", "local"):
+            if generated and self.mode == "course-llm":
                 try:
                     answer, citations = validate(
                         excerpts(question, records, decision), records, decision, generated=False
