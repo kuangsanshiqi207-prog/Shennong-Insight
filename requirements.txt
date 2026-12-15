@@ -1,37 +1,32 @@
-# 项目要求 Python >= 3.11（当前用 3.13，见 .python-version）
+# 项目要求 Python >= 3.11（当前用 3.13）
 # 安装：py -3.13 -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 
 # ---- 运行期必需 ----
 fastapi>=0.115
 uvicorn[standard]>=0.30
-pydantic>=2.7
+pydantic>=2.8.0          # 2.7.x 不支持 3.13，必须 >=2.8.0
 PyJWT>=2.8
-numpy>=1.26
-pillow>=10.0
-python-multipart>=0.0.9  # FastAPI 文件/表单上传
+numpy>=2.0               # 1.26.x 无 cp313 wheel，必须 >=2.0
+pillow>=10.4.0           # 10.4.0 起提供 cp313 wheel
+python-multipart>=0.0.9
 
-# ---- 可选：真模型 / 真存储（mock 模式不需要） ----
-onnxruntime>=1.18        # 真 ONNX 推理（缺模型文件时自动降级桩推理，不阻断启动）
-sqlalchemy[asyncio]>=2.0  # models/ 表映射 + 异步会话（含 greenlet）
-# asyncpg>=0.29            # PostgreSQL 异步驱动（repositories 接入后再启用）
-# pgvector>=0.2            # 向量列
-redis>=5.0                # 会话上下文 / 限流 / 黑名单（integration/redis.py）
-# neo4j>=5.20              # 图谱
-httpx>=0.27               # LLM 客户端（integration/llm.py）
+# ---- 可选：真模型 / 真存储 ----
+onnxruntime>=1.20        # 1.20.0 起支持 3.13
+sqlalchemy[asyncio]>=2.0.36  # >=2.0.36 修复 3.13 typing 问题
+redis>=5.0
+httpx>=0.27
 
-# ---- 课程版 RAG（向量编码器可选） ----
-# 仅做语料清洗、切片、校验时使用 Python 标准库。SQLite 使用内置 sqlite3。
-# 本地检索复用上面的 numpy，无需部署 PostgreSQL、pgvector 或 Redis。
-# 保留 redis 和 sqlalchemy 供其他模块导入。模型权重与 API 密钥不入库。
-rank-bm25==0.2.2  # 无 BGE 模型也能检索已提交的古籍片段
-# BGE 向量检索（可选完整功能）：缺失时自动降级 BM25；SN_BGE_DIR 可指向已有模型目录
-torch>=2.2 ; sys_platform != "darwin"
-transformers>=4.40
-huggingface-hub>=0.23  # 首次自动下载 BAAI/bge-base-zh-v1.5 到 models/（可用 SN_BGE_DOWNLOAD=0 关闭）
+# ---- 课程版 RAG ----
+rank-bm25==0.2.2
+
+# torch 2.2 最高只到 3.12；3.13 需要 2.7+
+torch>=2.7.0 ; sys_platform != "darwin"
+transformers>=4.52.0    # 旧版 4.40 依赖的 tokenizers 0.19.x 无 cp313 wheel
+huggingface-hub>=0.23
 
 # ---- 开发与测试 ----
 pytest>=8.0
 pytest-asyncio>=0.23
 ruff>=0.5
 
-pywin32>=306; sys_platform == "win32"  # Windows 凭据管理器
+pywin32>=308 ; sys_platform == "win32"  # 308 修复了 3.13 下的 Pythonwin 问题

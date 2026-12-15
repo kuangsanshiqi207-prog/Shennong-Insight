@@ -28,7 +28,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import threading
 
 from app.core.config import settings
@@ -40,7 +39,7 @@ from app.core.config.kg import (
     PRAGMAS,
     PREDICATES,
 )
-from app.integration.sqlite import connect as _sqlite_connect
+from app.integration.sqlite import Connection, Row, connect as _sqlite_connect
 
 # ---------------- 连接参数 ----------------
 # 路径 / 超时 / PRAGMA 与结构约定（谓词、节点类型、可编辑字段）统一在
@@ -74,7 +73,7 @@ def is_available(path: str | None = None) -> bool:
     return os.path.exists(path or db_path())
 
 
-def connect(path: str | None = None) -> sqlite3.Connection:
+def connect(path: str | None = None) -> Connection:
     """建立一条新连接并应用 PRAGMA（不做缓存）。"""
     target = path or db_path()
     parent = os.path.dirname(os.path.abspath(target))
@@ -83,13 +82,13 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     return _sqlite_connect(
         target,
         timeout=timeout_seconds(),
-        row_factory=sqlite3.Row,
+        row_factory=Row,
         check_same_thread=False,
         pragmas=PRAGMAS,
     )
 
 
-def thread_conn(path: str | None = None) -> sqlite3.Connection:
+def thread_conn(path: str | None = None) -> Connection:
     """当前线程的连接（首次调用时建立并缓存）。"""
     conn = getattr(_local, "conn", None)
     if conn is None:

@@ -1,4 +1,8 @@
-"""QA-only SQLite adapter, sharing ownership and expiry checks with recognition."""
+"""QA-only SQLite adapter, sharing ownership and expiry checks with recognition.
+
+SQL 已收口到 app/repositories/context_store.py；本文件只做编排：
+把快照迁移、历史流式重建、原子写入组合进单事务。
+"""
 
 import json
 import time
@@ -6,34 +10,26 @@ from contextlib import closing
 from dataclasses import asdict
 
 from app.core.exceptions import ContextExpired
+from app.repositories import context_store as ctx_repo
 from app.services.context.scope import Scope
 
 from ..understanding.comparison import comparison
 from .memory import SessionState
 
-_SCHEMA = """CREATE TABLE IF NOT EXISTS rag_session_state (
-    context_id TEXT PRIMARY KEY, history_id INTEGER NOT NULL, body TEXT NOT NULL
-)"""
-
 
 def _open_state(db, contexts, uid, coordinator=None):
-    row = contexts._get(db, uid)
+    row = ctx_repo.fetch_scope(db, uid, contexts.session_id, time.time())
     if not row:
         raise ContextExpired()
     scope = json.loads(row[0])
     scope["entries"] = tuple(scope["entries"])
-    snapshot = db.execute(
-        "SELECT history_id, body FROM rag_session_state WHERE context_id=?", (uid,)
-    ).fetchone()
+    snapshot = ctx_repo.fetch_session_state(db, uid)
     if snapshot:
         revision, body = snapshot
         return Scope(**scope), SessionState.restore(json.loads(body)), revision
     # First access to a pre-migration session. Stream rows instead of materializing all answers.
     memory, revision = SessionState(), 0
-    for row_id, question, result in db.execute(
-        "SELECT id, question, result FROM rag_history WHERE context_id=? ORDER BY id",
-        (uid,),
-    ):
+    for row_id, question, result in ctx_repo.stream_history(db, uid):
         revision = row_id
         data = json.loads(result)
         if (
@@ -52,7 +48,7 @@ def _open_state(db, contexts, uid, coordinator=None):
 
 def load_state(contexts, uid, coordinator=None):
     with closing(contexts._open()) as db, db:
-        db.execute(_SCHEMA)
+        ctx_repo.ensure_session_state_schema(db)
         db.execute("BEGIN")
         return _open_state(db, contexts, uid, coordinator)
 
@@ -61,26 +57,19 @@ def commit_turn(contexts, uid, question, result, target, memory, revision):
     """Atomically append the original turn, advance the snapshot and sync shared scope."""
     with closing(contexts._open()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        if not contexts._get(db, uid):
+        if not ctx_repo.fetch_scope(db, uid, contexts.session_id, time.time()):
             raise ContextExpired()
-        db.execute(_SCHEMA)
-        latest = db.execute(
-            "SELECT history_id FROM rag_session_state WHERE context_id=?", (uid,)
-        ).fetchone()
+        ctx_repo.ensure_session_state_schema(db)
+        latest = ctx_repo.fetch_session_state(db, uid)
         if latest and latest[0] != revision:
             # A concurrently completed turn must not disappear from the entity history.
             _, memory, _ = _open_state(db, contexts, uid)
         memory.advance(question, result)
-        cursor = db.execute(
-            "INSERT INTO rag_history(context_id,question,result,created) VALUES(?,?,?,?)",
-            (uid, question, json.dumps(result, ensure_ascii=False), time.time()),
+        cursor = ctx_repo.insert_history(
+            db, uid, question, json.dumps(result, ensure_ascii=False), time.time()
         )
-        db.execute(
-            "INSERT OR REPLACE INTO rag_session_state(context_id,history_id,body) VALUES(?,?,?)",
-            (uid, cursor.lastrowid, json.dumps(memory.dump(), ensure_ascii=False)),
+        ctx_repo.upsert_session_state(
+            db, uid, cursor.lastrowid, json.dumps(memory.dump(), ensure_ascii=False)
         )
         if target is not None:
-            db.execute(
-                "UPDATE rag_context SET scope=? WHERE id=? AND owner=?",
-                (json.dumps(asdict(target)), uid, contexts.session_id),
-            )
+            ctx_repo.update_scope(db, uid, contexts.session_id, json.dumps(asdict(target)))

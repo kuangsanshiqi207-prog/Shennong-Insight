@@ -3,9 +3,6 @@
 import asyncio
 import json
 import re
-import sqlite3
-import time
-from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,6 +20,8 @@ from app.core.config.rag import (
     WEB_TITLE_MAX_CHARS,
 )
 from app.core.deepseek_key import BASE
+from app.integration.sqlite import Error
+from app.repositories import web_cache
 
 from ..evidence.pool import WEB_PREFIX
 from ..observability.trace import step
@@ -327,36 +326,14 @@ def reserve(topic, result=None):
     """Atomic daily quota; cache only public topics and verified source links."""
     path = Path(settings.context_data_dir) / "qa_web.sqlite3"
     path.parent.mkdir(parents=True, exist_ok=True)
-    now = int(time.time())
-    with closing(sqlite3.connect(path, timeout=1)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS cache(topic TEXT PRIMARY KEY, updated INTEGER, body TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS quota(day INTEGER PRIMARY KEY, count INTEGER)"
-        )
-        if result is not None:
-            db.execute(
-                "INSERT OR REPLACE INTO cache VALUES(?,?,?)",
-                (topic, now, json.dumps(result)),
-            )
-            return
-        hit = db.execute(
-            "SELECT body FROM cache WHERE topic=? AND updated>?", (topic, now - WEB_CACHE_TTL_S)
-        ).fetchone()
-        if hit:
-            return json.loads(hit[0])
-        day = (now + WEB_DAILY_TZ_OFFSET_S) // 86400
-        limit = settings.web_daily_limit
-        if limit == 0:
-            return None
-        db.execute("INSERT OR IGNORE INTO quota VALUES(?,0)", (day,))
-        if not db.execute(
-            "UPDATE quota SET count=count+1 WHERE day=? AND count<?", (day, limit)
-        ).rowcount:
-            return "limit"
-    return None
+    return web_cache.reserve(
+        path,
+        topic,
+        result,
+        cache_ttl=WEB_CACHE_TTL_S,
+        tz_offset=WEB_DAILY_TZ_OFFSET_S,
+        daily_limit=settings.web_daily_limit,
+    )
 
 
 async def search(topic):
@@ -429,7 +406,7 @@ async def _search(topic):
     except (
         httpx.HTTPError,
         OSError,
-        sqlite3.Error,
+        Error,
         ValueError,
         TypeError,
         KeyError,
