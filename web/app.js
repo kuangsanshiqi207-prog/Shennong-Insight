@@ -776,14 +776,6 @@ function renderRecognizeResult(json) {
 /* ---------- 问答 ---------- */
 const qaHistory = document.getElementById("qaHistory");
 const qaInput = document.getElementById("qaInput");
-const qaWebMode = document.getElementById("qaWebMode");
-qaWebMode.onchange = () => {
-  document.getElementById("qaWebHint").textContent = {
-    off: "不使用网页搜索，仍可调用大模型",
-    auto: "仅支持部分公开科普主题，联网消耗模型额度",
-    on: "仅对支持的科普主题请求联网，按 Token 计费",
-  }[qaWebMode.value];
-};
 document.getElementById("qaSend").addEventListener("click", askQuestion);
 qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) askQuestion(); });
 
@@ -1218,7 +1210,6 @@ function renderQaRecogMsg(turn, thread) {
 
 async function askQuestion() {
   const q = qaInput.value.trim();
-  const webMode = qaWebMode.value;
   const key = active;
   const origin = threads.get(key);
   const files = photoDrafts.get(origin) || [];
@@ -1280,7 +1271,7 @@ async function askQuestion() {
     if (!turn) {
       const res = await apiPost("/qa", {
         question: q, context_id: context || undefined, entry: entry || undefined,
-        web_mode: files.length ? "off" : webMode,
+        web_mode: files.length ? "off" : "auto",
       });
       if (threads.get(key) !== origin) return;
       const data = res.data || res;
@@ -1294,10 +1285,7 @@ async function askQuestion() {
       const sources = (data.citations || []).map((c, i) =>
         typeof c === "string" ? c : "[" + (i + 1) + "] 《" + c.title + "》" + c.section + "\n" + c.snippet);
       let answer = (identification ? identification + "\n" : "") + (data.answer || "（无回答）");
-      if (webMode === "on" && !data.source_types?.includes("WEB") && !data.degraded_reasons?.some(r => r.startsWith("web_"))) {
-        answer += files.length ? "\n\n图片问答不使用网页搜索。" : "\n\n本轮未使用联网资料。";
-      }
-      if ((data.candidates || []).length) answer += "\n可能指：" + data.candidates.join("、") + "（请在问题中写明药名）";
+      if (data.candidates?.length && !data.candidates.every(name => answer.includes(name))) answer += "\n可能指：" + data.candidates.join("、") + "（请在问题中写明药名）";
       turn = {q: label, answer, sourceTypes: data.source_types || [],
               sourceLinks: (data.citations || []).map(c => c.url), cite: sources.join("\n\n")};
       if (["KG","VECTOR","HYBRID","WEB"].includes(data.route) && data.citations?.length && !data.refused) {

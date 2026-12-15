@@ -4,12 +4,12 @@ import json
 import os
 import tempfile
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 
 from app.schemas.qa import Answer, AskRequest
-from app.services.rag import web_search as web
+from app.services.rag.search import web_search as web
 from app.services.rag.service import GroundedRagService
 
 
@@ -76,11 +76,11 @@ async def run(folder):
         with patch.object(web, "search", return_value="unverified"):
             assert (await ask("什么是中药饮片", "auto")).reason == "WEB_UNVERIFIED"
         from app.services.kg.service import get_service
-        from app.services.rag.coordinator import RetrievalCoordinator
+        from app.services.rag.search.coordinator import RetrievalCoordinator
         service.coordinator = RetrievalCoordinator(get_service(), None)
         sample = "黄芪的功效为模拟测试字段。"
         with (patch.dict(message, {"content": sample}), patch.dict(ref, {"end_index": len(sample)}),
-              patch.dict(os.environ, SN_WEB_DAILY_LIMIT="4")):
+              patch.dict(os.environ, SN_WEB_DAILY_LIMIT="6")):
             one = await ask("黄芪有什么功效", "auto")
             assert one.entry == "黄芪" and one.route == "WEB" and sample in one.answer, one
             both = await ask("人参和黄芪的功效", "auto")
@@ -89,8 +89,9 @@ async def run(folder):
             assert len(calls) == 3
             assert (await ask("黄芪的剂量", "on")).refused
             assert (await ask("黄芪有什么功效", "off")).refused
-            assert (await ask("古籍中黄芪的记载", "auto")).refused
-            assert len(calls) == 3
+            # A general efficacy summary must not masquerade as a classical reference.
+            assert (await ask("古籍中黄芪的记载", "auto")).reason == "WEB_UNVERIFIED"
+            assert len(calls) == 4
             with patch.dict(message, {"content": sample.replace("黄芪", "人参")}):
                 assert (await ask("黄芪的别名", "auto")).refused
             with patch.object(web, "search", return_value="timeout") as search:
@@ -100,6 +101,51 @@ async def run(folder):
             with patch.object(web, "search", return_value="timeout") as search:
                 assert (await ask("人参的功效", "auto")).route == "KG"
                 search.assert_not_awaited()
+        with patch.dict(os.environ, SN_WEB_DAILY_LIMIT="0"):
+            for q, summary in [
+                ("《本草纲目》中黄芪的禁忌", "《本草纲目》中黄芪禁忌的模拟文献概述。"),
+                ("黄芪的采收", "黄芪的采收模拟资料。"),
+                ("黄芪如何贮藏", "黄芪的贮藏模拟资料。"),
+            ]:
+                before = len(calls)
+                with patch.dict(message, content=summary), patch.dict(ref, end_index=len(summary)):
+                    assert (await ask(q, "off")).refused
+                    remote = await ask(q, "auto")
+                    assert remote.route == "WEB" and summary in remote.answer, remote
+                    assert remote.citations[0].url == url
+                    assert (await ask(q, "auto")).route == "WEB"
+                    assert len(calls) == before + 1
+                if "《" in q:
+                    assert "未核对古籍原文" in remote.answer
+            wrong = "《本草纲目》中黄芪禁忌的模拟文献概述。"
+            with patch.dict(message, content=wrong), patch.dict(ref, end_index=len(wrong)):
+                assert (await ask("《汤液本草》中黄芪的禁忌", "auto")).reason == "WEB_UNVERIFIED"
+            from app.core.exceptions import QaTimeout
+            from app.services.context.scope import Scope
+            scope = Scope("人参", "test", ("人参",))
+            summary = "人参的贮藏模拟资料。"
+            with (patch("app.services.rag.service.answer_local", side_effect=QaTimeout()),
+                  patch.dict(message, content=summary), patch.dict(ref, end_index=len(summary))):
+                assert (await service.answer_scope(scope, "人参的贮藏", web_mode="auto"))["route"] == "WEB"
+            with patch.object(web, "search") as search:
+                assert (await web.supplement("测试", deadline=0))["reason"] == "WEB_TIMEOUT"
+                search.assert_not_awaited()
+            local_book = dict(doc_id="one", chunk_id="a", title="本草纲目", section="甘草",
+                              text="【气味】甘，平。", license="授权")
+            async def book_lookup(query, *, book, **kw):
+                return [local_book] if book == "本草纲目" else []
+            summary = "《汤液本草》中甘草的性味为模拟字段。"
+            topic_q = "《本草纲目》和《汤液本草》中甘草的性味"
+            with (patch.object(service.coordinator, "retriever", SimpleNamespace(search=book_lookup)),
+                  patch.dict(message, content=summary), patch.dict(ref, end_index=len(summary))):
+                both = await ask(topic_q, "auto")
+                assert both.source_types == ["VECTOR", "WEB"] and both.reason == "PARTIAL", both
+                assert "[1]" in both.answer and "[2]" in both.answer and "未核对古籍原文" in both.answer
+                prompt = calls[-1]["messages"][0]["content"]
+                assert "《汤液本草》" in prompt and "《本草纲目》" not in prompt
+                with patch.object(web, "search", AsyncMock(return_value="timeout")):
+                    partial = await ask(topic_q, "auto")
+                    assert partial.source_types == ["VECTOR"] and not partial.refused and "超时" in partial.answer
         with patch.dict(os.environ, SN_WEB_DAILY_LIMIT="10"):
             sample = "甘草的性状为模拟圆柱形，表面红棕色。"
             with patch.dict(message, {"content": sample}), patch.dict(ref, {"end_index": len(sample)}):
@@ -110,8 +156,9 @@ async def run(folder):
                 dry = await ask("药材圆柱形，红棕色，有纵皱纹", "auto")
                 assert dry.matches == ["甘草"] and dry.route == "TEXT_ID" and not dry.entry, dry
                 assert dry.source_types == ["WEB"]
-                from app.services.context.store import LocalContexts
                 from pathlib import Path
+
+                from app.services.context.store import LocalContexts
                 service.contexts = LocalContexts(Path(folder) / "traits.sqlite3", "test")
                 first = await service.ask(question="药材圆柱形，红棕色", web_mode="auto")
                 follow = await service.ask(first["context_id"], "有纵皱纹", web_mode="auto")

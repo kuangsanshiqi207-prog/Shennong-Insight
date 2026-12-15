@@ -391,9 +391,6 @@ body {
 .qa-msg .cite { display: block; font-size: 12px; color: #999; margin-top: 6px; }
 
 .qa-input-row { display: flex; gap: 10px; }
-.qa-web-mode { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; font-size:13px; color:#54645d; }
-.qa-web-mode small { font-size:12px; color:#766d64; }
-#qaWebMode { color:#176356; border:1px solid #bedcd1; border-radius:8px; background:#f4fbf8; padding:5px 8px; }
 #qaAttach {
   flex: none; width: 44px; display: grid; place-items: center; cursor: pointer;
   border: 1px solid #e6d8ca; border-radius: 12px; background: #fff8f0; color: #994416;
