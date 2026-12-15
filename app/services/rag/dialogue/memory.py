@@ -87,9 +87,11 @@ class SessionState:
             self.pending and self.pending.kind == "referent"
         ):
             return
-        self.group_active = False
         if result.get("refused") or self.route not in EVIDENCE_ROUTES:
+            # A failed turn must not erase the active subject/group:
+            # “之前两味是什么” after a refused turn still refers to it.
             return
+        self.group_active = False
         names = result.get("matches") or (
             [result["entry"]] if result.get("entry") else []
         )

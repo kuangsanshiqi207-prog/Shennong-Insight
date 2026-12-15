@@ -17,6 +17,18 @@ def joined(names):
     return "、".join(names[:-1]) + "和" + names[-1] if len(names) > 1 else names[0]
 
 
+def _with_tail(names, tail):
+    """Attach a follow-up tail (“是什么”/“的性味呢”) to resolved herb name(s)."""
+    tail = (tail or "").strip()
+    bare = tail[1:] if tail.startswith("的") else tail
+    labels = bare_fields(bare)
+    if labels:
+        return joined(names) + "的" + "、".join(labels)
+    if not bare or re.fullmatch(r"(?:是)?(?:什么|啥|呢|呀|啊|吗|怎么样|如何)+", bare):
+        return joined(names) + "的介绍"
+    return joined(names) + tail
+
+
 _META_RECALL = re.compile(
     r"(?:我|咱们)?(?:刚才|上次|前面|之前|刚刚|上一轮|上一次|刚才的)?(?:我)?"
     r"问(?:了|的是|的|过|在)?(?:是)?"
@@ -84,27 +96,61 @@ def resolve_reference(turn, question, coordinator, pending):
     if meta_names:
         return joined(meta_names)
 
-    prior = re.fullmatch(r"(上上|上)(?:一个|一味|个|味)(?:药材|中药|药)?(.*)", text)
-    if prior:
+    # “上一味/上一轮/之前两味/前两味/上次问的两味…”：历史组指代。
+    # history 是最近在前；depth=1 的“上一”在只有当前组时指向当前组本身
+    #（用户常在单组语境下这样问，如对比后问“上一味药材是什么”）。
+    prior = re.fullmatch(
+        r"(?:那么|那)?"
+        r"(上上|上一轮|上一次|之前|前面|此前|刚才|刚刚|上次|上|前)"
+        r"(?:问的|问了的|的那|的|那)?"
+        r"(一味|一个|两味|二味|几味|两|二|个|味)?"
+        r"(?:药材|中药|药材|中药|药)?"
+        r"(.*)",
+        text,
+    )
+    # Require a quantifier (or round marker 上一轮/上一次) or an explicit
+    # field/question tail, so ordinary words starting with 上/前
+    # (上火, 前列腺…) never match. Bare 前/上 without a quantifier is not
+    # a history reference.
+    _tail = prior[3] if prior else ""
+    _is_prior = bool(prior) and (
+        prior[2]
+        or prior[1] in {"上一轮", "上一次", "上上"}
+        or (
+            prior[1] in {"之前", "前面", "此前", "刚才", "刚刚", "上次", "上"}
+            and (
+                bare_fields((_tail or "").lstrip("的"))
+                or re.match(
+                    r"(?:的)?(?:是)?(?:什么|啥|呢|吗|怎么样|如何|性味|功效|归经|主治|区别|介绍|别名|禁忌|毒性)",
+                    _tail or "",
+                )
+            )
+        )
+    )
+    if _is_prior:
         groups = turn.memory.history
-        depth = len(prior[1])
-        if depth >= len(groups):
-            # Photo-recognition contexts carry only the identified herb as
-            # scope and no QA history, so “上一味药” has no earlier group:
-            # fall back to the recognised (stored) herb itself.
-            stored = turn.stored
-            if (
-                depth == 1
-                and stored
-                and stored.name
-                and (not groups or stored.confidence is not None)
-            ):
-                return stored.name + (prior[2] or "的介绍")
-            return None
-        names = groups[depth].names
-        # “上一味” when the recognised herb IS the current group would repeat
-        # the same subject; that is only acceptable as the recognition fallback.
-        return joined(names) + (prior[2] or "的介绍")
+        marker, quant, tail = prior[1], prior[2] or "", prior[3] or ""
+        if groups:
+            wanted_multi = quant in {"两味", "二味", "两", "二", "几味"}
+            if marker == "上上":
+                # “上上一味”越过最近两组，取第三组（与旧 depth 语义一致）。
+                names = groups[2].names if len(groups) > 2 else []
+            elif wanted_multi:
+                names = next(
+                    (g.names for g in groups if len(g.names) > 1), groups[0].names
+                )
+            elif quant:
+                # 单数量词：多组时指上一组，单组时指该组本身
+                #（如对比组后问“上一味药材是什么”）。
+                names = groups[1].names if len(groups) > 1 else groups[0].names
+            else:
+                names = groups[0].names
+            if names:
+                return _with_tail(names, tail)
+        stored = turn.stored
+        if stored and stored.name and (not groups or stored.confidence is not None):
+            return _with_tail([stored.name], tail)
+        return None
 
     slot = re.fullmatch(r"(第[一二三123](?:个|味|种|项)(?:药材|药)?)(.*)", text)
     if slot and (group or pending):
@@ -137,9 +183,12 @@ def resolve_reference(turn, question, coordinator, pending):
             labels = bare_fields(tail.removeprefix("的"))
             if labels:
                 return joined(group) + "的" + "、".join(labels)
-            if not tail.strip("呢怎么样如何 "):
+            if not tail.strip("呢怎么样如何 ") or re.fullmatch(
+                r"(?:是)?(?:什么|啥|哪个|哪味|哪种)(?:药材|中药|药)?(?:呢|呀|啊|吗)?",
+                tail.strip(" ？?。！!"),
+            ):
                 return joined(group) + "的介绍"
-            return joined(group) + tail
+            return _with_tail(group, tail)
         mid = re.search(r"(?:它们|他们|她们)", text)
         if mid and first_mention(question, build_index(coordinator)) is None:
             return text[: mid.start()] + joined(group) + text[mid.end() :]

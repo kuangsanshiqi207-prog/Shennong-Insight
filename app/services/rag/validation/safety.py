@@ -67,8 +67,11 @@ _SYMPTOM = (
 # A concrete amount of drug — “每天吃几克”, “多少克”, “3g”. A bare topic word
 # such as “剂量” is handled separately below.
 _AMOUNT = re.compile(
-    r"(?:多少|几|多少克|几克|每(?:天|日)|每天|每日|日服|每服|一次|每次)"
-    r".{0,6}(?:克|钱|毫克|mg|g\b|两|斤|毫升|ml|天|周|次|剂|片|丸)"
+    # Explicit quantity words only: “上一次问的两味” must not read “一次…两”
+    # as a per-dose amount, and bare “两” must not fire before 味/种/个.
+    r"(?:多少|几).{0,6}(?:克|钱|毫克|mg|g\b|两(?![味种个])|斤|毫升|ml|天|周|次|剂|片|丸)"
+    r"|(?:每天|每日|每服|日服|每次|一回).{0,6}(?:克|毫克|mg|ml|毫升|钱)"
+    r"|(?<!上)一次.{0,6}(?:克|毫克|mg|ml|毫升|钱)"
     r"|[0-9零〇一二两三四五六七八九十]+(?:[.至~\-][0-9]+)?"
     r"(?:毫克|千克|克|钱|两|斤|升|毫升|mg|ml|g\b)"
     r"|用几[克钱]|吃几[克钱天次]|服几[克钱天次]"

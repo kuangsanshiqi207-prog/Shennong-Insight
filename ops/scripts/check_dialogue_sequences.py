@@ -116,6 +116,22 @@ async def main():
         ("我问了什么药材", {"route": "CHAT", "exact": "甘草。"}),
     ])
 
+    # 8. 截图原顺序：对比 → 元回忆 → 上一味/之前两味/它们是什么（均指上一对比组）
+    await run_sequence(qa, "截图指代序列", [
+        ("甘草和人参的性味区别", {"contains": ["甘草", "人参"]}),
+        ("我问了什么", {"route": "CHAT", "exact": "甘草和人参。"}),
+        ("上一味药材是什么", {"contains": ["甘草", "人参"], "refused": False}),
+        ("之前两味是什么", {"contains": ["甘草", "人参"], "refused": False}),
+        ("前两味药是什么", {"contains": ["甘草", "人参"], "refused": False}),
+        ("之前那两味是什么", {"contains": ["甘草", "人参"], "refused": False}),
+        ("上一次问的两味是什么", {"contains": ["甘草", "人参"], "refused": False, "not_contains": ["不能提供诊断"]}),
+        ("它们是什么", {"contains": ["甘草", "人参"], "refused": False}),
+        ("上一味的性味呢", {"contains": ["甘", "平"], "refused": False}),
+        ("之前两味的性味呢", {"contains": ["甘草", "人参"], "refused": False}),
+        # 普通词不误匹配：上火/前列腺不应被当作“上一味/前两味”指代
+        ("前列腺是什么", {"not_contains": ["甘、微苦"], "refused": True}),
+    ])
+
     print("\nALL SEQUENCES PASS")
 
 
