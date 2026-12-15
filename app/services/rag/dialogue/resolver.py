@@ -89,7 +89,33 @@ def resolve_reference(turn, question, coordinator, pending):
 
     if slot and (not slot[2] or bare_fields(slot[2].removeprefix("的"))):
         return None
+    _PRONOUN = (
+        r"(?:它们|他们|她们|它|他|她|这味药材|这味药|那味药材|那味药|这味|那味|"
+        r"这种药|那种药|这个药|那个药|这个|那个|此药|该药)"
+    )
     if group:
+        # Plural/bare follow-ups about the whole group: “它们的性味呢”,
+        # “它们有什么区别？”, “那它们呢”, “介绍一下它们”.
+        if re.fullmatch(
+            r"(?:那么|那)?(?:它们|他们|她们|这两味药材|这两味药|这两种药|这几味药|两者|二者)(?:呢|怎么样|如何)?",
+            text,
+        ):
+            return joined(group) + "的介绍"
+        plural = re.match(
+            r"^(?:那么|那)?(?:它们|他们|她们|这两味药材|这两味药|这两种药|这几味药|两者|二者)(.*)$",
+            text,
+        )
+        if plural:
+            tail = plural[1]
+            labels = bare_fields(tail.removeprefix("的"))
+            if labels:
+                return joined(group) + "的" + "、".join(labels)
+            if not tail.strip("呢怎么样如何 "):
+                return joined(group) + "的介绍"
+            return joined(group) + tail
+        mid = re.search(r"(?:它们|他们|她们)", text)
+        if mid and first_mention(question, build_index(coordinator)) is None:
+            return text[: mid.start()] + joined(group) + text[mid.end() :]
         tail = re.sub(
             r"^(?:它们|他们|她们|这两味药材|这两味药|这两种药|这几味药|两者|二者)(?:的)?",
             "",
@@ -98,9 +124,11 @@ def resolve_reference(turn, question, coordinator, pending):
         labels = bare_fields(tail)
         if labels:
             return joined(group) + "的" + "、".join(labels)
-    # Bare pronoun follow-ups (“那它呢”, “它的禁忌呢”) that name no herb:
-    # bind them to the stored herb (e.g. the photo-recognised one) instead of
-    # letting them fall through to the general-chat path.
+    # Pronoun follow-ups that name no herb (“那它呢”, “它的禁忌呢”,
+    # “介绍一下它”, “看看他”, “古籍怎么记载它”): bind the first pronoun
+    # to the stored herb (e.g. the photo-recognised one) instead of letting
+    # the turn fall through to the general-chat path. Singular and plural
+    # forms are treated alike for a single stored herb.
     if (
         not group
         and turn.stored
@@ -108,10 +136,7 @@ def resolve_reference(turn, question, coordinator, pending):
         and turn.stored.name not in text
         and first_mention(question, build_index(coordinator)) is None
     ):
-        ref = re.match(
-            r"^(?:那么|那)?(它|他|她|这味药|那味药|这味|那味|这个药|那个药|这个|那个|此药|该药)(.*)$",
-            text,
-        )
-        if ref:
-            return turn.stored.name + ref[2]
+        replaced, count = re.subn(_PRONOUN, turn.stored.name, text, count=1)
+        if count:
+            return replaced
     return question
