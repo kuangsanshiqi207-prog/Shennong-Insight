@@ -9,7 +9,7 @@ from app.core.config import MAX_QUESTION_CHARS
 from app.core.exceptions import InvalidParam, QaTimeout
 
 from .dialogue.followup import more_classics, switch_prompt
-from .dialogue.resolver import resolve_reference
+from .dialogue.resolver import joined, meta_recall_names, resolve_reference
 from .dialogue.state import Turn
 from .generation.fusion import answer_parts
 from .generation.responses import refusal
@@ -71,6 +71,22 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
         if pending and chat["route"] == "CHAT" and pending.ttl > 1:
             turn.pending = replace(pending, ttl=pending.ttl - 1)
         return chat
+    # Meta recall (“我问了什么药材”): name only, never an intro retrieval.
+    meta_names = meta_recall_names(turn)
+    if meta_names is not None and not pending:
+        answer = (
+            joined(meta_names) + "。"
+            if meta_names
+            else "这次对话里还没有问过药材。"
+        )
+        return {
+            "route": "CHAT",
+            "answer": answer,
+            "citations": [],
+            "evidence_count": 0,
+            "refused": False,
+            "reason": "OK",
+        }
     continuation = more_classics(question, turn.memory, turn.stored)
     if continuation and not pending:
         query, excluded = continuation

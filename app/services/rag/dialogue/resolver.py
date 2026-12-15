@@ -17,6 +17,27 @@ def joined(names):
     return "、".join(names[:-1]) + "和" + names[-1] if len(names) > 1 else names[0]
 
 
+_META_RECALL = re.compile(
+    r"(?:我|咱们)?(?:刚才|上次|前面|之前|刚刚|上一轮|上一次|刚才的)?(?:我)?"
+    r"问(?:了|的是|的|过|在)?(?:是)?"
+    r"(?:什么|哪味|哪种|哪个|哪一味|哪|是)?(?:药材|中药|药|东西)?(?:呢|呀|啊|吗)?"
+)
+
+
+def meta_recall_names(turn):
+    """“我问了什么药材”只问上文药名，不应展开成完整介绍。"""
+    text = (turn.question or "").strip(" ？?。！!")
+    if not _META_RECALL.fullmatch(text):
+        return None
+    group = turn.memory.previous_group()
+    names = group or (turn.memory.history[0].names if turn.memory.history else [])
+    if not names and turn.stored and turn.stored.name:
+        names = [turn.stored.name]
+    # [] = matched the meta pattern but nothing has been asked yet;
+    # None = not a meta-recall question at all.
+    return list(names) if names else []
+
+
 def correction(turn, old, target, group, coordinator):
     index = build_index(coordinator)
     target, _, requested = target.partition("的")
@@ -57,20 +78,11 @@ def resolve_reference(turn, question, coordinator, pending):
     if text in {"不是那个", "不是这个", "不是它", "不是这味药"}:
         return None
 
-    # Meta recall (“我问了什么药材”, “刚才问的是哪味药”): no pronoun to bind,
-    # so answer with the current/last herb instead of treating it as a new
-    # identification request.
-    if re.fullmatch(
-        r"(?:我|咱们)?(?:刚才|上次|前面|之前|刚刚|上一轮|上一次|刚才的)?(?:我)?"
-        r"问(?:了|的是|的|过|在)?(?:是)?"
-        r"(?:什么|哪味|哪种|哪个|哪一味|哪|是)?(?:药材|中药|药|东西)?(?:呢|呀|啊|吗)?",
-        text,
-    ):
-        names = group or (turn.memory.history[0].names if turn.memory.history else [])
-        if not names and turn.stored and turn.stored.name:
-            names = [turn.stored.name]
-        if names:
-            return joined(names) + "的介绍"
+    # Meta recall is short-circuited in pipeline._dispatch (name only);
+    # if it ever reaches here, return the bare name(s), never an intro rewrite.
+    meta_names = meta_recall_names(turn)
+    if meta_names:
+        return joined(meta_names)
 
     prior = re.fullmatch(r"(上上|上)(?:一个|一味|个|味)(?:药材|中药|药)?(.*)", text)
     if prior:
