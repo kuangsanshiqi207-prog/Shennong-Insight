@@ -1,4 +1,4 @@
-/* ========== 神农智鉴 · 前端逻辑 ========== */
+﻿/* ========== 神农智鉴 · 前端逻辑 ========== */
 // API 基址：默认 /api（本地 dev_server.py）；接 FastAPI 时设为 "/v1"
 const API = window.__API_BASE__ || "/api";
 const PAGE_SIZE = 24;
@@ -123,7 +123,7 @@ document.querySelectorAll(".tab").forEach((el) => {
     document.getElementById("searchInput").placeholder = el.dataset.tab === "classics"
       ? "搜索古籍片段，如：甘草 蜜草" : "搜索药材，如：人参、桑叶、地黄";
     document.getElementById("tab-" + el.dataset.tab).classList.add("active");
-    if (el.dataset.tab === "qa") qaHistory.scrollTop = qaHistory.scrollHeight;
+    if (el.dataset.tab === "recognize") qaHistory.scrollTop = qaHistory.scrollHeight;
   });
 });
 
@@ -443,6 +443,79 @@ function renderHerbDetail(h, root) {
     </div>
   `;
   bindPlantParts(el);
+  loadConfusableSection(h, el);
+}
+
+/* ---------- 易混药材辨药对照（来自图谱 CONFUSABLE_WITH 关系） ---------- */
+function herbFieldRows(h) {
+  return [
+    ["性味", h.nature || "—"],
+    ["归经", (h.meridian || []).join("、") || "—"],
+    ["毒性", h.toxicity || (h.toxic ? "有毒" : "无毒")],
+    ["功效", (h.effects || []).join("、") || "—"],
+    ["主治", (h.indications || []).join("、") || "—"],
+    ["基原", h.plant || "—"],
+    ["禁忌", (h.contraindications || []).join("；") || "—"],
+  ];
+}
+async function openCompare(idA, idB) {
+  const modalEl = document.getElementById("compareModal");
+  if (!modalEl) return;
+  const content = document.getElementById("compareContent");
+  document.getElementById("compareTitle").textContent = "辨药对照";
+  content.innerHTML = '<p class="muted">正在对照…</p>';
+  modalEl.classList.remove("hidden");
+  try {
+    const [a, b] = await Promise.all([
+      apiGet("/herb/" + encodeURIComponent(idA)),
+      apiGet("/herb/" + encodeURIComponent(idB)),
+    ]);
+    const rowsA = herbFieldRows(a), rowsB = herbFieldRows(b);
+    const rows = rowsA.map((r, i) => "<tr><th>" + escapeHtml(r[0]) + "</th><td>" + escapeHtml(r[1]) + "</td><td>" + escapeHtml(rowsB[i][1]) + "</td></tr>").join("");
+    content.innerHTML =
+      '<div class="compare-head"><div><b>' + escapeHtml(a.name) + '</b><small>' + escapeHtml(a.latin_name || "") + '</small></div>' +
+      '<span class="compare-vs">对照</span>' +
+      '<div><b>' + escapeHtml(b.name) + '</b><small>' + escapeHtml(b.latin_name || "") + '</small></div></div>' +
+      '<table class="compare-table"><thead><tr><th>项目</th><th>' + escapeHtml(a.name) + '</th><th>' + escapeHtml(b.name) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      '<p class="confusable-hint">以上字段均来自药典卡片数据，仅供学习参考，不能替代性状鉴别与医嘱。</p>';
+    document.getElementById("compareTitle").textContent = a.name + " · " + b.name + " 辨药对照";
+  } catch (e) {
+    content.innerHTML = '<p class="muted">加载失败：' + escapeHtml(e.message) + '</p>';
+  }
+}
+(function bindCompareModal() {
+  const m = document.getElementById("compareModal");
+  if (!m) return;
+  const close = () => m.classList.add("hidden");
+  document.getElementById("compareClose").addEventListener("click", close);
+  m.querySelector(".modal-mask").addEventListener("click", close);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+})();
+
+function loadConfusableSection(h, root) {
+  const id = h.herb_id;
+  if (!id) return;
+  Promise.all([
+    envelopeGet("/kg/triples?subject=" + encodeURIComponent(id) + "&predicate=CONFUSABLE_WITH&size=20"),
+    envelopeGet("/kg/triples?object=" + encodeURIComponent(id) + "&predicate=CONFUSABLE_WITH&size=20"),
+  ]).then(([a, b]) => {
+    const peers = [];
+    (a.items || []).forEach((t) => { if (t.object && t.object !== id) peers.push({ id: t.object, name: t.object_name || t.object }); });
+    (b.items || []).forEach((t) => { if (t.subject && t.subject !== id) peers.push({ id: t.subject, name: t.subject_name || t.subject }); });
+    const uniq = [...new Map(peers.map((p) => [p.id, p])).values()];
+    if (!uniq.length) return;
+    const sec = document.createElement("div");
+    sec.className = "detail-section confusable-section";
+    sec.innerHTML =
+      "<h3>易混药材（" + uniq.length + "）</h3>" +
+      '<div class="confusable-list">' +
+      uniq.map((p) => '<button type="button" class="confusable-item" data-herb="' + escapeHtml(p.id) + '"><b>' + escapeHtml(p.name) + '</b><span>辨药对照 →</span></button>').join("") +
+      "</div>" +
+      '<p class="confusable-hint">来自知识图谱「易混」关系；对照性味归经、毒性、功效与性状鉴别，避免混用。</p>';
+    sec.querySelectorAll("[data-herb]").forEach((btn) =>
+      btn.addEventListener("click", () => openCompare(id, btn.dataset.herb)));
+    root.appendChild(sec);
+  }).catch(() => {});
 }
 
 async function openFormula(formulaId) {
@@ -486,293 +559,6 @@ async function openFormula(formulaId) {
   }
 }
 
-/* ---------- 识别 ---------- */
-const dropZone = document.getElementById("dropZone");
-const fileInput = document.getElementById("fileInput");
-const preview = document.getElementById("preview");
-const previewThumbs = document.getElementById("previewThumbs");
-const recognizeBtn = document.getElementById("recognizeBtn");
-const recognizeStatus = document.getElementById("recognizeStatus");
-const recognizeResult = document.getElementById("recognizeResult");
-let selectedFiles = [];
-
-const MAX_FILES = 4;
-
-dropZone.addEventListener("click", () => fileInput.click());
-fileInput.addEventListener("change", (e) => {
-  if (e.target.files.length) addFiles(e.target.files);
-});
-["dragover", "dragenter"].forEach((ev) =>
-  dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.style.borderColor = "#ff5000"; })
-);
-["dragleave", "drop"].forEach((ev) =>
-  dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.style.borderColor = ""; })
-);
-dropZone.addEventListener("drop", (e) => {
-  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
-});
-
-function addFiles(list) {
-  for (const file of list) {
-    if (!file.type.startsWith("image/")) { alert("请选择图片文件"); continue; }
-    if (selectedFiles.length >= MAX_FILES) { alert("最多上传 " + MAX_FILES + " 张图片"); break; }
-    selectedFiles.push(file);
-  }
-  renderThumbs();
-}
-
-function renderThumbs() {
-  previewThumbs.innerHTML = "";
-  selectedFiles.forEach((file, i) => {
-    const d = document.createElement("div");
-    d.className = "thumb";
-    const img = document.createElement("img");
-    img.src = URL.createObjectURL(file);
-    img.alt = "预览";
-    const x = document.createElement("button");
-    x.type = "button";
-    x.className = "x";
-    x.textContent = "×";
-    x.addEventListener("click", () => { selectedFiles.splice(i, 1); renderThumbs(); });
-    d.append(img, x);
-    previewThumbs.appendChild(d);
-  });
-  preview.classList.toggle("hidden", selectedFiles.length === 0);
-  recognizeBtn.disabled = selectedFiles.length === 0;
-  recognizeStatus.textContent = "";
-}
-
-document.getElementById("clearBtn").addEventListener("click", () => {
-  selectedFiles = [];
-  fileInput.value = "";
-  renderThumbs();
-  recognizeResult.classList.add("hidden");
-});
-
-recognizeBtn.addEventListener("click", async () => {
-  if (!selectedFiles.length) return;
-  recognizeBtn.disabled = true;
-  recognizeStatus.textContent = "识别中…";
-
-  const fd = new FormData();
-  selectedFiles.forEach((f) => fd.append("files", f));
-  fd.append("top_k", "3");
-
-  try {
-    const res = await fetch(API + "/recognize", {
-      method: "POST",
-      headers: authHeaders(),
-      body: fd,
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || json.code !== 0) {
-      throw new Error(json.message || json.error || "HTTP " + res.status);
-    }
-    renderRecognizeResult(json);
-    recognizeStatus.textContent = "";
-  } catch (e) {
-    recognizeStatus.textContent = "识别失败：" + e.message;
-  } finally {
-    recognizeBtn.disabled = false;
-  }
-});
-
-function renderRecognizeResult(json) {
-  const data = json.data || json;
-  recognizeResult.classList.remove("hidden");
-
-  if (data.refused) {
-    clearRecogCtx();
-    recognizeResult.innerHTML = `
-      <div class="upload-card">
-        <h3 style="color:var(--red)">未能识别</h3>
-        <p class="muted">原因：${data.reason || "置信度不足"}</p>
-      </div>`;
-    return;
-  }
-
-  const results = data.results || [];
-  const card = data.card;
-  const thumb = (previewThumbs.querySelector("img") || {}).src || "";
-  const top1 = results[0];
-  if (top1 && top1.confidence >= HIGH_CONF) {
-    applyRecogContext(data, top1, thumb);   // 高置信：自动单拿 Top1
-  } else {
-    // 低置信：保留本次识别会话，候选待用户点选后再定为追问对象
-    const t = currentThread();
-    if (t) {
-      if (data.context_id) t.context_id = data.context_id;
-      t.entry = null;
-      t.recog = null;
-    }
-    renderRecogCtx();
-  }
-
-  let selectedCand = 0;
-  const cardCache = new Map();
-  if (card && card.herb_id) cardCache.set(card.herb_id, card);
-
-  recognizeResult.innerHTML = `
-    <div class="section-head"><h2>识别结果</h2><span class="muted">耗时 ${data.latency_ms || 0} ms · 点击候选可切换知识卡片并设为追问对象</span></div>
-    <div class="grid">
-      ${results.map((r, i) => `
-        <div class="herb-card recog-cand${i === 0 ? " selected" : ""}${r.herb_id ? "" : " no-kg"}" data-cand="${i}" tabindex="0" role="button" aria-pressed="${i === 0}">
-          <div class="name">${escapeHtml(r.name)} ${i === 0 ? (data.llm_fallback ? '<span class="tag">大模型识别</span>' : '<span class="tag">Top1</span>') : ""} ${r.herb_id ? "" : '<span class="tag tag-nokg">无图谱</span>'}</div>
-          <div class="latin">${escapeHtml(r.plant_id || "")}</div>
-          ${r.herb_name && r.herb_name !== r.name ? `<div class="desc" style="color:#ac3c00;font-weight:600;">对应药材：${escapeHtml(r.herb_name)}${r.part ? "（" + escapeHtml(r.part) + "）" : ""} · 识别植物「${escapeHtml(r.name)}」在图谱中以药材名「${escapeHtml(r.herb_name)}」建卡，并非检索错误</div>` : ""}
-          <div class="desc">${data.llm_fallback ? "由视觉大模型识别" : "置信度 " + (r.confidence * 100).toFixed(1) + "%"}</div>
-        </div>
-      `).join("")}
-    </div>
-    <div id="partsSlot"></div>
-    <div class="section-head" style="margin-top:28px"><h2>知识卡片</h2><span class="muted" id="cardFor"></span></div>
-    <div class="upload-card" id="cardSlot"></div>
-    <div class="recog-qa-cta">
-      <button type="button" class="btn-primary" id="recogToQaBtn">去智能问答继续追问 →</button>
-    </div>
-  `;
-
-  const btnToQa = document.getElementById("recogToQaBtn");
-  if (btnToQa) btnToQa.addEventListener("click", () => {
-    const qaTab = document.querySelector('.tab[data-tab="qa"]');
-    if (qaTab) qaTab.click();
-  });
-
-  const slot = document.getElementById("cardSlot");
-  const cardFor = document.getElementById("cardFor");
-  const partsSlot = document.getElementById("partsSlot");
-  let slotToken = 0;
-  let currentParts = [];
-  function noKgHtml(r) {
-    return `
-      <div style="border:1px dashed #e5b98a;background:#fdf6ee;border-radius:12px;padding:16px;">
-        <div class="detail-title" style="color:#94401a;">${escapeHtml(r.name)} 未关联到知识图谱</div>
-        <p class="muted" style="margin:8px 0 0;">该候选（置信度 ${(r.confidence * 100).toFixed(1)}%）暂无图谱卡片，无法展示性味归经、功效主治等结构化信息。${i0Note(r)}问答将按药名检索古籍条目；图谱类问题可能无法核实，请以古籍原文为准。</p>
-      </div>`;
-  }
-  function i0Note(r) {
-    return (results[0] && r.name === results[0].name && results[0].confidence >= HIGH_CONF)
-      ? "该候选为置信度最高的识别结果，已自动进入问答上下文（问答页会显示识别图片、药名与置信度）。"
-      : "点击候选即可将其设为问答追问对象；也可以在问题中直接写明药名。";
-  }
-  function cardHtml(c, r) {
-    const plantName = (r && r.name) || c.plant || "";
-    const isMapped = plantName && c.name && plantName !== c.name;
-    const alias = isMapped
-      ? `<div style="border:1px solid #f0c9a6;background:#fdf3e7;border-radius:10px;padding:10px 14px;margin:10px 0;font-size:13px;line-height:1.7;color:#7a3a12;">📌 <b>名实对应说明：</b>识别植物「${escapeHtml(plantName)}」在知识图谱中对应药材「${escapeHtml(c.name)}」${c.part ? "（药用部位：" + escapeHtml(c.part) + "）" : ""}${c.plant ? "，基原植物：" + escapeHtml(c.plant) : ""}。植物的学名/通用名与药材名不同是正常对应关系（例如玉兰的花蕾入药称“辛夷”），下方展示的是该药材的图谱卡片，并非检索错误。</div>`
-      : (c.plant && c.name && c.plant !== c.name
-        ? `<div class="detail-latin" style="color:#ac3c00;">基原植物：${escapeHtml(c.plant)} · 药材：${escapeHtml(c.name)}${c.part ? "（" + escapeHtml(c.part) + "）" : ""}</div>` : "");
-    const formulas = c.related_formulas || [];
-    return `
-      ${c.image ? `<div class="detail-image"><img src="${escapeHtml(c.image)}" alt="${escapeHtml(c.name)}" loading="lazy"></div>` : ""}
-      <div class="detail-title">${escapeHtml(c.name)}</div>
-      <div class="detail-latin">${escapeHtml(c.latin_name || "")} ${c.plant ? "· 基原：" + escapeHtml(c.plant) : ""}</div>
-      ${alias}
-      ${toxRow(c)}
-      <div class="tags">
-        ${c.part ? `<span class="tag">${escapeHtml(c.part)}</span>` : ""}
-        ${c.seasons && c.seasons.length ? `<span class="tag">${escapeHtml(c.seasons.join("/"))}采</span>` : ""}
-      </div>
-      <div class="detail-section"><h3>性味归经</h3>
-        ${field("性味", c.nature)}
-        ${field("归经", (c.meridian || []).join("、"))}
-      </div>
-      <div class="detail-section"><h3>功效</h3>${chipList(c.effects)}</div>
-      <div class="detail-section"><h3>主治</h3>${chipList(c.indications)}</div>
-      ${c.contraindications && c.contraindications.length ? `<div class="detail-section"><h3>禁忌</h3>${chipList(c.contraindications)}</div>` : ""}
-      <div class="detail-section"><h3>加工与贮存</h3>
-        ${field("炮制", c.processing)}
-        ${field("贮藏", c.storage)}
-        ${field("采收", c.harvest)}
-      </div>
-      ${c.identification ? `<div class="detail-section"><h3>鉴别 / 性状</h3><p style="font-size:13px;color:#555;line-height:1.8">${escapeHtml(c.identification)}</p></div>` : ""}
-      ${formulas.length ? `<div class="detail-section"><h3>含该药的经典方剂（${formulas.length}）</h3>${formulas.slice(0,10).map(f=>`<div class="field"><span class="v"><b>${escapeHtml(f.name)}</b></span><div style="font-size:12px;color:#888">${escapeHtml(f.indications || "")}</div></div>`).join("")}</div>` : ""}
-      ${c.source ? `<div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999">${escapeHtml(c.source)}</p></div>` : ""}
-      <button class="btn-ghost" id="openCardBtn">查看完整详情</button>
-    `;
-  }
-  function bindOpenCard(herbId) {
-    const btn = document.getElementById("openCardBtn");
-    if (btn) btn.addEventListener("click", () => openHerb(herbId));
-  }
-
-  /* 部位选择栏固定在识别结果下方；点部位就地换卡，不弹新窗口 */
-  function renderParts(card) {
-    if (!partsSlot) return;
-    const list = (card && card.plant_herbs) || [];
-    if (list.length >= 2) currentParts = list;
-    partsSlot.innerHTML = plantPartsBlock(card);
-    bindPlantParts(partsSlot, (hid) => showHerbInSlot(hid, results[selectedCand]));
-  }
-
-  /* 目标部位取不到卡片时，用上一次的部位列表把按钮放回去，保证还能切回别的部位 */
-  function restoreParts(herbId) {
-    if (!partsSlot || currentParts.length < 2) return;
-    const list = currentParts.map((x) => ({ ...x, current: x.herb_id === herbId }));
-    partsSlot.innerHTML = plantPartsBlock({ plant_herbs: list });
-    bindPlantParts(partsSlot, (hid) => showHerbInSlot(hid, results[selectedCand]));
-  }
-
-  async function showHerbInSlot(herbId, r) {
-    const token = ++slotToken;
-    // 同一植物的部位切换时不清空选择栏，避免闪一下
-    const cached = cardCache.get(herbId);
-    if (cached && Array.isArray(cached.plant_herbs)) {
-      slot.innerHTML = cardHtml(cached, r);
-      renderParts(cached);
-      bindOpenCard(herbId);
-      return;
-    }
-    slot.innerHTML = '<p class="muted">正在加载该药材的知识卡片…</p>';
-    try {
-      const full = await apiGet("/herb/" + encodeURIComponent(herbId));
-      if (token !== slotToken) return;
-      const payload = full.data || full;
-      cardCache.set(herbId, payload);
-      slot.innerHTML = cardHtml(payload, r);
-      renderParts(payload);
-      bindOpenCard(herbId);
-    } catch (e) {
-      if (token !== slotToken) return;
-      slot.innerHTML = noKgHtml(r).replace(
-        "暂无图谱卡片",
-        "该部位在知识图谱中暂无独立卡片（" + e.message + "），可点上方其它部位切换"
-      );
-      restoreParts(herbId);
-    }
-  }
-
-  async function selectCandidate(i) {
-    const r = results[i];
-    if (!r) return;
-    selectedCand = i;
-    recognizeResult.querySelectorAll(".recog-cand").forEach((el, j) => {
-      el.classList.toggle("selected", j === i);
-      el.setAttribute("aria-pressed", String(j === i));
-    });
-    if (cardFor) cardFor.textContent = "当前查看：" + r.name + (r.herb_name && r.herb_name !== r.name ? " → 对应药材：" + r.herb_name + (r.part ? "（" + r.part + "）" : "") : "") + " · 置信度 " + (r.confidence * 100).toFixed(1) + "%";
-    if (!r.herb_id) {
-      currentParts = [];
-      if (partsSlot) partsSlot.innerHTML = "";
-      slot.innerHTML = noKgHtml(r);
-      return;
-    }
-    await showHerbInSlot(r.herb_id, r);
-  }
-  recognizeResult.querySelectorAll(".recog-cand").forEach((el) => {
-    const pick = () => {
-      const i = Number(el.dataset.cand);
-      selectCandidate(i);
-      applyRecogContext(data, results[i], thumb);   // 点选候选 = 设为追问对象
-    };
-    el.addEventListener("click", pick);
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
-    });
-  });
-  selectCandidate(0);   // 仅展示 Top1 卡片；低置信时上下文待用户点选
-}
-
 /* ---------- 问答 ---------- */
 const qaHistory = document.getElementById("qaHistory");
 const qaInput = document.getElementById("qaInput");
@@ -785,7 +571,35 @@ qaWebMode.onchange = () => {
   }[qaWebMode.value];
 };
 document.getElementById("qaSend").addEventListener("click", askQuestion);
-qaInput.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) askQuestion(); });
+qaInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && !e.shiftKey) { e.preventDefault(); askQuestion(); }
+});
+qaInput.addEventListener("input", () => {
+  qaInput.style.height = "auto";
+  qaInput.style.height = Math.min(qaInput.scrollHeight, 160) + "px";
+});
+
+/* 历史会话栏折叠 */
+(function bindQaSideToggle() {
+  const layout = document.querySelector("#tab-recognize .qa-layout");
+  const toggle = document.getElementById("qaSideToggle");
+  if (!layout || !toggle) return;
+  const KEY = "sn_qa_side_collapsed";
+  const apply = (collapsed) => {
+    layout.classList.toggle("side-collapsed", collapsed);
+    toggle.textContent = collapsed ? "»" : "«";
+    toggle.title = collapsed ? "展开历史会话" : "收起历史会话";
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+  };
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(KEY) === "1"; } catch (e) { /* ignore */ }
+  apply(collapsed);
+  toggle.addEventListener("click", () => {
+    collapsed = !collapsed;
+    apply(collapsed);
+    try { localStorage.setItem(KEY, collapsed ? "1" : "0"); } catch (e) { /* ignore */ }
+  });
+})();
 
 const defaultHint = qaInput.placeholder;
 let storageKey;
@@ -821,11 +635,11 @@ const attach = document.getElementById("qaAttach");
 const previews = document.getElementById("qaPreviews");
 const photoHint = document.getElementById("qaPhotoHint");
 attach.onclick = () => photoPicker.click();
-photoPicker.onchange = () => {
+
+function addPhotoFiles(fileList) {
   const t = threads.get(active);
-  const files = [...(photoDrafts.get(t) || []), ...photoPicker.files];
-  photoPicker.value = "";
   if (!t || pending.has(active)) return;
+  const files = [...(photoDrafts.get(t) || []), ...fileList];
   let warning = "";
   if (files.length > 4) warning = "同一株植物最多选 4 张图片。";
   else if (files.some(f => !["image/jpeg", "image/png", "image/webp"].includes(f.type)))
@@ -836,7 +650,26 @@ photoPicker.onchange = () => {
   else photoDrafts.set(t, files);
   renderPhotos(warning);
   qaInput.focus();
+}
+
+photoPicker.onchange = () => {
+  const picked = [...photoPicker.files];
+  photoPicker.value = "";
+  addPhotoFiles(picked);
 };
+
+/* 拖拽图片到输入框即可上传（与文件上传共用同一套校验） */
+const qaComposer = document.getElementById("qaComposer");
+if (qaComposer) {
+  ["dragover", "dragenter"].forEach(ev =>
+    qaComposer.addEventListener(ev, e => { e.preventDefault(); qaComposer.classList.add("drag-over"); }));
+  ["dragleave", "drop"].forEach(ev =>
+    qaComposer.addEventListener(ev, e => { e.preventDefault(); qaComposer.classList.remove("drag-over"); }));
+  qaComposer.addEventListener("drop", e => {
+    const dropped = e.dataTransfer && e.dataTransfer.files;
+    if (dropped && dropped.length) addPhotoFiles([...dropped]);
+  });
+}
 
 function renderPhotos(warning = "") {
   const t = threads.get(active);
@@ -862,7 +695,7 @@ function renderPhotos(warning = "") {
     };
     previews.append(button);
   });
-  photoHint.textContent = warning || (busy ? "正在识别药材，请稍候…" :
+  photoHint.textContent = warning || (busy ? "正在辨药，请稍候…" :
     "同一株植物 · " + files.length + "/4 张 · 可直接发送识别，也可输入问题");
 }
 
@@ -981,6 +814,8 @@ function renderConversation() {
   const t = threads.get(active);
   renderPhotos();
   qaHistory.replaceChildren();
+  const qaLayoutEl = qaHistory.closest(".qa-layout");
+  if (qaLayoutEl) qaLayoutEl.classList.toggle("chat-empty", !t.turns.length && !pending.has(active));
   document.getElementById("qaTitle").textContent = t.subject?.name || "自由问答";
   document.getElementById("qaErase").disabled = !t.turns.length && !pending.has(active);
   const qaNewBtn = document.getElementById("qaNew");
@@ -994,7 +829,7 @@ function renderConversation() {
   if (pending.has(active)) addQaMsg(pending.get(active), "user");
   const send = document.getElementById("qaSend");
   send.disabled = pending.has(active);
-  send.textContent = send.disabled ? (photoDrafts.get(t)?.length ? "识别中…" : "检索中…") : "发送";
+  send.textContent = send.disabled ? (photoDrafts.get(t)?.length ? "辨药中…" : "研药中…") : "发送";
   renderThreads();
 }
 function selectSubject(subject) {
@@ -1018,60 +853,61 @@ document.getElementById("qaClear").addEventListener("click", () => {
   qaInput.focus();
 });
 
+function evidenceTypeLabel(t) {
+  return {VECTOR:"古籍原文", WEB:"联网资料", TERM:"术语库", KG:"图谱关系", PLANT:"植物形态", PHARMACOPOEIA:"药典条目"}[t] || "知识图谱";
+}
+function resolveEntityCard(subject, name) {
+  if (!name) return;
+  if (subject && subject.kind === "formula" && subject.id) { openFormula(subject.id); return; }
+  if (subject && subject.kind === "herb" && subject.id) { openHerb(subject.id); return; }
+  apiGet("/herbs?q=" + encodeURIComponent(name) + "&size=5").then((d) => {
+    const hit = (d.items || []).find((x) => x.name === name) || (d.items || [])[0];
+    if (hit) openHerb(hit.herb_id); else alert("未找到药材：" + name);
+  }).catch((e) => alert("加载失败：" + e.message));
+}
 function renderEvidenceAnswer(div, text, evidence) {
   const {refs, count, fallback} = evidence;
-  const details = document.createElement("details");
-  details.className = "qa-evidence";
-  const summary = document.createElement("summary");
-  summary.textContent = count > refs.length ? "检索到 " + count + " 条资料 · 引用 " + refs.length + " 处" :
-    "参考来源 · " + refs.length + " 条";
-  const chips = new Map();
+  const groups = new Map();
   const cards = refs.map((ref, i) => {
-    const label = {VECTOR:"古籍文献", WEB:"联网资料", TERM:"术语库"}[ref.source_type] || "知识图谱";
-    chips.set(label, (chips.get(label) || 0) + 1);
+    const type = ref.source_type || "KG";
     const item = document.createElement("div");
+    item.className = "ev-card ev-" + String(type).toLowerCase();
     item.tabIndex = -1;
     const title = document.createElement("strong");
-    const name = ref.source_type === "WEB" || ref.title.startsWith("《") ? ref.title : "《" + ref.title + "》";
-    title.textContent = "[" + (i+1) + "] " + name + " " + ref.section;
-    item.append(title, document.createElement("br"), ref.snippet);
-    if (ref.url?.startsWith("https://")) {
+    const name = ref.source_type === "WEB" || String(ref.title || "").startsWith("《") ? ref.title : "《" + ref.title + "》";
+    title.textContent = "[" + (i + 1) + "] " + name + " " + (ref.section || "");
+    const snip = document.createElement("div");
+    snip.className = "ev-snippet";
+    snip.textContent = ref.snippet || "";
+    item.append(title, snip);
+    if (ref.url && ref.url.startsWith("https://")) {
       const link = document.createElement("a");
       link.href = ref.url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = "查看原网页 ↗";
-      item.append(document.createElement("br"), link);
+      item.append(link);
     }
+    if (!groups.has(type)) groups.set(type, []);
+    groups.get(type).push(item);
     return item;
   });
-  for (const [label, n] of chips) {
-    const chip = document.createElement("span");
-    chip.textContent = label + " " + n;
-    summary.append(chip);
-  }
-  details.append(summary, ...cards);
-  div.append(details);
-  const note = document.createElement("small");
-  note.className = "qa-source-hint";
-  note.textContent = refs.some(r => r.source_type === "WEB") ? "联网内容由 AI 整理，可点击编号核对网页。" :
-    fallback ? "以上为知识库摘录，可点击编号核对原文。" : "";
   const paragraphs = text.trim().split(/\n\n+/);
   const grouped = paragraphs.some(line => /^[^\n｜]{1,20}｜/.test(line));
   let previous = "";
   for (let line of paragraphs) {
     const group = /^([^\n｜]{1,20})｜/.exec(line);
     if (group) line = line.slice(group[0].length);
-    const ids = [...line.matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])-1);
+    const ids = [...line.matchAll(/\[(\d+)\]/g)].map(m => Number(m[1]) - 1);
     const used = ids.map(i => refs[i]).filter(Boolean);
     const fields = used.map(r => r.section.split("·").pop());
     const heading = group ? group[1] : grouped ? "" :
       used.length && used.every(r => r.source_type === "VECTOR") ? (/别名|又称|又名|释名/.test(line) ? "古籍别名" : "古籍记载") :
       used.length && used.every(r => r.source_type === "WEB") ? (/性状|外观/.test(line) ? "药材性状" : "联网补充") :
       fields.includes("方剂条目") ? "相关方剂" :
-      fields.some(f => ["禁忌","配伍禁忌","毒性"].includes(f)) ? "使用注意" :
-      fields.some(f => ["功效","主治"].includes(f)) ? "功效与主治" :
-      fields.some(f => ["性味","归经"].includes(f)) ? "性味与归经" : "";
+      fields.some(f => ["禁忌", "配伍禁忌", "毒性"].includes(f)) ? "使用注意" :
+      fields.some(f => ["功效", "主治"].includes(f)) ? "功效与主治" :
+      fields.some(f => ["性味", "归经"].includes(f)) ? "性味与归经" : "";
     if ((paragraphs.length > 1 || group) && heading && heading !== previous) {
       const h = document.createElement("h4");
       h.textContent = heading;
@@ -1082,7 +918,7 @@ function renderEvidenceAnswer(div, text, evidence) {
     if (!used.length && /缺少可核对|^注：|未使用联网|资料不足/.test(line)) p.className = "qa-answer-note";
     for (const part of line.split(/(\[\d+\])/g)) {
       const id = /^\[(\d+)\]$/.exec(part);
-      const target = id && cards[Number(id[1])-1];
+      const target = id && cards[Number(id[1]) - 1];
       if (!target) {
         const label = /^(功效|主治|性味|归经|禁忌|毒性|药用部位|别名|性状|基原|鉴别|贮藏|炮制|采收)：/.exec(part);
         if (label) {
@@ -1097,19 +933,68 @@ function renderEvidenceAnswer(div, text, evidence) {
       button.className = "qa-ref";
       button.textContent = part;
       button.title = "查看来源 " + part;
-      button.setAttribute("aria-label", "查看来源 " + id[1] + " " + refs[Number(id[1])-1].title);
+      button.setAttribute("aria-label", "查看来源 " + id[1] + " " + refs[Number(id[1]) - 1].title);
       button.onclick = () => {
-        details.open = true;
-        target.focus({preventScroll:true});
+        target.focus({preventScroll: true});
         qaHistory.scrollTop += target.getBoundingClientRect().top - qaHistory.getBoundingClientRect().top - 18;
       };
       p.append(button);
     }
     div.append(p);
   }
+  const note = document.createElement("small");
+  note.className = "qa-source-hint";
+  note.textContent = refs.some(r => r.source_type === "WEB") ? "联网内容由 AI 整理，可点击编号核对网页。" :
+    fallback ? "以上为知识库摘录，可点击编号核对原文。" : "";
   if (note.textContent) div.append(note);
-}
 
+  /* 证据链：按来源分栏（古籍原文 / 图谱关系 / 术语 / 药典 / 联网…） */
+  const chain = document.createElement("div");
+  chain.className = "ev-chain";
+  const head = document.createElement("div");
+  head.className = "ev-head";
+  const seal = document.createElement("span");
+  seal.className = "seal";
+  seal.textContent = "证据链";
+  const tip = document.createElement("span");
+  tip.className = "ev-tip";
+  tip.textContent = fallback ? "以下为知识库摘录，可点回原文核对" : "每条证据均可点回原文核对";
+  const chipBox = document.createElement("span");
+  chipBox.className = "ev-chips";
+  for (const [type, list] of groups) {
+    const chip = document.createElement("span");
+    chip.className = "ev-chip";
+    chip.textContent = evidenceTypeLabel(type) + " " + list.length;
+    chipBox.append(chip);
+  }
+  head.append(seal, tip, chipBox);
+  const grid = document.createElement("div");
+  grid.className = "ev-grid";
+  for (const [type, list] of groups) {
+    const col = document.createElement("section");
+    col.className = "ev-col";
+    const h = document.createElement("h5");
+    h.textContent = evidenceTypeLabel(type) + "（" + list.length + "）";
+    col.append(h);
+    list.forEach((c) => col.append(c));
+    grid.append(col);
+  }
+  chain.append(head, grid);
+  const t = typeof currentThread === "function" ? currentThread() : null;
+  const entityName = t && (t.subject?.name || t.recog?.name || t.entry);
+  if (entityName) {
+    const actions = document.createElement("div");
+    actions.className = "ev-actions";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-ghost ev-card-btn";
+    btn.textContent = "药典卡片 · 查看「" + entityName + "」";
+    btn.addEventListener("click", () => resolveEntityCard(t.subject, entityName));
+    actions.append(btn);
+    chain.append(actions);
+  }
+  div.append(chain);
+}
 function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence) {
   const div = document.createElement("div");
   div.className = "qa-msg " + who;
@@ -1178,8 +1063,24 @@ document.getElementById("qaNew")?.addEventListener("click", () => {
   qaInput.focus();
 });
 
+function recogConfusableIds(herbId) {
+  return Promise.all([
+    envelopeGet("/kg/triples?subject=" + encodeURIComponent(herbId) + "&predicate=CONFUSABLE_WITH&size=10"),
+    envelopeGet("/kg/triples?object=" + encodeURIComponent(herbId) + "&predicate=CONFUSABLE_WITH&size=10"),
+  ]).then(([a, b]) => {
+    const out = [];
+    (a.items || []).forEach((t) => { if (t.object && t.object !== herbId) out.push({ id: t.object, name: t.object_name || t.object }); });
+    (b.items || []).forEach((t) => { if (t.subject && t.subject !== herbId) out.push({ id: t.subject, name: t.subject_name || t.subject }); });
+    return [...new Map(out.map((p) => [p.id, p])).values()];
+  }).catch(() => []);
+}
+
 function renderQaRecogMsg(turn, thread) {
-  const {results, thumbs, contextId, llm} = photoResults.get(turn);
+  const info = photoResults.get(turn) || {};
+  const results = info.results || [];
+  const thumbs = info.thumbs || [];
+  const contextId = info.contextId;
+  const llm = !!info.llm;
   const box = document.createElement("div");
   box.className = "qa-msg bot qa-recog-msg";
   const strip = document.createElement("div");
@@ -1189,6 +1090,14 @@ function renderQaRecogMsg(turn, thread) {
     img.src = url;
     img.alt = "识别图片";
     strip.append(img);
+  }
+  box.append(strip);
+  const top = results[0];
+  if (top && (llm || top.confidence < HIGH_CONF)) {
+    const warn = document.createElement("div");
+    warn.className = "recog-warn";
+    warn.textContent = "识别不够确定：请点选更相符的候选，或补充叶形、茎、花色、气味等特征再问。";
+    box.append(warn);
   }
   const choices = document.createElement("div");
   choices.className = "qa-recog-cands";
@@ -1211,11 +1120,52 @@ function renderQaRecogMsg(turn, thread) {
     };
     choices.append(button);
   });
-  box.append(strip, choices);
+  box.append(choices);
+  const sel = results.find((r) => r.name === thread.recog?.name) || top;
+  if (sel) {
+    const basis = document.createElement("div");
+    basis.className = "recog-basis";
+    const bits = [];
+    bits.push("图像识别" + (llm ? "（大模型兜底）" : "模型") +
+      (sel.confidence != null && !llm ? "给出 Top1 置信度 " + (sel.confidence * 100).toFixed(1) + "%" : "给出候选"));
+    bits.push(sel.herb_id ? ("图谱核对：已关联药典卡片" + (sel.part ? "（" + sel.part + "）" : "")) : "图谱核对：未关联到药典卡片");
+    basis.innerHTML = '<strong>依何辨之</strong><span>' + bits.map(escapeHtml).join("；") + "</span>";
+    const confBox = document.createElement("div");
+    confBox.className = "recog-confusable";
+    basis.appendChild(confBox);
+    if (sel.herb_id) {
+      recogConfusableIds(sel.herb_id).then((peers) => {
+        if (!peers.length || !box.isConnected) return;
+        confBox.innerHTML = "<small>图谱「易混」核对：" + peers.map((p) => escapeHtml(p.name)).join("、") + "</small>" +
+          peers.map((p) => '<button type="button" class="recog-compare" data-herb="' + escapeHtml(p.id) + '">与' + escapeHtml(p.name) + '对照 →</button>').join("");
+        confBox.querySelectorAll(".recog-compare").forEach((btn) =>
+          btn.addEventListener("click", () => openCompare(sel.herb_id, btn.dataset.herb)));
+      });
+    }
+    box.append(basis);
+    const asks = document.createElement("div");
+    asks.className = "recog-followups";
+    const label = document.createElement("span");
+    label.textContent = "接着问：";
+    asks.append(label);
+    ["它和谁易混？", "有哪些含它的经典方剂？", "古籍怎么记载它？", "它有什么禁忌？"].forEach((q) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "recog-followup";
+      chip.textContent = q;
+      chip.addEventListener("click", () => {
+        if (thread !== currentThread() || pending.has(active)) return;
+        qaInput.value = q;
+        qaInput.dispatchEvent(new Event("input"));
+        askQuestion();
+      });
+      asks.append(chip);
+    });
+    box.append(asks);
+  }
   qaHistory.appendChild(box);
   qaHistory.scrollTop = qaHistory.scrollHeight;
 }
-
 async function askQuestion() {
   const q = qaInput.value.trim();
   const webMode = qaWebMode.value;
@@ -1250,7 +1200,7 @@ async function askQuestion() {
       if (threads.get(key) !== origin) return;
       identifying = false;
       photoDrafts.delete(origin);
-      photoResult = {llm: !!photo.llm_fallback, results: photo.results, contextId: photo.context_id || null, thumbs};
+      photoResult = {llm: !!photo.llm_fallback, results: photo.results, contextId: photo.context_id || null, thumbs, card: photo.card || null, engine: photo.engine || ""};
       const best = photo.results[0];
       origin.awaitingChoice = !(best.confidence >= HIGH_CONF);
       if (origin.awaitingChoice) {
@@ -1453,8 +1403,63 @@ authModal.querySelector(".modal-mask").addEventListener("click", closeAuth);
 authSwitch.addEventListener("click", () => openAuth(authMode === "login" ? "register" : "login"));
 authForm.addEventListener("submit", submitAuth);
 
+/* ---------- 今日一药（空态卡片；内容全部来自现有接口） ---------- */
+let dailyOffset = 0;
+function dateHash(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return h;
+}
+async function renderDailyHerb() {
+  const box = document.getElementById("dailyHerb");
+  if (!box) return;
+  try {
+    const list = await apiGet("/herbs?page=0&size=1");
+    const total = list.total || 0;
+    if (!total) { box.hidden = true; return; }
+    const day = new Date().toISOString().slice(0, 10);
+    const idx = (dateHash(day) + dailyOffset) % total;
+    const one = await apiGet("/herbs?page=" + idx + "&size=1");
+    const item = (one.items || [])[0];
+    if (!item) { box.hidden = true; return; }
+    const h = await apiGet("/herb/" + encodeURIComponent(item.herb_id));
+    const effects = (h.effects || []).slice(0, 4);
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="daily-herb-head">' +
+        '<span class="seal daily-herb-seal">今日一药</span>' +
+        '<span class="daily-herb-date">' + escapeHtml(day) + '</span>' +
+        '<button type="button" class="daily-herb-swap" id="dailyHerbSwap" title="换一味">换一味</button>' +
+      '</div>' +
+      '<div class="daily-herb-body">' +
+        '<div class="daily-herb-name">' + escapeHtml(h.name) + '</div>' +
+        '<div class="daily-herb-latin">' + escapeHtml(h.latin_name || "") + '</div>' +
+        '<div class="daily-herb-tags">' +
+          (h.nature ? '<span class="tag">' + escapeHtml(h.nature) + '</span>' : "") +
+          ((h.meridian || []).length ? '<span class="tag">归经：' + escapeHtml(h.meridian.join("、")) + '</span>' : "") +
+          (h.toxicity ? '<span class="tag">' + escapeHtml(h.toxicity) + '</span>' : "") +
+        '</div>' +
+        (effects.length ? '<div class="daily-herb-effects">功效：' + escapeHtml(effects.join("、")) + '</div>' : "") +
+        '<div class="daily-herb-actions">' +
+          '<button type="button" class="btn-ghost daily-herb-open">查看药典卡片</button>' +
+          '<button type="button" class="btn-ghost daily-herb-ask">问它：有哪些功效与禁忌？</button>' +
+        '</div>' +
+      '</div>';
+    box.querySelector(".daily-herb-swap").addEventListener("click", () => { dailyOffset += 1; renderDailyHerb(); });
+    box.querySelector(".daily-herb-open").addEventListener("click", () => openHerb(h.herb_id || item.herb_id));
+    box.querySelector(".daily-herb-ask").addEventListener("click", () => {
+      qaInput.value = "请介绍「" + h.name + "」的功效与禁忌。";
+      qaInput.dispatchEvent(new Event("input"));
+      qaInput.focus();
+    });
+  } catch (e) {
+    box.hidden = true;
+  }
+}
+
 /* ---------- 启动 ---------- */
 renderAuth();
 restoreSession().finally(switchHistory);
 loadHerbs();
 loadFormulas();
+renderDailyHerb();

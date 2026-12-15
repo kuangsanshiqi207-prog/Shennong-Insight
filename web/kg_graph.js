@@ -24,13 +24,13 @@
   const MAX_NODES = 80;
 
   const TYPE_META = {
-    herb: { label: "药材", color: "#2e9e5b" },
-    formula: { label: "方剂", color: "#e87722" },
-    symptom: { label: "症状", color: "#d64545" },
-    efficacy: { label: "功效", color: "#7b61c9" },
-    plant: { label: "植物", color: "#2b8a8a" },
-    part: { label: "部位", color: "#b07d3a" },
-    season: { label: "季节", color: "#8a8f98" },
+    herb: { label: "药材", color: "#5b7d63" },
+    formula: { label: "方剂", color: "#b3764a" },
+    symptom: { label: "症状", color: "#a9524a" },
+    efficacy: { label: "功效", color: "#8377a3" },
+    plant: { label: "植物", color: "#4b7f7d" },
+    part: { label: "部位", color: "#9a8358" },
+    season: { label: "季节", color: "#8a9099" },
   };
 
   const PRED_LABEL = {
@@ -47,15 +47,15 @@
 
   /* 谓词 → 边颜色（柔和色，避免抢过节点） */
   const PRED_COLOR = {
-    TREATS: "#e06666",
-    HAS_EFFICACY: "#b18cf5",
-    CONTAINS: "#7fb2e5",
-    FROM_PLANT: "#4fd4d8",
-    HAS_PART: "#c9a06a",
-    HARVEST_SEASON: "#9fb0c4",
-    INCOMPATIBLE_WITH: "#ff9f43",
-    SAME_ORIGIN: "#5fd08a",
-    CONFUSABLE_WITH: "#f2a33c",
+    TREATS: "#b06a62",
+    HAS_EFFICACY: "#9b8fba",
+    CONTAINS: "#8ba6bd",
+    FROM_PLANT: "#6aa3a2",
+    HAS_PART: "#a99570",
+    HARVEST_SEASON: "#9aa6b2",
+    INCOMPATIBLE_WITH: "#c9864a",
+    SAME_ORIGIN: "#7f9c86",
+    CONFUSABLE_WITH: "#c08a5a",
   };
 
   const LAYOUT_KEY = "sn_kg_full_layout_v1";
@@ -247,6 +247,7 @@
     window.addEventListener("mousemove", onDragMove);
     window.addEventListener("mouseup", onDragEnd);
 
+    bindExploreTools();
     loadStats();
   }
 
@@ -716,7 +717,32 @@
   }
 
   /* 2D 悬停：只有节点触发；悬停时高亮邻域 + 只在相邻边上显示谓词，边本身不响应 */
-  function attachHover2D(chart, getOption, box) {
+  /* 悬停自然语言：用邻接节点与谓词生成一句话（不添加任何数据） */
+  function describeHoverNodes(nodes, links, id) {
+    const node = nodes.find(function (n) { return n.id === id; });
+    if (!node) return "";
+    const typeLabel = (TYPE_META[node._type] || {}).label || "节点";
+    const byRel = {};
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      let other = null;
+      if (l.source === id) other = l.target;
+      else if (l.target === id) other = l.source;
+      if (other === null) continue;
+      const on = nodes.find(function (n) { return n.id === other; });
+      if (!on) continue;
+      const rel = PRED_LABEL[l.predicate] || l.predicate;
+      if (!byRel[rel]) byRel[rel] = [];
+      if (byRel[rel].indexOf(on) < 0) byRel[rel].push(on);
+    }
+    const parts = [];
+    Object.keys(byRel).forEach(function (rel) {
+      parts.push(rel + "：" + byRel[rel].slice(0, 3).map(function (n) { return n.dispName || n.name; }).join("、"));
+    });
+    return "「" + (node.dispName || node.name) + "」（" + typeLabel + "）" + (parts.length ? " · " + parts.join(" · ") : " · 暂无关联");
+  }
+
+  function attachHover2D(chart, getOption, box, detailEl) {
     let hoverId = null;
     let wheelAt = 0;
     let clearTimer = null;
@@ -732,6 +758,16 @@
       const nodes = s.data || [];
       const links = s.links || [];
       hoverId = id;
+      if (detailEl) {
+        if (id) {
+          if (!detailEl.__kgBase) detailEl.__kgBase = detailEl.textContent;
+          const sentence = describeHoverNodes(nodes, links, id);
+          if (sentence) detailEl.textContent = sentence;
+        } else if (detailEl.__kgBase) {
+          detailEl.textContent = detailEl.__kgBase;
+          detailEl.__kgBase = "";
+        }
+      }
 
       let lit = null;
       if (id) {
@@ -813,7 +849,10 @@
     });
 
     /* 选项重建（筛选改变）后，清空悬停状态 */
-    return function resetHover() { hoverId = null; };
+    return function resetHover() {
+      hoverId = null;
+      if (detailEl && detailEl.__kgBase) { detailEl.textContent = detailEl.__kgBase; detailEl.__kgBase = ""; }
+    };
   }
 
   /* ---------- 2D 浅色关系图（ECharts，默认） ---------- */
@@ -905,7 +944,7 @@
       const showEdgeLabel = links.length <= 40;
 
       const option = {
-        backgroundColor: "#f7f4ee",
+        backgroundColor: "#f2f5f2",
         tooltip: {
           confine: true,
           backgroundColor: "rgba(255,255,255,0.96)",
@@ -940,7 +979,7 @@
       };
       chart.setOption(option);
       freezeLayout2D(chart, option);
-      attachHover2D(chart, function () { return option; }, box);
+      attachHover2D(chart, function () { return option; }, box, key === "card" ? null : $("graphDetail"));
 
       chart.on("click", function (p) {
         if (p.dataType !== "node") return;
@@ -1353,13 +1392,13 @@
 
   /* ---------- 全库图：深色 Canvas 网络视图 ---------- */
   const FULL_COLOR = {
-    herb: "#5fd08a",
-    formula: "#f2a33c",
-    symptom: "#f4665c",
-    efficacy: "#b18cf5",
-    plant: "#4fd4d8",
-    part: "#c9a06a",
-    season: "#9fb0c4",
+    herb: "#7f9c86",
+    formula: "#c08a5a",
+    symptom: "#b7655c",
+    efficacy: "#9b8fba",
+    plant: "#6aa3a2",
+    part: "#a99570",
+    season: "#9aa6b2",
   };
 
   let fullMode = false;
@@ -1447,6 +1486,295 @@
     });
   }
 
+  /* ---------- 路径探索：两个实体之间有什么联系（全部由图谱关系推导） ---------- */
+  let fullDataPromise = null;
+  function loadFullData() {
+    if (!fullDataPromise) {
+      fullDataPromise = Promise.all([fetchAllPaged("/kg/nodes"), fetchAllPaged("/kg/triples")])
+        .then(function (r) { return { nodes: r[0], edges: r[1] }; })
+        .catch(function (e) { fullDataPromise = null; throw e; });
+    }
+    return fullDataPromise;
+  }
+
+  function findNodeByName(q) {
+    const name = String(q || "").trim();
+    if (!name) return Promise.resolve(null);
+    return kgGet("/kg/nodes?q=" + encodeURIComponent(name) + "&size=20").then(function (d) {
+      const items = d.items || [];
+      const hit = items.find(function (it) { return it.name === name; }) || items[0];
+      if (!hit) return null;
+      nodeMeta.set(hit.id, { type: hit.type, name: hit.name || hit.id });
+      return { id: hit.id, name: hit.name || hit.id, type: hit.type };
+    });
+  }
+
+  function findShortestPath(data, fromId, toId) {
+    if (fromId === toId) return { nodes: [fromId], edges: [] };
+    const adj = new Map();
+    data.edges.forEach(function (e) {
+      if (!adj.has(e.subject)) adj.set(e.subject, []);
+      if (!adj.has(e.object)) adj.set(e.object, []);
+      adj.get(e.subject).push({ to: e.object, pred: e.predicate, subj: e.subject, obj: e.object });
+      adj.get(e.object).push({ to: e.subject, pred: e.predicate, subj: e.subject, obj: e.object });
+    });
+    const prev = new Map();
+    prev.set(fromId, null);
+    const queue = [fromId];
+    while (queue.length) {
+      const cur = queue.shift();
+      const list = adj.get(cur) || [];
+      for (let i = 0; i < list.length; i++) {
+        const nx = list[i];
+        if (prev.has(nx.to)) continue;
+        prev.set(nx.to, { from: cur, edge: nx });
+        if (nx.to === toId) {
+          const pathNodes = [toId];
+          const pathEdges = [];
+          let p = toId;
+          while (prev.get(p)) {
+            const pp = prev.get(p);
+            pathEdges.unshift({ from: pp.from, to: p, predicate: pp.edge.pred, subject: pp.edge.subj, object: pp.edge.obj });
+            pathNodes.unshift(pp.from);
+            p = pp.from;
+          }
+          return { nodes: pathNodes, edges: pathEdges };
+        }
+        queue.push(nx.to);
+      }
+    }
+    return null;
+  }
+
+  function drawPath2D(path, nameMap) {
+    const slot = $("graphCanvas");
+    if (!slot) return;
+    stopEgoGraph();
+    stopEgo2d();
+    stopFull2d();
+    fullMode = false;
+    updateBackUI();
+    if (!window.echarts) { slot.innerHTML = '<p class="muted">当前环境不支持 2D 路径视图。</p>'; return; }
+    slot.innerHTML = "";
+    const chart = echarts.init(slot);
+    const nodes = path.nodes.map(function (id) {
+      const meta = nodeMeta.get(id) || {};
+      const nm = meta.name || nameMap.get(id) || id;
+      const type = meta.type || "";
+      const tm = TYPE_META[type] || { label: "节点", color: "#8a938a" };
+      return {
+        id: id, name: nm, dispName: nm, _type: type,
+        symbol: "circle", symbolSize: 18,
+        itemStyle: { color: tm.color, borderColor: "#fffdf7", borderWidth: 2, shadowBlur: 6, shadowColor: "rgba(60,70,50,.25)" },
+        label: { show: true, position: "bottom", fontSize: 12, color: "#2c3a2f", width: 96, overflow: "break", distance: 6 },
+      };
+    });
+    const links = path.edges.map(function (e) {
+      return {
+        source: e.from, target: e.to, predicate: e.predicate,
+        label: { show: true, formatter: PRED_LABEL[e.predicate] || e.predicate, fontSize: 11, color: "#5f6c60", backgroundColor: "#fffdf7", borderColor: "#ddd6c3", borderWidth: 1, borderRadius: 4, padding: [2, 5] },
+        lineStyle: { color: PRED_COLOR[e.predicate] || "#a9b6a3", opacity: 0.8, width: 1.6, curveness: 0.06 },
+        emphasis: { focus: "none", scale: false },
+        edgeSymbol: ["none", "none"],
+      };
+    });
+    const option = {
+      backgroundColor: "#f2f5f2",
+      series: [{
+        type: "graph", layout: "force", animation: false, roam: true,
+        force: { repulsion: 900, edgeLength: [130, 200], gravity: 0.08, friction: 0.6, layoutAnimation: false },
+        edgeSymbol: ["none", "none"], edgeSymbolSize: 4,
+        label: { show: true },
+        labelLayout: { hideOverlap: true },
+        emphasis: { focus: "none", scale: false },
+        data: nodes, links: links,
+      }],
+    };
+    chart.setOption(option);
+    freezeLayout2D(chart, option);
+    attachHover2D(chart, function () { return option; }, slot);
+    chart.on("click", function (p) {
+      if (p.dataType !== "node") return;
+      showFloatCard(p.data.id, p.data.name, p.data._type, slot);
+    });
+    chart.on("dblclick", function (p) {
+      if (p.dataType !== "node") return;
+      focusNode(p.data.id);
+    });
+    ego2d = chart;
+    const detail = $("graphDetail");
+    if (detail) detail.textContent = "路径探索：" + path.nodes.map(function (id) { return (nodeMeta.get(id) || {}).name || id; }).join(" → ") + " · 点击节点查看详情 · 双击以它为中心";
+  }
+
+  function renderPathResult(a, b, path, nameMap) {
+    const box = $("kgPathResult");
+    if (!box) return;
+    box.hidden = false;
+    const typeLabel = function (id) { return (TYPE_META[(nodeMeta.get(id) || {}).type] || {}).label || "节点"; };
+    const chain = path.nodes.map(function (id, i) {
+      let html = '<button type="button" class="kg-path-node" data-id="' + esc(id) + '">' + esc(nameMap.get(id) || id) + "<small>" + esc(typeLabel(id)) + "</small></button>";
+      if (i < path.edges.length) {
+        const e = path.edges[i];
+        html += '<span class="kg-path-rel" title="' + esc(e.predicate) + '">' + esc(PRED_LABEL[e.predicate] || e.predicate) + "</span>";
+      }
+      return html;
+    }).join("");
+    const sentence = path.edges.map(function (e) {
+      return "「" + (nameMap.get(e.subject) || e.subject) + "」" + (PRED_LABEL[e.predicate] || e.predicate) + "「" + (nameMap.get(e.object) || e.object) + "」";
+    }).join("；");
+    box.innerHTML =
+      '<div class="kg-path-head"><span class="seal">联系路径</span><span class="kg-path-meta">' +
+      esc(nameMap.get(a.id) || a.name) + " ↔ " + esc(nameMap.get(b.id) || b.name) + " · 经 " + Math.max(0, path.edges.length - 1) + " 个中间实体</span>" +
+      '<button type="button" class="kg-path-close" title="关闭">×</button></div>' +
+      '<div class="kg-path-chain">' + chain + "</div>" +
+      '<div class="kg-path-sentence">' + esc(sentence) + "</div>";
+    box.querySelector(".kg-path-close").addEventListener("click", function () { box.hidden = true; });
+    box.querySelectorAll(".kg-path-node").forEach(function (el) {
+      el.addEventListener("click", function () { focusNode(el.dataset.id); });
+    });
+  }
+
+  function runPathExplore() {
+    const from = ($("kgPathFrom") || {}).value || "";
+    const to = ($("kgPathTo") || {}).value || "";
+    const box = $("kgPathResult");
+    if (!box) return;
+    box.hidden = false;
+    if (!from.trim() || !to.trim()) {
+      box.innerHTML = '<span class="muted">请填写起点与终点，例如「人参」和「西洋参」。</span>';
+      return;
+    }
+    box.innerHTML = '<span class="muted">正在查找两实体之间的联系…（首次需加载全库数据）</span>';
+    Promise.all([findNodeByName(from), findNodeByName(to), loadFullData()]).then(function (r) {
+      const a = r[0], b = r[1], data = r[2];
+      if (!a || !b) {
+        box.innerHTML = '<span class="muted">' + (!a ? "未找到起点「" + esc(from.trim()) + "」" : "") + (!a && !b ? "，" : "") + (!b ? "未找到终点「" + esc(to.trim()) + "」" : "") + "，请换个名称试试。</span>";
+        return;
+      }
+      const path = findShortestPath(data, a.id, b.id);
+      if (!path) {
+        box.innerHTML = '<span class="muted">「' + esc(a.name) + "」与「" + esc(b.name) + "」之间暂无可核实的关系链路。</span>";
+        return;
+      }
+      const nameMap = new Map();
+      data.nodes.forEach(function (n) {
+        const m = nodeMeta.get(n.id) || {};
+        nameMap.set(n.id, m.name || n.name || n.id);
+      });
+      nameMap.set(a.id, a.name);
+      nameMap.set(b.id, b.name);
+      ensureMeta(path.nodes, nameMap).then(function () {
+        renderPathResult(a, b, path, nameMap);
+        drawPath2D(path, nameMap);
+      });
+    }).catch(function (e) {
+      box.innerHTML = '<span class="muted">路径查找失败：' + esc(e.message) + "</span>";
+    });
+  }
+
+  /* ---------- 讲解路线：每一步旁白都由真实邻域数据生成 ---------- */
+  let tourState = null;
+  function tourRender() {
+    const box = $("kgTour");
+    if (!box || !tourState) return;
+    const step = tourState.steps[tourState.index];
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="kg-tour-head"><span class="seal">讲解</span><span class="kg-tour-step">第 ' + (tourState.index + 1) + " / " + tourState.steps.length + " 步</span>" +
+      '<button type="button" class="kg-tour-close" title="结束讲解">×</button></div>' +
+      '<p class="kg-tour-text">' + esc(step.narr) + "</p>" +
+      '<div class="kg-tour-actions">' +
+      '<button type="button" class="btn-ghost kg-tour-prev"' + (tourState.index <= 0 ? " disabled" : "") + ">上一步</button>" +
+      '<button type="button" class="btn-primary kg-tour-next"' + (tourState.index >= tourState.steps.length - 1 ? " disabled" : "") + ">下一步</button>" +
+      "</div>";
+    box.querySelector(".kg-tour-prev").addEventListener("click", function () {
+      if (tourState.index > 0) { tourState.index -= 1; tourRender(); focusNode(tourState.steps[tourState.index].id); }
+    });
+    box.querySelector(".kg-tour-next").addEventListener("click", function () {
+      if (tourState.index < tourState.steps.length - 1) { tourState.index += 1; tourRender(); focusNode(tourState.steps[tourState.index].id); }
+    });
+    box.querySelector(".kg-tour-close").addEventListener("click", function () { tourState = null; box.hidden = true; });
+  }
+  function startTour(name) {
+    const box = $("kgTour");
+    if (!box) return;
+    box.hidden = false;
+    box.innerHTML = '<span class="muted">正在准备讲解路线…</span>';
+    findNodeByName(name).then(function (start) {
+      if (!start) { box.innerHTML = '<span class="muted">未找到「' + esc(name) + '」。</span>'; return null; }
+      return kgGet("/kg/nodes/" + encodeURIComponent(start.id) + "/neighbors").then(function (nb) {
+        const nm = metaOf(nb.node || {}).name || start.name;
+        const out = nb.out || [], inn = nb.in || [];
+        const eff = out.filter(function (e) { return e.predicate === "HAS_EFFICACY" && e.peer_name; }).map(function (e) { return e.peer_name; });
+        const treats = out.filter(function (e) { return e.predicate === "TREATS" && e.peer_name; }).map(function (e) { return e.peer_name; });
+        const formulas = inn.filter(function (e) { return e.predicate === "CONTAINS" && e.peer; }).map(function (e) { return { id: e.peer, name: e.peer_name || e.peer }; });
+        const steps = [];
+        steps.push({
+          id: start.id,
+          narr: "「" + nm + "」（" + ((TYPE_META[start.type] || {}).label || "节点") + "）" +
+            (eff.length ? " · 功效：" + eff.slice(0, 4).join("、") : "") +
+            (treats.length ? " · 主治：" + treats.slice(0, 4).join("、") : "") +
+            (formulas.length ? " · 含于方剂：" + formulas.slice(0, 3).map(function (f) { return f.name; }).join("、") + "（共 " + formulas.length + " 首）" : ""),
+        });
+        if (!formulas.length) return steps;
+        const f = formulas[0];
+        nodeMeta.set(f.id, { type: "formula", name: f.name });
+        return kgGet("/kg/nodes/" + encodeURIComponent(f.id) + "/neighbors").then(function (fnb) {
+          const fout = fnb.out || [];
+          const herbs = fout.filter(function (e) { return e.predicate === "CONTAINS" && e.peer; }).map(function (e) { return { id: e.peer, name: e.peer_name || e.peer }; });
+          const syms = fout.filter(function (e) { return e.predicate === "TREATS" && e.peer; }).map(function (e) { return { id: e.peer, name: e.peer_name || e.peer }; });
+          steps.push({
+            id: f.id,
+            narr: "顺着「含有」关系来到方剂「" + f.name + "」" +
+              (herbs.length ? " · 组成（" + herbs.length + " 味）：" + herbs.slice(0, 6).map(function (x) { return x.name; }).join("、") : "") +
+              (syms.length ? " · 治疗：" + syms.slice(0, 4).map(function (x) { return x.name; }).join("、") : ""),
+          });
+          if (syms.length) {
+            const s = syms[0];
+            nodeMeta.set(s.id, { type: "symptom", name: s.name });
+            steps.push({ id: s.id, narr: "症状「" + s.name + "」与方剂「" + f.name + "」相连；双击任一节点可以继续探索它自己的邻域。" });
+          } else if (herbs.length) {
+            const hb = herbs[0];
+            nodeMeta.set(hb.id, { type: "herb", name: hb.name });
+            steps.push({ id: hb.id, narr: "方剂「" + f.name + "」含药材「" + hb.name + "」，点击节点可以查看它的性味归经与功效。" });
+          }
+          return steps;
+        });
+      });
+    }).then(function (steps) {
+      if (!steps || !steps.length) return;
+      tourState = { steps: steps, index: 0 };
+      tourRender();
+      focusNode(steps[0].id);
+    }).catch(function (e) {
+      box.innerHTML = '<span class="muted">讲解路线加载失败：' + esc(e.message) + "</span>";
+    });
+  }
+  function bindExploreTools() {
+    const go = $("kgPathGo");
+    if (go) go.addEventListener("click", runPathExplore);
+    ["kgPathFrom", "kgPathTo"].forEach(function (id) {
+      const inp = $(id);
+      if (inp) inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); runPathExplore(); } });
+    });
+    const tourBtn = $("kgTourBtn");
+    if (tourBtn) tourBtn.addEventListener("click", function () {
+      const box = $("kgTour");
+      if (!box) return;
+      box.hidden = false;
+      box.innerHTML =
+        '<div class="kg-tour-head"><span class="seal">讲解</span><span class="kg-tour-step">选一味药开始</span>' +
+        '<button type="button" class="kg-tour-close" title="结束讲解">×</button></div>' +
+        '<div class="kg-tour-choices">' +
+        ["桑叶", "人参", "薄荷", "甘草", "陈皮"].map(function (n) { return '<button type="button" class="kg-tour-start" data-name="' + n + '">' + n + "</button>"; }).join("") +
+        "</div>" +
+        '<p class="kg-tour-text">讲解路线会从这味药的图谱邻域出发，逐步走到它所在的方剂与所治的症状；每一步旁白都来自图谱中的真实关系。</p>';
+      box.querySelector(".kg-tour-close").addEventListener("click", function () { box.hidden = true; });
+      box.querySelectorAll(".kg-tour-start").forEach(function (b) {
+        b.addEventListener("click", function () { startTour(b.dataset.name); });
+      });
+    });
+  }
   function layoutFull(nodes, edges, idx) {
     const n = nodes.length;
     const pos = new Float64Array(n * 2);
@@ -1674,10 +2002,6 @@
 
     const CORE_MIN = 8;
     const THRESH_STEPS = [8, 6, 4, 2];
-    const nextThreshold = function (cur) {
-      const i = THRESH_STEPS.indexOf(cur);
-      return (i >= 0 && i < THRESH_STEPS.length - 1) ? THRESH_STEPS[i + 1] : 0;
-    };
 
     const state = {
       types: new Set(CORE_TYPES),
@@ -1719,7 +2043,7 @@
     let viewSeq = 0;
 
     let curOption = null;
-    const resetHover2D = attachHover2D(chart, function () { return curOption; }, box);
+    const resetHover2D = attachHover2D(chart, function () { return curOption; }, box, $("graphDetail"));
 
     function buildView() {
       const cand = new Set();
@@ -1860,7 +2184,7 @@
         });
 
         const option = {
-          backgroundColor: "#f7f4ee",
+          backgroundColor: "#f2f5f2",
           tooltip: {
             confine: true,
             backgroundColor: "rgba(255,255,255,0.96)",
@@ -1911,24 +2235,28 @@
     }
 
     function renderBar() {
-      let h = "";
+      let h = '<div class="kg-fbar-row"><span class="kg-fbar-label">显示类型</span>';
       ALL_TYPES.forEach(function (t) {
         const m = TYPE_META[t] || { label: t, color: "#999" };
         h += '<button type="button" class="kg-filter-chip"' +
           (state.types.has(t) ? ' data-on="1"' : "") +
+          ' style="--tc:' + (m.color || "#999") + '"' +
           ' data-type="' + t + '"><i style="background:' + m.color + '"></i>' +
           esc(m.label) + "<em>" + (typeCount[t] || 0) + "</em></button>";
       });
-      h += '<span class="kg-filter-sep"></span>' +
-        (function () {
-          const nextT = nextThreshold(state.threshold);
-          return '<button type="button" class="kg-filter-btn" data-act="more"' +
-            (nextT ? "" : " disabled") + ">" +
-            (nextT ? "更多（关联 ≥ " + nextT + "）" : "已到 2D 上限") + "</button>";
-        })() +
-        '<button type="button" class="kg-filter-btn" data-act="core">核心视图</button>' +
-        '<label class="kg-filter-toggle"><input type="checkbox"' +
-        (state.collapse ? " checked" : "") + "> 折叠叶子</label>";
+      h += '</div><div class="kg-fbar-row"><span class="kg-fbar-label">展开范围</span>' +
+        '<div class="kg-seg">';
+      THRESH_STEPS.forEach(function (st) {
+        const on = state.threshold === st;
+        h += '<button type="button" class="kg-seg-btn' + (on ? " active" : "") +
+          '" data-thr="' + st + '" title="药材/方剂 CONTAINS 关联数 ≥ ' + st + '">' +
+          (st === CORE_MIN ? "核心" : "≥" + st) + "</button>";
+      });
+      h += '</div>' +
+        '<label class="kg-switch"><input type="checkbox"' +
+        (state.collapse ? " checked" : "") +
+        '><span class="kg-switch-track"></span><span class="kg-switch-text">折叠叶子</span></label>' +
+        '</div>';
       bar.innerHTML = h;
     }
 
@@ -1941,19 +2269,15 @@
         buildView();
         return;
       }
-      const btn = ev.target.closest ? ev.target.closest(".kg-filter-btn") : null;
-      if (!btn) return;
-      const act = btn.dataset.act;
-      if (act === "more") {
-        const nextT = nextThreshold(state.threshold);
-        if (!nextT) return;
-        state.threshold = nextT;
-      } else if (act === "core") {
+      const seg = ev.target.closest ? ev.target.closest(".kg-seg-btn") : null;
+      if (!seg) return;
+      const st = Number(seg.dataset.thr);
+      if (st === CORE_MIN) {
         state.types = new Set(CORE_TYPES);
         state.collapse = true;
         state.threshold = CORE_MIN;
-      } else {
-        return;
+      } else if (st) {
+        state.threshold = st;
       }
       state.expanded.clear();
       renderBar();
@@ -2408,23 +2732,26 @@
     }
 
     function renderBar() {
-      let h = "";
+      let h = '<div class="kg-fbar-row"><span class="kg-fbar-label">显示类型</span>';
       ALL_TYPES.forEach(function (t) {
         const m = TYPE_META[t] || { label: t, color: "#999" };
         h += '<button type="button" class="kg-filter-chip"' +
           (state.types.has(t) ? ' data-on="1"' : "") +
+          ' style="--tc:' + (m.color || "#999") + '"' +
           ' data-type="' + t + '"><i style="background:' + m.color + '"></i>' +
           esc(m.label) + "<em>" + (typeCount[t] || 0) + "</em></button>";
       });
-      h += '<span class="kg-filter-sep"></span>' +
+      h += '</div><div class="kg-fbar-row">' +
         '<input class="kg-filter-find" placeholder="全库定位：药名/方名…" value="' +
         esc(state.query || "") + '">' +
         '<button type="button" class="kg-filter-btn" data-act="find">定位</button>' +
         '<button type="button" class="kg-filter-btn" data-act="reset">重置视角</button>' +
         '<button type="button" class="kg-filter-btn" data-act="all">全部显示</button>' +
         '<button type="button" class="kg-filter-btn" data-act="core">核心视图</button>' +
-        '<label class="kg-filter-toggle"><input type="checkbox"' +
-        (state.collapse ? " checked" : "") + "> 折叠叶子</label>";
+        '<label class="kg-switch"><input type="checkbox"' +
+        (state.collapse ? " checked" : "") +
+        '><span class="kg-switch-track"></span><span class="kg-switch-text">折叠叶子</span></label>' +
+        "</div>";
       bar.innerHTML = h;
     }
 

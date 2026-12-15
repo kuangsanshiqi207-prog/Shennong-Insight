@@ -5,19 +5,80 @@
     item.textContent = text;
     return item;
   };
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   let book = "", page = 0, query = "", version = 0;
-  function highlight(target, text, terms) {
-    let rest = text;
-    while (rest) {
-      let first = rest.length, match = "";
-      for (const term of terms) {
-        const i = rest.indexOf(term);
-        if (i >= 0 && i < first) { first = i; match = term; }
+
+  /* 古籍实体高亮：药名/方名来自图谱节点接口（只读），点击打开对应知识卡片 */
+  let entities = null;              // Map name -> {id, type}
+  let entityNames = [];
+  let entitiesPromise = null;
+  function loadEntities() {
+    if (entitiesPromise) return entitiesPromise;
+    entitiesPromise = (async () => {
+      const map = new Map();
+      for (const type of ["herb", "formula"]) {
+        let pageNo = 0;
+        while (true) {
+          const d = await envelopeGet("/kg/nodes?type=" + type + "&page=" + pageNo + "&size=200");
+          const items = d.items || [];
+          for (const it of items) {
+            if (it && it.name && !map.has(it.name)) map.set(it.name, { id: it.id, type: it.type });
+          }
+          if (items.length < 200) break;
+          pageNo += 1;
+        }
       }
-      target.append(rest.slice(0, first));
-      if (!match) break;
-      target.append(node("mark", match));
-      rest = rest.slice(first + match.length);
+      entities = map;
+      entityNames = [...map.keys()].sort((a, b) => b.length - a.length);
+      return map;
+    })().catch(() => { entities = new Map(); entityNames = []; return entities; });
+    return entitiesPromise;
+  }
+
+  function highlight(target, text, terms) {
+    const reTerms = terms.length
+      ? new RegExp(terms.slice().sort((a, b) => b.length - a.length).map(escRe).join("|"), "g")
+      : null;
+    const reEnt = entityNames.length
+      ? new RegExp(entityNames.map(escRe).join("|"), "g")
+      : null;
+    if (!reTerms && !reEnt) { target.append(text); return; }
+    const nextMatch = (re, from) => {
+      if (!re) return null;
+      re.lastIndex = from;
+      const m = re.exec(text);
+      return m ? { index: m.index, text: m[0] } : null;
+    };
+    let pos = 0;
+    while (pos < text.length) {
+      const mt = nextMatch(reTerms, pos);
+      const me = nextMatch(reEnt, pos);
+      if (!mt && !me) { target.append(text.slice(pos)); break; }
+      const next = Math.min(mt ? mt.index : Infinity, me ? me.index : Infinity);
+      if (next > pos) target.append(text.slice(pos, next));
+      let kind, name;
+      if (mt && me && mt.index === me.index) {
+        if (me.text.length >= mt.text.length) { kind = "entity"; name = me.text; }
+        else { kind = "term"; name = mt.text; }
+      } else if (me && me.index <= (mt ? mt.index : Infinity)) {
+        kind = "entity"; name = me.text;
+      } else {
+        kind = "term"; name = mt.text;
+      }
+      if (kind === "entity" && entities && entities.has(name)) {
+        const info = entities.get(name);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cls-entity" + (terms.includes(name) ? " cls-entity-hit" : "");
+        btn.dataset.entity = name;
+        btn.dataset.kind = info.type;
+        btn.title = info.type === "herb" ? "查看药材知识卡片" : "查看方剂知识卡片";
+        btn.textContent = name;
+        target.append(btn);
+      } else {
+        target.append(node("mark", name));
+      }
+      pos = next + name.length;
     }
   }
   function renderHit(row, terms) {
@@ -49,11 +110,14 @@
   async function load(reset = true) {
     if (reset) { page = 0; query = el("Query").value.trim(); }
     const current = ++version;
-    el("Status").textContent = "正在检索…";
+    el("Status").textContent = "正在翻阅古籍…";
     el("Pager").hidden = true;
     el("Hits").replaceChildren();
     try {
-      const data = await apiGet("/classics?" + new URLSearchParams({book, q:query, page}));
+      const [data] = await Promise.all([
+        apiGet("/classics?" + new URLSearchParams({book, q:query, page})),
+        loadEntities(),
+      ]);
       if (current !== version) return;
       el("Count").textContent = data.books.length + " 部古籍 · " +
         data.books.reduce((n,b) => n + b.count, 0).toLocaleString() + " 个片段";
@@ -89,5 +153,14 @@
   };
   document.querySelector('[data-tab="classics"]').addEventListener("click", () => {
     if (!el("Shelf").children.length) load();
+  });
+  /* 点击文中的药名/方名 → 打开对应知识卡片页 */
+  el("Hits").addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest(".cls-entity");
+    if (!btn || !entities) return;
+    const info = entities.get(btn.dataset.entity);
+    if (!info) return;
+    if (info.type === "herb" && typeof window.openHerb === "function") window.openHerb(info.id);
+    else if (info.type === "formula" && typeof window.openFormula === "function") window.openFormula(info.id);
   });
 })();
