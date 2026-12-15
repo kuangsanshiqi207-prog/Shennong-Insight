@@ -61,6 +61,9 @@ def check():
 
         for name, item in glossary()[1].items():
             result = lookup(name + "是什么？")
+            if name == "四气五味":
+                assert [r["doc_id"] for r in result["citations"]] == ["term:四气", "term:五味"]
+                continue
             assert result and result["citations"][0]["doc_id"] == "term:" + item["term"], name
             assert result["citations"][0]["url"].startswith("https://")
         for q in ("它归什么经", "归经", "人参的归经是什么", "甘草与甘遂可以同用吗", "它的炮制方法"):
@@ -100,6 +103,29 @@ def check():
         herb = ask("它的别名呢？", "VECTOR", **ctx)
         assert herb["entry"] == "甘草" and herb["source_types"] == ["VECTOR"]
         assert "蜜草" in herb["answer"] and fake.calls == [q]
+        from unittest.mock import patch
+
+        from app.services.context.scope import Scope
+        from app.services.rag.service import GroundedRagService
+
+        queries = []
+
+        async def capture(self, scope, question):
+            queries.append(question)
+            return dict(route="KG", reason="OK", answer="模拟", refused=False, citations=[], evidence_count=0)
+
+        def resolve(question, coordinator):
+            return next((Scope(n) for n in ("黄芪", "人参", "甘草") if n in question), None), []
+
+        with patch("app.services.rag.service.resolve_turn_scope", resolve), patch.object(
+            GroundedRagService, "answer_scope", capture
+        ):
+            for text in ("那黄芪呢？", "人参呢", "甘草的性味和归经", "那人参呢"):
+                ask(text, "KG", **ctx)
+            assert queries == ["黄芪的别名", "人参的别名", "甘草的性味和归经", "人参的性味、归经"], queries
+            ask("什么是十八反", "CONCEPT", **ctx)
+            ask("那甘草呢", "KG", **ctx)
+            assert queries[-1] == "那甘草呢"
         inferred = ask("为什么有些药合在一起会有不良反应", "CONCEPT")
         assert "未经核实" not in inferred["answer"] and inferred["source_types"] == ["TERM"]
         assert ask("测试未知术语", "REFUSE")["reason"] == "TERM_NOT_FOUND"

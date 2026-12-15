@@ -44,6 +44,21 @@ async def check():
     full = await service.answer_scope(scope, question)
     assert not full["refused"] and "图谱收录了模拟功效。" in full["answer"]
     assert db.warning in full["answer"] and len(full["citations"]) == 3
+    class Retry(Model):
+        calls = 0
+
+        async def chat(self, messages, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return ""
+            return await super().chat(messages, **kwargs)
+
+    retry = GroundedRagService(None, db, Retry(), mode="course-llm")
+    db.warning = "模拟条件" * 46 + "不宜与模拟乙同用"
+    retried = await retry.answer_scope(scope, question)
+    assert "llm_compact_retry" in retried["degraded_reasons"]
+    assert db.warning in retried["answer"] and retried["citations"][-1]["snippet"] == db.warning
+    db.warning = Fixtures.warning
     model.forged = True
     fallback = await service.answer_scope(scope, question)
     assert "llm_validate_failed_local_excerpts" in fallback["degraded_reasons"]
@@ -56,6 +71,29 @@ async def check():
 
     row = dict(source_type="KG", doc_id="mock", section="甲·功效", title="中国药典", text="模拟功效")
     valid = dict(id=1, quote="模拟功效")
+    for field, original, quote, claim, accepted in [
+        ("功效", "模拟功效", "模拟功效", "具有模拟功效。", True),
+        ("功效", "模拟功效", "模拟功效", "具有模拟功效，还能改善睡眠。", False),
+        ("功效", "未证实具有模拟功效", "模拟功效", "具有模拟功效。", False),
+        ("功效", "未证实具有模拟功效", "未证实具有模拟功效", "具有模拟功效。", False),
+        ("功效", "模拟功效", "模拟功效", "临床证实具有模拟功效。", False),
+        ("性味", "甘，微温", "甘，微温", "味甘，性微温。", True),
+        ("性味", "甘，微温", "甘，微温", "味苦，性微温。", False),
+        ("性味", "甘，微温", "甘，微温", "味甘，性寒。", False),
+        ("归经", "肺、脾", "肺、脾", "归肺、脾经。", True),
+        ("归经", "肺", "肺", "归肺经。", True),
+        ("归经", "肺、脾", "肺", "归肺经。", False),
+        ("功效", "补", "补", "补。", False),
+        ("归经", "肺、脾", "肺、脾", "归肺、肝经。", False),
+    ]:
+        record = dict(row, text=original, section="甲·" + field)
+        raw = json.dumps({"paragraphs": [dict(text=claim, refs=[dict(id=1, quote=quote)])]})
+        try:
+            validate(raw, [record], plan("功效", scope))
+        except ValueError:
+            assert not accepted, claim
+        else:
+            assert accepted, claim
     for text, refs in [
         ("据2025年版记载。", [valid]),
         ("根据《编造的书》记载。", [valid]),

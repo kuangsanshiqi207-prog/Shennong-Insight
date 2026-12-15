@@ -45,6 +45,8 @@ class Comparison:
             refs[1]["quote"] = "不存在的引文"
         elif self.fault == "list":
             text = "1. " + text
+        elif self.fault == "swapped":
+            text = text.replace("蜜甘", "TEMP").replace("密甘", "蜜甘").replace("TEMP", "密甘")
         return json.dumps({"paragraphs": [{"text": text, "refs": refs}]})
 
 
@@ -66,6 +68,7 @@ def run():
     from app.core.constants import Role
     from app.core.security import issue_token
     from app.main import app
+    from app.schemas.qa import Answer
     from app.services.rag.router import Scope
     from app.services.rag.runtime import contexts
 
@@ -97,13 +100,14 @@ def run():
             response = client.post("/v1/qa/ask", json={"context_id": uid, "question": question})
             require(response.status_code == 200, f"HTTP {response.status_code}")
             result = response.json()["data"]
-            require(result["reason"] == expected, f"Unexpected reason: {result['reason']}")
-            if expected == "OK":
+            require(result["reason"] == expected, f"{question}: expected {expected}, got {result['reason']}")
+            if expected in ("OK", "DEGRADED"):
                 require(not result["refused"] and result["citations"], "Missing citations")
             else:
                 require(result["refused"] and not result["citations"], "Unexpected exposure")
             saved = asyncio.run(store.history(uid))
-            require(saved[-1]["result"] == result, "History differs from response")
+            require(Answer.model_validate(saved[-1]["result"]).model_dump(mode="json") == result,
+                    "History differs from response")
             return time.monotonic() - t
 
         coordinator.preview = True
@@ -121,7 +125,7 @@ def run():
         coordinator.preview = False
         for name, entry, question, books, fragment in CASES:
             uid = asyncio.run(store.create(Scope(name, entries=(entry,))))
-            ask(uid, question, "OK")
+            ask(uid, question, "DEGRADED")
             result = asyncio.run(store.history(uid))[-1]["result"]
             require({c["title"] for c in result["citations"]} == set(books), "Missing source")
             require(fragment in result["answer"] or len(books) > 1, "Wrong quote")
@@ -139,9 +143,12 @@ def run():
                     "Expected one paragraph with two citations")
             require([c["snippet"] for c in result["citations"]] == ["蜜甘", "密甘"], "Citation order")
             print("PASS", result["answer"])
-            for fault in ("missing", "forged", "list"):
+            for fault in ("missing", "forged", "list", "swapped"):
                 runtime.llm = Comparison(fault)
-                ask(uid, question, "EVIDENCE_NOT_FOUND")
+                ask(uid, question, "DEGRADED")
+                fallback = asyncio.run(store.history(uid))[-1]["result"]
+                require("llm_validate_failed_local_excerpts" in fallback["degraded_reasons"], fault)
+                require({c["title"] for c in fallback["citations"]} == set(CASES[-1][3]), fault)
         runtime.llm = NoGeneration()
         coordinator.retriever.include_pending = False
         if all(r["license"] == "pending" for r in coordinator.retriever.rows):
