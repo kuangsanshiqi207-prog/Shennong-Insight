@@ -10,6 +10,16 @@ from PIL import Image
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import require_login
+from app.core.config.recognition import (
+    ALLOWED_FORMATS,
+    MAX_IMAGE_BYTES,
+    MAX_IMAGES,
+    MAX_LONG_EDGE,
+    MAX_TEXT_LEN,
+    MAX_TOTAL_BYTES,
+    MAX_TOP_K,
+    MIN_SIDE,
+)
 from app.core.context import get_request_id
 from app.core.exceptions import (
     ImageTooLarge,
@@ -26,17 +36,6 @@ from app.schemas.recognize import RecognizeError, RecognizeResponse
 router = APIRouter(
     prefix="/recognize", tags=["识别"], dependencies=[Security(HTTPBearer(auto_error=False))]
 )
-
-#: 单次识别输入上限（接口设计 FR-IMG-01/02/06）
-MAX_IMAGES = 4
-MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 单图 10MB
-MAX_TOTAL_BYTES = 30 * 1024 * 1024  # 单次总大小 30MB
-MAX_TOP_K = 5
-MAX_TEXT_LEN = 50
-ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
-MIN_SIDE = 224
-MAX_LONG_EDGE = 4096
-
 
 def _validate_image(raw: bytes) -> None:
     """校验格式与分辨率（FR-IMG-02），不通过抛 400，不进推理。"""

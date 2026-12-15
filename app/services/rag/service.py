@@ -5,6 +5,7 @@ import asyncio
 import httpx
 
 from app.core.config import settings
+from app.core.config.rag import RAG_TIMEOUT_BUFFER_S
 from app.core.exceptions import QaTimeout, RagUnavailable
 from app.integration.llm import LLMClient
 from app.services.context.store import ContextStore
@@ -34,7 +35,7 @@ def default_timeout():
     """服务层总超时：显式配置优先，否则检索预算 + LLM 预算 + 缓冲。"""
     if settings.rag_timeout_s > 0:
         return settings.rag_timeout_s
-    return settings.rag_retrieval_timeout_s + settings.llm_timeout_s + 5.0
+    return settings.rag_retrieval_timeout_s + settings.llm_timeout_s + RAG_TIMEOUT_BUFFER_S
 
 
 class GroundedRagService(RagService):

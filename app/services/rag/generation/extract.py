@@ -2,6 +2,8 @@
 
 import re
 
+from app.core.config.rag import QUOTE_MAX_CHARS, QUOTE_MIN_CHARS
+
 from ..evidence.classics import PATTERNS
 from ..validation.citation import (
     MAX_ANSWER_CHARS,
@@ -45,7 +47,7 @@ def _sentences(text):
 
 def _usable(quote):
     return (
-        2 <= len(quote) <= 180
+        QUOTE_MIN_CHARS <= len(quote) <= QUOTE_MAX_CHARS
         and not quote.endswith("？")
         and not unsafe(quote)
         and not re.search(r"\[|\]|https?://", quote)

@@ -1,11 +1,11 @@
 """Read-only local vector lookup. Load once per process."""
 import asyncio
 import json
-import os
 from threading import Lock
 
 import numpy as np
 
+from app.core.config import settings
 from app.integration.embedding import BGE, DIM, PREFIX
 
 from .index import INDEX, load_rows, signature
@@ -16,7 +16,7 @@ class LocalVectorService(VectorService):
     def __init__(self):
         import torch
 
-        torch.set_num_threads(int(os.getenv("SN_BGE_THREADS", "5")))
+        torch.set_num_threads(settings.bge_threads)
         self.rows = load_rows()
         self.encoder = BGE()
         self.lock = Lock()

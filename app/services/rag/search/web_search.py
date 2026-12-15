@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import re
 import sqlite3
 import time
@@ -13,6 +12,16 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.config import settings
+from app.core.config.rag import (
+    WEB_CACHE_TTL_S,
+    WEB_DAILY_TZ_OFFSET_S,
+    WEB_HTTP_TIMEOUT_S,
+    WEB_MAX_TOKENS,
+    WEB_PASSAGES_MAX,
+    WEB_SNIPPET_MAX_CHARS,
+    WEB_SUPPLEMENT_BUDGET_S,
+    WEB_TITLE_MAX_CHARS,
+)
 from app.core.deepseek_key import BASE
 
 from ..evidence.pool import WEB_PREFIX
@@ -285,7 +294,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
             ):
                 continue
         if (
-            not 6 <= len(part) <= 350
+            not 6 <= len(part) <= WEB_SNIPPET_MAX_CHARS
             or unsafe(part)
             or personal(part)
             or BLOCK.search(checked)
@@ -301,7 +310,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
             "source_type": "WEB",
             "doc_id": page,
             "url": url,
-            "title": (source.get("title") or urlsplit(url).hostname)[:120],
+            "title": (source.get("title") or urlsplit(url).hostname)[:WEB_TITLE_MAX_CHARS],
             "section": urlsplit(url).hostname,
             "snippet": WEB_PREFIX + part,
         }
@@ -311,7 +320,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
         if start >= last:
             passages.append((part, list(refs.values())[:2]))
             last = end
-    return passages[:4]
+    return passages[:WEB_PASSAGES_MAX]
 
 
 def reserve(topic, result=None):
@@ -334,12 +343,12 @@ def reserve(topic, result=None):
             )
             return
         hit = db.execute(
-            "SELECT body FROM cache WHERE topic=? AND updated>?", (topic, now - 21600)
+            "SELECT body FROM cache WHERE topic=? AND updated>?", (topic, now - WEB_CACHE_TTL_S)
         ).fetchone()
         if hit:
             return json.loads(hit[0])
-        day = (now + 8 * 3600) // 86400
-        limit = int(os.getenv("SN_WEB_DAILY_LIMIT", "0"))
+        day = (now + WEB_DAILY_TZ_OFFSET_S) // 86400
+        limit = settings.web_daily_limit
         if limit == 0:
             return None
         db.execute("INSERT OR IGNORE INTO quota VALUES(?,0)", (day,))
@@ -375,7 +384,7 @@ async def _search(topic):
             "thinking": {"type": "disabled"},
             "stream": False,
             "tools": [{"type": "deepseek_web_search"}],
-            "max_tokens": 600,
+            "max_tokens": WEB_MAX_TOKENS,
             "messages": [
                 {
                     "role": "user",
@@ -387,7 +396,7 @@ async def _search(topic):
                 }
             ],
         }
-        async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=WEB_HTTP_TIMEOUT_S, follow_redirects=False) as client:
             response = await client.post(
                 BASE + "/chat/completions",
                 json=payload,
@@ -452,7 +461,7 @@ async def supplement_traits(result, coordinator):
         + "。查询具有这些性状的药材。每句格式为药材名：性状描述。只描述肉眼可见特征。"
     )
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(WEB_SUPPLEMENT_BUDGET_S):
             parts = await search(topic)
     except TimeoutError:
         parts = "timeout"
@@ -498,9 +507,9 @@ async def supplement_traits(result, coordinator):
 
 async def supplement(topic, local=None, *, deadline=None):
     budget = (
-        15
+        WEB_SUPPLEMENT_BUDGET_S
         if deadline is None
-        else min(15, deadline - asyncio.get_running_loop().time() - 0.5)
+        else min(WEB_SUPPLEMENT_BUDGET_S, deadline - asyncio.get_running_loop().time() - 0.5)
     )
     try:
         if budget <= 0:

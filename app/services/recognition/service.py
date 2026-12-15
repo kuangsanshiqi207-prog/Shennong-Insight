@@ -13,15 +13,10 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageOps
 
+from app.core.config.recognition import IMAGENET_MEAN, IMAGENET_STD, INPUT_SIZE, RESIZE_SHORT
 from app.core.exceptions import InvalidImage
 
 from .protocol import Candidate, PerImage, RecognizeResult
-
-#: 与 TCMP-300 官方 eval 预处理一致：Resize(短边256) → CenterCrop(224) → Normalize
-INPUT_SIZE = 224
-RESIZE_SHORT = 256
-MEAN = (0.485, 0.456, 0.406)
-STD = (0.229, 0.224, 0.225)
 
 
 def load_labels(path: str | Path) -> list[dict]:
@@ -54,7 +49,7 @@ class OnnxRecognitionService:
         logits = await self.engine.infer(tensor)
         probs = np.atleast_2d(self._softmax(np.asarray(logits, dtype=np.float32)))
         fused, weights, fusion_degraded = self._fuse(probs)
-        results = self._top_k(fused, top_k)
+        results = self._top_k(fused, top_k, self.settings.confidence_threshold)
         refused, reason, suggestion_key = self._decide(results)
         per_image = self._per_image(probs, weights, top_k)
         return {
@@ -80,7 +75,7 @@ class OnnxRecognitionService:
             img = self._resize_short(img, RESIZE_SHORT)
             img = self._center_crop(img, INPUT_SIZE)
             arr = np.asarray(img, dtype=np.float32) / 255.0
-            arr = (arr - np.asarray(MEAN, dtype=np.float32)) / np.asarray(STD, dtype=np.float32)
+            arr = (arr - np.asarray(IMAGENET_MEAN, dtype=np.float32)) / np.asarray(IMAGENET_STD, dtype=np.float32)
             arr = np.transpose(arr, (2, 0, 1))  # HWC → CHW
             tensors.append(arr)
         return np.stack(tensors).astype(np.float32)  # (N,3,224,224)
@@ -125,18 +120,21 @@ class OnnxRecognitionService:
 
         return fused, weights, False
 
-    def _top_k(self, probs: np.ndarray, top_k: int) -> list[Candidate]:
-        """概率向量 → Top-K 候选列表。"""
+    def _top_k(self, probs: np.ndarray, top_k: int, min_confidence: float | None = None) -> list[Candidate]:
+        """概率向量 → Top-K 候选列表；给定 min_confidence 时，低于它的候选不返回。"""
         top_k = max(1, min(top_k, len(probs)))
         order = np.argsort(probs)[::-1][:top_k]
         results: list[Candidate] = []
         for idx in order:
+            confidence = float(probs[idx])
+            if min_confidence is not None and confidence < min_confidence:
+                break  # 已按置信度降序，后续只会更低
             label = self.labels[int(idx)]
             results.append({
                 "plant_id": label["plant_id"],
                 "herb_id": label.get("herb_id"),
                 "name": label.get("name", ""),
-                "confidence": round(float(probs[idx]), 4),
+                "confidence": round(confidence, 4),
                 "part": label.get("part"),
             })
         return results
@@ -147,9 +145,9 @@ class OnnxRecognitionService:
         return e / e.sum(axis=-1, keepdims=True)
 
     def _decide(self, results: list[Candidate]) -> tuple[bool, str | None, str | None]:
-        """阈值 + 词表判定，返回 (refused, reason, suggestion_key)。
+        """词表判定，返回 (refused, reason, suggestion_key)。
 
-        - 低置信 → LOW_CONFIDENCE（FR-IMG-12）
+        - 候选按置信度阈值过滤后为空 → LOW_CONFIDENCE（FR-IMG-12）
         - 高置信但物种不在已上线词表 → NOT_IN_VOCAB（FR-IMG-13）
         词表默认 300 类全上线，species.yaml 到位后按"已上线"标记裁剪；
         届时 NOT_IN_VOCAB 分支需把 results 过滤为「已收录」候选。
@@ -157,8 +155,6 @@ class OnnxRecognitionService:
         if not results:
             return (True, "LOW_CONFIDENCE", "suggest_retake")
         top = results[0]
-        if top["confidence"] < self.settings.confidence_threshold:
-            return (True, "LOW_CONFIDENCE", "suggest_retake")
         if top["plant_id"] not in self.vocab:
             return (True, "NOT_IN_VOCAB", "suggest_not_in_vocab")
         return (False, None, None)
@@ -168,7 +164,7 @@ class OnnxRecognitionService:
         return [
             {
                 "image_id": str(i),
-                "results": self._top_k(probs[i], top_k),
+                "results": self._top_k(probs[i], top_k, self.settings.confidence_threshold),
                 "weight": round(weights[i], 4),
             }
             for i in range(probs.shape[0])

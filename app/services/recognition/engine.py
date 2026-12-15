@@ -18,6 +18,12 @@ from typing import Any
 
 import numpy as np
 
+from app.core.config.recognition import (
+    ONNX_INTER_OP_THREADS,
+    STUB_CLASSES,
+    STUB_DELAY_S,
+    STUB_LOGIT,
+)
 from app.core.exceptions import RecognizeBusy, RecognizeTimeout
 
 
@@ -60,9 +66,6 @@ class ConcurrencyGuard:
 class InferenceEngine:
     """模型持有者：lifespan 加载一次，请求期只调用 infer()。"""
 
-    #: 桩模式的类数，与 TCMP-300 一致；真模型由 ONNX 输出形状决定
-    _STUB_CLASSES = 300
-
     def __init__(self, settings: Any) -> None:
         self.settings = settings
         self.model_version = "unloaded"
@@ -78,7 +81,7 @@ class InferenceEngine:
 
             opts = ort.SessionOptions()
             opts.intra_op_num_threads = self.settings.onnx_intra_threads
-            opts.inter_op_num_threads = 1
+            opts.inter_op_num_threads = ONNX_INTER_OP_THREADS
             self._session = ort.InferenceSession(path, sess_options=opts)
             self.model_version = os.path.basename(path)
         else:
@@ -117,11 +120,11 @@ class InferenceEngine:
         """无模型时确定性伪推理：真实占用 CPU 数百毫秒，用于验证并发与超时。"""
         x = np.asarray(tensor, dtype=np.float32)
         n = x.shape[0]
-        time.sleep(0.3)
+        time.sleep(STUB_DELAY_S)
         digest = int(hashlib.md5(x.tobytes()).hexdigest(), 16)
-        logits = np.zeros((n, self._STUB_CLASSES), dtype=np.float32)
+        logits = np.zeros((n, STUB_CLASSES), dtype=np.float32)
         for i in range(n):
-            logits[i, (digest + i) % self._STUB_CLASSES] = 12.0
+            logits[i, (digest + i) % STUB_CLASSES] = STUB_LOGIT
         return logits
 
     def close(self) -> None:

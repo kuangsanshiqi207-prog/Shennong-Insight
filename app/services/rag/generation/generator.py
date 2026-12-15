@@ -6,6 +6,11 @@ from itertools import zip_longest
 
 import httpx
 
+from app.core.config.rag import (
+    GENERATE_MAX_TOKENS,
+    GENERATE_RETRY_SOURCE_CHARS,
+    GENERATE_VISIBLE_CHARS,
+)
 from app.core.exceptions import QaTimeout, RagUnavailable
 
 from ..observability.trace import step
@@ -53,15 +58,15 @@ async def generate(
     if generated:
         try:
             raw = await request_draft(
-                client, messages(question, scope, records), max_tokens=4000
+                client, messages(question, scope, records), max_tokens=GENERATE_MAX_TOKENS
             )
             if not has_paragraphs(raw):
                 step("retry")
                 subset = compact_records(records)
                 retry = await request_draft(
                     client,
-                    messages(question, scope, subset, limit=180),
-                    max_tokens=4000,
+                    messages(question, scope, subset, limit=GENERATE_RETRY_SOURCE_CHARS),
+                    max_tokens=GENERATE_MAX_TOKENS,
                 )
                 if has_paragraphs(retry):
                     raw, visible = retry, subset
@@ -95,7 +100,7 @@ async def generate(
                 raw,
                 visible,
                 decision,
-                visible_chars=180 if visible is not records else 300,
+                visible_chars=GENERATE_RETRY_SOURCE_CHARS if visible is not records else GENERATE_VISIBLE_CHARS,
             )
             step("validate", accepted=True)
             return result

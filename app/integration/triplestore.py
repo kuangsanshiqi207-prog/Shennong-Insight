@@ -31,55 +31,20 @@ import os
 import sqlite3
 import threading
 
+from app.core.config import settings
+from app.core.config.kg import (
+    DEFAULT_DB_PATH,
+    DEFAULT_TIMEOUT,
+    EDITABLE_ATTRS,
+    NODE_TYPES,
+    PRAGMAS,
+    PREDICATES,
+)
 from app.integration.sqlite import connect as _sqlite_connect
 
 # ---------------- 连接参数 ----------------
-
-#: 默认库路径：app/services/kg/data/kg.db
-DEFAULT_DB_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "services", "kg", "data", "kg.db",
-)
-
-#: 忙等待超时（秒）：写锁竞争时最多等这么久
-DEFAULT_TIMEOUT = 15.0
-
-#: 连接建立后立即执行的 PRAGMA
-#: - journal_mode=WAL：读写并发，写不阻塞读
-#: - foreign_keys=ON：为将来的外键约束预留
-#: - synchronous=NORMAL：WAL 下的推荐值，兼顾安全与速度
-PRAGMAS = (
-    "PRAGMA journal_mode=WAL",
-    "PRAGMA foreign_keys=ON",
-    "PRAGMA synchronous=NORMAL",
-)
-
-
-# ---------------- 结构约定 ----------------
-
-#: 允许的谓词（三元组的 predicate 取值域）
-PREDICATES = (
-    "TREATS",              # 药材/方剂 -> 症状
-    "HAS_EFFICACY",        # 药材/方剂 -> 功效
-    "CONTAINS",            # 方剂 -> 药材
-    "FROM_PLANT",          # 药材 -> 植物
-    "HAS_PART",            # 药材 -> 部位
-    "HARVEST_SEASON",      # 药材 -> 产季
-    "INCOMPATIBLE_WITH",   # 药材 -> 药材（十八反/十九畏）
-    "SAME_ORIGIN",         # 药材 -> 药材（同源）
-    "CONFUSABLE_WITH",     # 药材 -> 药材（易混）
-)
-
-#: 实体类型（节点的 type 取值域）
-NODE_TYPES = ("herb", "formula", "symptom", "efficacy", "plant", "part", "season")
-
-#: 节点属性里允许被编辑的字段（防止误改 id / type）
-EDITABLE_ATTRS = (
-    "name", "latin", "aliases", "part", "plant_latin", "toxic", "toxicity",
-    "origin_plant", "nature", "meridians", "efficacy", "indications",
-    "processing", "storage", "identification", "contraindications",
-    "harvest", "source", "no",
-)
+# 路径 / 超时 / PRAGMA 与结构约定（谓词、节点类型、可编辑字段）统一在
+# app.core.config.kg 定义，这里仅转发以保持历史导入路径不变。
 
 
 class KGStoreError(Exception):
@@ -96,18 +61,12 @@ _local = threading.local()
 
 def db_path() -> str:
     """三元库文件路径，可用环境变量 SN_KG_DB 覆盖。"""
-    return os.environ.get("SN_KG_DB") or DEFAULT_DB_PATH
+    return settings.kg_db_path
 
 
 def timeout_seconds() -> float:
     """忙等待超时秒数，可用环境变量 SN_KG_TIMEOUT 覆盖。"""
-    raw = os.environ.get("SN_KG_TIMEOUT")
-    if not raw:
-        return DEFAULT_TIMEOUT
-    try:
-        return float(raw)
-    except ValueError:
-        return DEFAULT_TIMEOUT
+    return settings.kg_timeout_s
 
 
 def is_available(path: str | None = None) -> bool:

@@ -2,11 +2,12 @@
 
 import json
 import logging
-import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from time import perf_counter
 from uuid import uuid4
+
+from app.core.config import settings
 
 _log = logging.getLogger("shennong.qa.trace")
 _log.propagate = False
@@ -48,7 +49,7 @@ def step(stage, *, route=None, **counts):
 
 @contextmanager
 def trace_turn():
-    if os.getenv("SN_QA_TRACE") != "1":
+    if not settings.qa_trace:
         yield
         return
     events = []

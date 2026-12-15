@@ -7,23 +7,28 @@ from pathlib import Path
 
 import numpy as np
 
-MODEL = "BAAI/bge-base-zh-v1.5"
-DIM = 768
-PREFIX = "为这个句子生成表示以用于检索相关文章："
-_REQUIRED = ("config.json", "pytorch_model.bin", "tokenizer.json", "tokenizer_config.json", "vocab.txt")
+from app.core.config import settings
+from app.core.config.models import (
+    BGE_DIM,
+    BGE_MODEL_ID,
+    BGE_QUERY_PREFIX,
+    BGE_REQUIRED_FILES,
+)
+from app.core.config.paths import BGE_MODEL_DIR
 
-
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]
+MODEL = BGE_MODEL_ID
+DIM = BGE_DIM
+PREFIX = BGE_QUERY_PREFIX
+_REQUIRED = BGE_REQUIRED_FILES
 
 
 def _candidates() -> list[Path]:
-    env_dir = os.getenv("SN_BGE_DIR", "").strip()
+    env_dir = settings.bge_dir.strip()
     if env_dir:
         # Explicit setting wins exclusively (no silent fallback to other machines' paths).
         return [Path(env_dir)]
     dirs: list[Path] = []
-    dirs.append(_repo_root() / "models" / "bge-base-zh-v1.5")
+    dirs.append(BGE_MODEL_DIR)
     hf_home = Path(os.getenv("HF_HOME", "")).expanduser() if os.getenv("HF_HOME") else Path.home() / ".cache" / "huggingface"
     dirs.append(hf_home / "hub" / "models--BAAI--bge-base-zh-v1.5" / "snapshots")
     return dirs
@@ -49,13 +54,13 @@ def model_available() -> bool:
 
 def _download() -> Path | None:
     """Best-effort download into ./models/bge-base-zh-v1.5 (first run only)."""
-    if os.getenv("SN_BGE_DOWNLOAD", "1").strip().lower() in {"0", "false", "no", "off"}:
+    if not settings.bge_download:
         return None
     try:
         from huggingface_hub import snapshot_download
     except ImportError:
         return None
-    target = _repo_root() / "models" / "bge-base-zh-v1.5"
+    target = BGE_MODEL_DIR
     try:
         downloaded = snapshot_download(MODEL, local_dir=str(target))
     except Exception:
@@ -73,8 +78,8 @@ def model_dir() -> Path:
     if downloaded is not None:
         return downloaded
     # Fall back to preferred location; BGE() will raise a clear error and caller degrades.
-    env_dir = os.getenv("SN_BGE_DIR", "").strip()
-    return Path(env_dir) if env_dir else _repo_root() / "models" / "bge-base-zh-v1.5"
+    env_dir = settings.bge_dir.strip()
+    return Path(env_dir) if env_dir else BGE_MODEL_DIR
 
 
 class BGE:

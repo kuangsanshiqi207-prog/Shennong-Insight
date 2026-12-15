@@ -21,7 +21,8 @@ import os
 import re
 import sqlite3
 
-PREGNANCY_KEYS = ["孕妇禁用", "孕妇忌服", "孕妇忌用", "孕妇慎用", "妊娠", "孕妇"]
+from app.core.config.kg import PREGNANCY_KEYS, WEAK_MATCH_THRESHOLD
+from app.core.config.paths import HERB_IMAGE_PREFIX, KG_DATA_DIR
 
 
 def _bigrams(s):
@@ -41,10 +42,7 @@ class KnowledgeGraphRepository:
 
     def __init__(self, data_dir=None):
         if data_dir is None:
-            data_dir = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                "services", "kg", "data",
-            )
+            data_dir = str(KG_DATA_DIR)
         self.data_dir = data_dir
 
         # 三元库优先；只在"库为空"或"库不可用"时才读 JSON 快照，
@@ -215,7 +213,7 @@ class KnowledgeGraphRepository:
         for plant_id in self.out.get("FROM_PLANT", {}).get(h["id"], []):
             filename = self.plant_image.get(plant_id)
             if filename:
-                return "/images/herbs/" + filename
+                return HERB_IMAGE_PREFIX + filename
         return None
 
     def _formula_card(self, f):
@@ -331,7 +329,7 @@ class KnowledgeGraphRepository:
             scored = [(r, _jaccard(text, r.get("text", ""))) for r in self.corpus]
             scored.sort(key=lambda x: -x[1])
             best, score = scored[0]
-            match_type = "weak" if score >= 0.12 else "none"
+            match_type = "weak" if score >= WEAK_MATCH_THRESHOLD else "none"
             if match_type == "none":
                 return {"query": text, "matched": {"node_id": None, "node_type": None,
                         "name": None, "score": round(score, 4), "match_type": "none"},

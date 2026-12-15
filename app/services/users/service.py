@@ -32,15 +32,12 @@ from app.integration.sqlite import connect
 
 from .protocol import UserService
 
-#: PBKDF2 迭代次数（课程版够用；生产可提到 60 万）
-_PBKDF2_ITERATIONS = 120_000
-
 _ACCOUNT_RE = re.compile(r"^[A-Za-z0-9_]{2,32}$")
 
 
 def _hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, settings.pbkdf2_iterations)
     return f"{salt.hex()}${dk.hex()}"
 
 
@@ -50,7 +47,7 @@ def _verify_password(password: str, stored: str) -> bool:
     except ValueError:
         return False
     dk = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), _PBKDF2_ITERATIONS
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), settings.pbkdf2_iterations
     )
     return secrets.compare_digest(dk.hex(), dk_hex)
 

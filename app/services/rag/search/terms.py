@@ -4,14 +4,13 @@ import json
 import re
 import unicodedata
 from functools import lru_cache
-from pathlib import Path
+
+from app.core.config.paths import OPS_DATA_DIR
 
 
 @lru_cache(maxsize=1)
 def glossary():
-    data = json.loads(
-        (Path(__file__).resolve().parents[4] / "ops/data/terms.json").read_text("utf-8")
-    )
+    data = json.loads((OPS_DATA_DIR / "terms.json").read_text("utf-8"))
     names = {}
     for item in data["terms"]:
         for name in [item["term"], *item["aliases"]]:

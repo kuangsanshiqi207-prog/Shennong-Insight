@@ -6,6 +6,8 @@ import re
 
 import httpx
 
+from app.core.config.rag import INTENT_MAX_TOKENS, INTENT_TIMEOUT_S
+
 from ..dialogue.followup import switch_prompt
 from ..generation.templates import prompt
 from ..search.router import BOOKS, source_labels
@@ -47,14 +49,14 @@ async def infer_labels(question, name, client, vector=None):
     if client is None:
         return []
     try:
-        async with asyncio.timeout(4):
+        async with asyncio.timeout(INTENT_TIMEOUT_S):
             raw = await client.chat(
                 [
                     {"role": "system", "content": INTENT_PROMPT},
                     {"role": "user", "content": question},
                 ],
                 temperature=0,
-                max_tokens=96,
+                max_tokens=INTENT_MAX_TOKENS,
                 disable_thinking=True,
             )
         data = json.loads(raw)

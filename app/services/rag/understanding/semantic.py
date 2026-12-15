@@ -6,6 +6,12 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from app.core.config.rag import (
+    SEMANTIC_ACCEPT_MARGIN,
+    SEMANTIC_ACCEPT_SCORE,
+    SEMANTIC_TIMEOUT_S,
+)
+
 from ..observability.trace import step
 
 EXAMPLES = json.loads(
@@ -43,13 +49,13 @@ async def classify(vector, question, name):
     if not text or re.search(r"[，,、；;]|以及|同时|分别|和|但是", text):
         return None
     try:
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(SEMANTIC_TIMEOUT_S):
             ranking = await asyncio.to_thread(_rank, vector, text)
     except (TimeoutError, RuntimeError, ValueError, OSError):
         step("semantic_unavailable")
         return None
     (key, score), (_, runner_up) = ranking[:2]
     # Conservative defaults for the bundled BGE model, not calibrated probabilities.
-    accepted = score >= 0.86 and score - runner_up >= 0.025
+    accepted = score >= SEMANTIC_ACCEPT_SCORE and score - runner_up >= SEMANTIC_ACCEPT_MARGIN
     step("semantic_intent", accepted=accepted)
     return key if accepted else None

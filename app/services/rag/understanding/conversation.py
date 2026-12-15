@@ -5,6 +5,8 @@ import re
 
 import httpx
 
+from app.core.config.rag import GENERAL_MAX_TOKENS
+
 from ..generation.templates import prompt
 from ..search.router import BOOKS
 from ..search.terms import glossary, lookup
@@ -92,7 +94,7 @@ async def general_reply(question, llm):
                     {"role": "system", "content": SYSTEM},
                     {"role": "user", "content": question},
                 ],
-                max_tokens=900,
+                max_tokens=GENERAL_MAX_TOKENS,
                 disable_thinking=True,
             )
             data = json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
