@@ -43,6 +43,8 @@ def lookup(question, *, selected=False):
     # Short field requests still refer to the selected herb.
     if selected and original == q and q in {"归经", "性味", "炮制", "配伍", "配伍禁忌", "方剂"}:
         return None
+    if q == "四气五味":
+        q = "四气和五味"
     items = []
     while q:
         key = max((k for k in names if q.startswith(k)), key=len, default=None)

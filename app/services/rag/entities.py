@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from app.services.context.scope import Scope
 from app.services.vector.index import DATA
+from .aliases import alias_index, entry_map
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,9 @@ def build_index(coordinator) -> EntityIndex:
     if cached is not None:
         return cached
     herbs = {}
-    alias_to_entries = _alias_map()
+    aliases = alias_index(getattr(coordinator, "retriever", None))
+    # Keep KG aliases out of the book evidence index. Demo retrieval has no corpus.
+    alias_to_entries = ({k: set(v) for k, v in aliases.reverse.items()} if aliases else _alias_map())
     kg = getattr(coordinator, "kg", None)
     repo = getattr(kg, "_repo", None) if kg is not None else None
     live = getattr(coordinator, "retriever", None)
@@ -81,6 +84,11 @@ def build_index(coordinator) -> EntityIndex:
         for entry in entries:
             if entry:
                 herbs.setdefault(entry, None)
+    # Public query names only. Never synthesize graph ids or medicinal claims.
+    if kg is not None or live is not None:
+        for name in (*entry_map(), "西洋参", "太子参", "党参", "枸杞子", "金银花", "白术", "茯苓"):
+            if name not in alias_to_entries:
+                herbs.setdefault(name, None)
     index = EntityIndex(herbs=herbs, alias_to_entries=alias_to_entries)
     try:
         coordinator._entity_index = index
@@ -123,7 +131,8 @@ def _canonical_name(name, index, coordinator):
 
 def _scope_for(name, index, coordinator):
     canonical, herb_id = _canonical_name(name, index, coordinator)
-    return Scope(canonical, herb_id, tuple(dict.fromkeys((canonical, name))))
+    variants = entry_map().get(canonical, ())
+    return Scope(canonical, herb_id, tuple(dict.fromkeys((canonical, name, *variants))))
 
 
 def _hits(question, names):
@@ -150,37 +159,33 @@ def _hits(question, names):
     return picked
 
 
-def resolve_turn_scope(question, coordinator, *, fallback=None, entry_hint=None):
-    """Return (scope|None, candidates).
+def named_scope(name, index, coordinator):
+    """Prefer exact names, but never choose an ambiguous alias silently."""
+    if name in index.herbs:
+        return _scope_for(name, index, coordinator), []
+    choices = sorted(index.alias_to_entries.get(name) or ())
+    if len(choices) == 1:
+        return _scope_for(choices[0], index, coordinator), []
+    return None, choices
 
-    Priority: herb/entry named in the question (earliest mention wins; a
-    second mention still feeds the pair-compatibility path downstream)
-    > uniquely-resolving alias named in the question > soft entry hint
-    > recognition context (fallback). Ambiguous aliases yield candidates.
-    """
+
+def resolve_turn_scope(question, coordinator, *, fallback=None, entry_hint=None):
+    """Use the first longest mention, then the selected entry or previous scope."""
     index = build_index(coordinator)
     text = re.sub(r"《[^》]*》", " ", question or "")
-    direct = _hits(text, index.herbs.keys())
-    if direct:
-        return _scope_for(direct[0][1], index, coordinator), []
-    alias_hits = _hits(text, index.alias_to_entries.keys())
-    candidates = []
-    for _pos, alias in alias_hits:
-        entries = sorted(index.alias_to_entries.get(alias) or ())
-        if len(entries) == 1:
-            return _scope_for(entries[0], index, coordinator), []
-        candidates.extend(e for e in entries if e not in candidates)
-    if entry_hint:
+    hits = _hits(text, index.herbs.keys() | index.alias_to_entries.keys())
+    for pos, name in hits:
+        if name not in index.herbs and pos and not re.search(
+            r"(?:^|[\s，,、。？?「“]|请问|什么是|介绍|一下|古籍中|古书中|的|与|和|跟|那|换成|比较|对比|关于|了解|叫|是)$",
+            text[:pos],
+        ):
+            continue
+        return named_scope(name, index, coordinator)
+    if entry_hint and entry_hint.strip():
         hint = entry_hint.strip()
-        if hint:
-            if hint in index.herbs or hint in index.alias_to_entries:
-                canonical = hint
-                if hint not in index.herbs:
-                    entries = sorted(index.alias_to_entries.get(hint) or ())
-                    if len(entries) == 1:
-                        canonical = entries[0]
-                return _scope_for(canonical, index, coordinator), candidates
-            return _scope_for(hint, index, coordinator), candidates
-    if fallback is not None and getattr(fallback, "name", "").strip():
-        return fallback, candidates
-    return None, candidates
+        scope, candidates = named_scope(hint, index, coordinator)
+        if scope or candidates:
+            return scope, candidates
+        if not fallback or fallback.name != hint:
+            return None, []
+    return fallback, []
