@@ -24,11 +24,11 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 import threading
 from datetime import UTC, datetime
 from typing import Any
 
+from app.integration.sqlite import Connection, IntegrityError
 from app.integration.triplestore import (
     EDITABLE_ATTRS,
     NODE_TYPES,
@@ -56,7 +56,7 @@ class TripleRepository:
 
     # ---------------- 连接 ----------------
     @property
-    def conn(self) -> sqlite3.Connection:
+    def conn(self) -> Connection:
         c = getattr(self._local, "conn", None)
         if c is None:
             c = connect(self.db_path)
@@ -310,7 +310,7 @@ class TripleRepository:
                     self._log(c, "CREATE_TRIPLE", f"triple:{tid}", None,
                               {"subject": subject, "predicate": predicate,
                                "object": object_}, actor)
-            except sqlite3.IntegrityError as exc:
+            except IntegrityError as exc:
                 raise KGStoreError("该三元组已存在") from exc
         return self.get_triple(tid)
 
@@ -343,7 +343,7 @@ class TripleRepository:
                     )
                     self._log(c, "UPDATE_TRIPLE", f"triple:{triple_id}",
                               before, new, actor)
-            except sqlite3.IntegrityError as exc:
+            except IntegrityError as exc:
                 raise KGStoreError("更新后与已有三元组冲突") from exc
         return self.get_triple(triple_id)
 
@@ -464,7 +464,7 @@ class TripleRepository:
             })
         return {"total": total, "page": page, "size": size, "items": items}
 
-    def _log(self, c: sqlite3.Connection, action: str, target: str,
+    def _log(self, c: Connection, action: str, target: str,
              before: Any, after: Any, actor: str) -> None:
         c.execute(
             "INSERT INTO change_log(ts,action,target,before,after,actor)"

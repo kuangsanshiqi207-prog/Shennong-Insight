@@ -3,6 +3,8 @@
 与 context/store.py 同风格：每次操作自开自关连接，由路由经 run_in_threadpool 调用。
 密码用 PBKDF2-HMAC-SHA256 加盐哈希（标准库，无额外依赖）。
 登录失败锁定：配置 Redis（SN_REDIS_URL）时走 Redis 跨进程计数，否则降级进程内计数。
+
+SQL 已收口到 app/repositories/user_store.py；本文件只保留业务规则。
 """
 from __future__ import annotations
 
@@ -10,9 +12,7 @@ import hashlib
 import json
 import re
 import secrets
-import sqlite3
 import time
-from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,8 +27,9 @@ from app.core.exceptions import (
     LoginLocked,
 )
 from app.core.security import issue_token
+from app.integration.sqlite import IntegrityError
 from app.integration.redis import get_sync_redis, redis_enabled
-from app.integration.sqlite import connect
+from app.repositories.user_store import UserStore
 
 from .protocol import UserService
 
@@ -57,32 +58,8 @@ class SqliteUserService(UserService):
         path = path or (Path(settings.context_data_dir) / "users.sqlite3")
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._open()) as db:
-            db.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS account (
-                    user_id TEXT PRIMARY KEY,
-                    account TEXT NOT NULL UNIQUE,
-                    password_hash TEXT NOT NULL,
-                    nickname TEXT,
-                    role TEXT NOT NULL DEFAULT 'user',
-                    status TEXT NOT NULL DEFAULT 'active',
-                    created_at REAL NOT NULL,
-                    last_login_at REAL
-                );
-                CREATE TABLE IF NOT EXISTS user_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id TEXT NOT NULL,
-                    item TEXT NOT NULL,
-                    created REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS user_history_user ON user_history(user_id, id);
-                """
-            )
+        self.store = UserStore(self.path)
         self._failures: dict[str, list[float]] = {}
-
-    def _open(self) -> sqlite3.Connection:
-        return connect(self.path, timeout=5)
 
     # ---- 工具 ----
     @staticmethod
@@ -98,16 +75,6 @@ class SqliteUserService(UserService):
             if row["last_login_at"]
             else None,
         }
-
-    def _get_by_account(self, account: str) -> Any:
-        with closing(self._open()) as db:
-            db.row_factory = sqlite3.Row
-            return db.execute("SELECT * FROM account WHERE account = ?", (account,)).fetchone()
-
-    def _get_by_id(self, user_id: str) -> Any:
-        with closing(self._open()) as db:
-            db.row_factory = sqlite3.Row
-            return db.execute("SELECT * FROM account WHERE user_id = ?", (user_id,)).fetchone()
 
     def _issue(self, row: Any) -> dict:
         token, ttl = issue_token(role=row["role"], user_id=row["user_id"])
@@ -164,53 +131,36 @@ class SqliteUserService(UserService):
                 raise InvalidParam("昵称最长 20 个字符")
 
         user_id = uuid4().hex
-        now = time.time()
-        with closing(self._open()) as db, db:
-            try:
-                db.execute(
-                    "INSERT INTO account(user_id, account, password_hash, nickname, role, status, created_at) "
-                    "VALUES(?,?,?,?,?,?,?)",
-                    (user_id, account, _hash_password(password), nickname, "user", "active", now),
-                )
-            except sqlite3.IntegrityError as exc:
-                raise AccountExists(Message.ACCOUNT_EXISTS) from exc
-        row = self._get_by_id(user_id)
+        try:
+            self.store.insert_account(user_id, account, _hash_password(password), nickname)
+        except IntegrityError as exc:
+            raise AccountExists(Message.ACCOUNT_EXISTS) from exc
+        row = self.store.get_by_id(user_id)
         return self._issue(row)
 
     def login(self, account: str, password: str) -> dict:
         account = (account or "").strip()
         if self._locked(account):
             raise LoginLocked(Message.LOGIN_LOCKED)
-        row = self._get_by_account(account)
+        row = self.store.get_by_account(account)
         if row is None or row["status"] != "active" or not _verify_password(password, row["password_hash"]):
             self._record_failure(account)
             raise AccountOrPasswordInvalid(Message.ACCOUNT_OR_PASSWORD_INVALID)
         self._clear_failures(account)
-        with closing(self._open()) as db, db:
-            db.execute("UPDATE account SET last_login_at = ? WHERE user_id = ?", (time.time(), row["user_id"]))
-        row = self._get_by_id(row["user_id"])
+        self.store.update_last_login(row["user_id"])
+        row = self.store.get_by_id(row["user_id"])
         return self._issue(row)
 
     def profile(self, user_id: str) -> dict | None:
-        row = self._get_by_id(user_id)
+        row = self.store.get_by_id(user_id)
         return self._row_to_user(row) if row else None
 
     def add_history(self, user_id: str, item: dict) -> None:
-        with closing(self._open()) as db, db:
-            db.execute(
-                "INSERT INTO user_history(user_id, item, created) VALUES(?,?,?)",
-                (user_id, json.dumps(item, ensure_ascii=False), time.time()),
-            )
+        self.store.insert_history(user_id, item)
 
     def history(self, user_id: str, limit: int = 20) -> list[dict]:
         limit = max(1, min(int(limit), 50))
-        with closing(self._open()) as db:
-            db.row_factory = sqlite3.Row
-            rows = db.execute(
-                "SELECT item FROM user_history WHERE user_id = ? ORDER BY id DESC LIMIT ?",
-                (user_id, limit),
-            ).fetchall()
-        return [json.loads(r["item"]) for r in rows]
+        return [json.loads(item) for item in self.store.list_history(user_id, limit)]
 
 
 _service: SqliteUserService | None = None

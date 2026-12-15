@@ -19,10 +19,10 @@
 import json
 import os
 import re
-import sqlite3
 
 from app.core.config.kg import PREGNANCY_KEYS, WEAK_MATCH_THRESHOLD
 from app.core.config.paths import HERB_IMAGE_PREFIX, KG_DATA_DIR
+from app.integration.sqlite import Error
 
 
 def _bigrams(s):
@@ -57,7 +57,7 @@ class KnowledgeGraphRepository:
                 repository.import_graph(self._load_json(data_dir), replace=True)
             self.kg = repository.load_graph()
             self.store = repository
-        except (OSError, ValueError, KeyError, ImportError, sqlite3.Error):
+        except (OSError, ValueError, KeyError, ImportError, Error):
             self.store = None
             self.kg = self._load_json(data_dir)
 
