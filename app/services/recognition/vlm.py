@@ -9,6 +9,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from app.core.config.recognition import VLM_MAX_TOKENS, VLM_NAME_MAX_CHARS
+
 from .protocol import Candidate, PerImage, RecognizeResult
 
 _SYSTEM = (
@@ -43,7 +45,7 @@ class VlmRecognitionService:
                 self._prompt(text),
                 system=_SYSTEM,
                 model=self.model,
-                max_tokens=64,
+                max_tokens=VLM_MAX_TOKENS,
                 disable_thinking=True,
             )
         except Exception:
@@ -94,7 +96,7 @@ class VlmRecognitionService:
         first = name.splitlines()[0].strip()
         first = first.strip("。.；;：:、，,「」“”‘’（）()《》<> \t")
         # 名字过长视为模型在解释而非给出干净药名
-        return first if first and len(first) <= 30 else ""
+        return first if first and len(first) <= VLM_NAME_MAX_CHARS else ""
 
     @staticmethod
     def _refused(started: float) -> RecognizeResult:

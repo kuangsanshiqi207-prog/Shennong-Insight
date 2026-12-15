@@ -5,11 +5,12 @@ import asyncio
 import httpx
 
 from app.core.config import settings
+from app.core.config.rag import RAG_TIMEOUT_BUFFER_S
 from app.core.exceptions import QaTimeout, RagUnavailable
 from app.integration.llm import LLMClient
 from app.services.context.store import ContextStore
 
-from .contracts import RagService
+from .contracts import Plan, QueryPlan, RagService
 from .evidence.conflicts import flag_differences
 from .evidence.pool import EvidencePool
 from .evidence.records import missing_books
@@ -27,14 +28,14 @@ from .search.planner import prepare
 from .search.router import CLASSIC_SOURCE
 from .search.web_search import herb_topic, supplement
 from .understanding.describe import graph_appearance
-from .validation.safety import unsafe
+from .validation.safety import restricted
 
 
 def default_timeout():
     """服务层总超时：显式配置优先，否则检索预算 + LLM 预算 + 缓冲。"""
     if settings.rag_timeout_s > 0:
         return settings.rag_timeout_s
-    return settings.rag_retrieval_timeout_s + settings.llm_timeout_s + 5.0
+    return settings.rag_retrieval_timeout_s + settings.llm_timeout_s + RAG_TIMEOUT_BUFFER_S
 
 
 class GroundedRagService(RagService):
@@ -77,7 +78,7 @@ class GroundedRagService(RagService):
         aspect=None,
         deadline=None,
     ):
-        if unsafe(question):
+        if restricted(question):
             return refusal("REFUSE", "MEDICAL_ADVICE")
         if deadline is None:
             deadline = asyncio.get_running_loop().time() + self.timeout
@@ -137,8 +138,36 @@ class GroundedRagService(RagService):
         elif request.appearance_only:
             result = graph_appearance(self.coordinator, scope.name)
             if not result:
-                result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
-                result["answer"] = "本地图谱缺少可核对的药材性状资料。"
+                # 图谱无性状字段时回退古籍形态记载（叶如/茎赤/形如等原文）。
+                retriever = getattr(self.coordinator, "retriever", None)
+                if retriever is not None and scope.entries:
+                    classic_request = QueryPlan(
+                        question,
+                        scope,
+                        Plan("VECTOR", decision.books, decision.formulas),
+                        request.fields,
+                        request.exclude_chunks,
+                        request.card,
+                        request.card_error,
+                        ("appearance",),
+                    )
+                    try:
+                        result = await answer_local(
+                            self,
+                            classic_request,
+                            extract_only,
+                            batch,
+                            aspect,
+                            online,
+                        )
+                    except (QaTimeout, RagUnavailable, httpx.TimeoutException):
+                        result = None
+                if not result or result.get("refused"):
+                    result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
+                    result["answer"] = (
+                        "本地图谱缺少可核对的药材性状资料，古籍中也未检索到"
+                        "明确的形态记载。"
+                    )
         elif not scope.herb_id and getattr(self.coordinator, "retriever", None) is None:
             result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
         else:

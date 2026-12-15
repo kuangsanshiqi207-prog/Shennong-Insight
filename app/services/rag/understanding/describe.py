@@ -3,9 +3,8 @@
 import json
 import re
 from functools import lru_cache
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
+from app.core.config.paths import OPS_DATA_DIR
 WARNING = "文字线索不能确认物种或药材身份，请勿据此采食或入药。"
 DRY = re.compile(r"药材|饮片|切片|干品|干燥|晒干|断面|根段|药店|药铺|中药材|一味中药")
 START = re.compile(
@@ -91,7 +90,7 @@ def features(text):
 
 @lru_cache(maxsize=1)
 def plants():
-    rows = json.loads((ROOT / "ops/data/plant_traits.json").read_text("utf-8"))
+    rows = json.loads((OPS_DATA_DIR / "plant_traits.json").read_text("utf-8"))
     profiles = []
     for row in rows:
         traits, sources = set(), []
@@ -218,6 +217,10 @@ def identify(question, previous, coordinator):
     ):
         return None
     if question.startswith(("为什么", "为何")) and not previous:
+        return None
+    # “我问了什么药材” style meta questions are conversation recall, not a
+    # new identification request — pipeline resolves them via resolver.
+    if re.search(r"(?:我|咱们).{0,6}(?:问了|问的|在问).{0,6}(?:什么|哪味|哪个)", question):
         return None
     if re.search(r"功效|主治|配伍|归经|古籍|药典|别名|炮制|花语|写诗|造句", question):
         return None

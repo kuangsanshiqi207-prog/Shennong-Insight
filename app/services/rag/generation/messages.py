@@ -2,6 +2,8 @@
 
 import json
 
+from app.core.config.rag import PROMPT_SOURCE_CHARS, PROMPT_SOURCE_LIMITS
+
 from .templates import prompt
 
 SYSTEM = prompt("answer")
@@ -15,10 +17,14 @@ def prompt_ids(records):
     )
     books = [i for i, r in enumerate(records, 1) if r["source_type"] == "VECTOR"]
     web = [i for i, r in enumerate(records, 1) if r["source_type"] == "WEB"]
-    return set(graph[:6] + books[:5] + web[:3])
+    return set(
+        graph[: PROMPT_SOURCE_LIMITS["KG"]]
+        + books[: PROMPT_SOURCE_LIMITS["VECTOR"]]
+        + web[: PROMPT_SOURCE_LIMITS["WEB"]]
+    )
 
 
-def messages(question, scope, records, *, limit=300):
+def messages(question, scope, records, *, limit=PROMPT_SOURCE_CHARS):
     chosen = prompt_ids(records)
     sources = [
         dict(row, id=i, text=row["text"][:limit])

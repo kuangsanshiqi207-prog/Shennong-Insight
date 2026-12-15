@@ -91,6 +91,18 @@ class Turn:
         save_pending(saved, self.pending)
         # A comparison supersedes the old single subject, even after a later chat.
         target = Scope("") if group else accepted
+        if (
+            target
+            and self.stored
+            and self.stored.name == target.name
+            and self.stored.confidence is not None
+            and target.confidence is None
+        ):
+            # Keep the photo-recognition origin marker on follow-up turns so
+            # “上一味药” keeps resolving to the recognised herb.
+            target = Scope(
+                target.name, target.herb_id, target.entries, self.stored.confidence
+            )
         if isinstance(self.contexts, LocalContexts):
             await asyncio.to_thread(
                 commit_turn,

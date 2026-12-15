@@ -42,9 +42,17 @@ async def fields():
         assert partial["reason"] == "PARTIAL" and "模拟性味" in partial["answer"]
         assert "web_timeout" in partial["degraded_reasons"] and len(partial["citations"]) == 1
         search.reset_mock()
-        for text in ("模拟甲的性味", "模拟甲的性味和毒性", "药典里模拟甲的性味和归经", "模拟甲的剂量"):
+        # Complete local fields and pharmacopoeia-scoped questions stay local;
+        # a missing toxicity field is educational knowledge, so it may supplement.
+        for text, expect_web in (
+            ("模拟甲的性味", False),
+            ("模拟甲的性味和毒性", True),
+            ("药典里模拟甲的性味和归经", False),
+            ("模拟甲的剂量", False),
+        ):
+            search.reset_mock()
             await qa.ask(question=text, web_mode="auto")
-        search.assert_not_awaited()
+            assert (search.await_count > 0) == expect_web, text
 
 
 async def isolation():

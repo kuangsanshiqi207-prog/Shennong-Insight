@@ -2,6 +2,8 @@
 
 from dataclasses import asdict, dataclass, field
 
+from app.core.config.rag import HISTORY_LIMIT
+
 from ..understanding.fields import field_labels
 from .followup import followup_fields
 from .pending import Pending, read_pending
@@ -51,7 +53,7 @@ class SessionState:
     def restore(cls, data):
         groups = [
             SubjectGroup(g["kind"], [Subject(**s) for s in g["subjects"]])
-            for g in data["history"][:8]
+            for g in data["history"][:HISTORY_LIMIT]
         ]
         return cls(
             history=groups,
@@ -87,9 +89,11 @@ class SessionState:
             self.pending and self.pending.kind == "referent"
         ):
             return
-        self.group_active = False
         if result.get("refused") or self.route not in EVIDENCE_ROUTES:
+            # A failed turn must not erase the active subject/group:
+            # “之前两味是什么” after a refused turn still refers to it.
             return
+        self.group_active = False
         names = result.get("matches") or (
             [result["entry"]] if result.get("entry") else []
         )
@@ -104,7 +108,7 @@ class SessionState:
             self.history[0] = group
         else:
             self.history.insert(0, group)
-            del self.history[8:]
+            del self.history[HISTORY_LIMIT:]
 
         text = result.get("_resolved_question") or question
         labels = (

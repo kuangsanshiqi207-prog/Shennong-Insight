@@ -1,13 +1,19 @@
 """Offline candidate retrieval only. A hit is not an approved citation."""
 
 import asyncio
-import os
 import re
 from collections import Counter
 from time import perf_counter
 
 from rank_bm25 import BM25Okapi
 
+from app.core.config import settings
+from app.core.config.rag import (
+    RETRIEVAL_CANDIDATE_CAP,
+    RETRIEVAL_SPECIFICITY_DIVISOR,
+    RETRIEVAL_TOPIC_BONUS,
+    RRF_K,
+)
 from app.integration.embedding import model_dir
 from app.services.vector.index import document, load_rows
 
@@ -27,7 +33,7 @@ def rrf(*rankings):
     scores = Counter()
     for ranking in rankings:
         for rank, idx in enumerate(ranking, 1):
-            scores[idx] += 1 / (60 + rank)
+            scores[idx] += 1 / (RRF_K + rank)
     return scores
 
 
@@ -82,12 +88,7 @@ def local_retriever(*, include_pending=False):
     # BGE is optional: any failure (missing model/deps, bad matrix) degrades to BM25,
     # unless SN_BGE_STRICT=1 explicitly demands the model.
     vector = None
-    strict = os.getenv("SN_BGE_STRICT", "0").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    strict = settings.bge_strict
     try:
         from app.integration.embedding import model_available
 
@@ -153,7 +154,7 @@ class HybridRetriever:
         encoded = perf_counter()
         sparse = self.lexical.get_scores(terms)
         lexical = perf_counter()
-        limit = max(30, top_k)
+        limit = max(RETRIEVAL_CANDIDATE_CAP, top_k)
         by_vector = (
             sorted(pool, key=lambda i: -dense[i])[:limit] if dense is not None else []
         )
@@ -185,9 +186,9 @@ class HybridRetriever:
         for i in pool:
             weight = specificity(i)
             if weight:
-                scores[i] += weight / 30
+                scores[i] += weight / RETRIEVAL_SPECIFICITY_DIVISOR
                 if topics.intersection(self.rows[i].get("topics", [])):
-                    scores[i] += 1 / 40
+                    scores[i] += RETRIEVAL_TOPIC_BONUS
         ranked = [i for i, _ in scores.most_common(top_k)]
         if entries and (topics or re.search("古籍|记载|原文|古人|古书|历代", query)):
             ranked = entry_context(self.rows, pool, ranked, topics, top_k)

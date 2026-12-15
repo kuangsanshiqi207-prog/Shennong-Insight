@@ -10,10 +10,13 @@ from pathlib import Path
 
 from app.core.deepseek_key import BASE, resolve_key
 
+from .models import DEEPSEEK_FLASH
+from .paths import DEFAULT_LABELS_PATH, DEFAULT_MODEL_PATH, KG_DB_PATH
+
 
 def _load_dotenv() -> None:
     """把仓库根目录的 .env 读入环境（已显式设置的环境变量优先）。"""
-    path = Path(__file__).resolve().parents[2] / ".env"
+    path = Path(__file__).resolve().parents[3] / ".env"
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8-sig").splitlines():
@@ -80,8 +83,8 @@ class Settings:
     login_lock_seconds: int = _i("SN_LOGIN_LOCK_SECONDS", 600)
 
     # 识别（并发模型见 服务端架构设计-FastAPI.md §3.1）
-    model_path: str = _s("SN_MODEL_PATH", "models/resnet50_fp32.onnx")
-    labels_path: str = _s("SN_LABELS_PATH", "app/services/recognition/labels.json")
+    model_path: str = _s("SN_MODEL_PATH", DEFAULT_MODEL_PATH)
+    labels_path: str = _s("SN_LABELS_PATH", DEFAULT_LABELS_PATH)
     onnx_intra_threads: int = _i("SN_ONNX_INTRA_THREADS", 2)
     max_concurrency: int = _i("SN_MAX_CONCURRENCY", 2)
     queue_wait_ms: int = _i("SN_QUEUE_WAIT_MS", 150)
@@ -102,7 +105,7 @@ class Settings:
     # 外部模型
     llm_api_base: str = _s("SN_LLM_API_BASE", BASE)
     llm_api_key: str = field(default=resolve_key(llm_api_base), repr=False)
-    llm_model: str = _s("SN_LLM_MODEL", "deepseek-flash" if llm_api_base == BASE else "")
+    llm_model: str = _s("SN_LLM_MODEL", DEEPSEEK_FLASH if llm_api_base == BASE else "")
     llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)
     # RAG 超时/召回预算：服务层总超时默认 = 检索预算 + LLM 预算 + 5s 缓冲
     rag_retrieval_timeout_s: float = _f("SN_RAG_RETRIEVAL_TIMEOUT_S", 4.0)
@@ -112,6 +115,23 @@ class Settings:
     # 识别兜底：ONNX 拒识时用视觉大模型看图（复用 llm_api_base / llm_api_key / llm_model）
     vlm_fallback_enabled: bool = _b("SN_VLM_FALLBACK", True)
     vlm_confidence: float = _f("SN_VLM_CONFIDENCE", 0.80)  # LLM 无真实概率，用名义值
+
+    # 知识图谱（三元库 SQLite 接入）
+    kg_db_path: str = _s("SN_KG_DB", str(KG_DB_PATH))
+    kg_timeout_s: float = _f("SN_KG_TIMEOUT", 15.0)
+
+    # 本地 BGE 向量模型
+    bge_dir: str = _s("SN_BGE_DIR", "")
+    bge_download: bool = _b("SN_BGE_DOWNLOAD", True)
+    bge_threads: int = _i("SN_BGE_THREADS", 5)
+    bge_strict: bool = _b("SN_BGE_STRICT", False)
+
+    # 账号安全
+    pbkdf2_iterations: int = _i("SN_PBKDF2_ITERATIONS", 120_000)
+
+    # 联网补充 / 诊断
+    web_daily_limit: int = _i("SN_WEB_DAILY_LIMIT", 0)
+    qa_trace: bool = _b("SN_QA_TRACE", False)
 
 
 settings = Settings()

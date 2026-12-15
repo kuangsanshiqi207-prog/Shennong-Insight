@@ -5,13 +5,15 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
+from app.core.config.rag import EVIDENCE_LIMITS
+
 from ..understanding.fields import ALIAS, FIELDS, requested_fields
 from ..validation.grounding import compact
 from ..validation.safety import unsafe
 
 WEB_PREFIX = "联网回答对应片段（模型概述）："
 _ALIAS = re.compile(r"【释名】|一名|又名|亦名|别名|异名")
-_LIMITS = {"KG": 6, "VECTOR": 5, "WEB": 3}
+_LIMITS = EVIDENCE_LIMITS
 
 
 def unique(records):

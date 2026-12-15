@@ -1,10 +1,10 @@
 ﻿import json
-from pathlib import Path
 
+from app.core.config.paths import EMBEDDINGS_DIR, OPS_DATA_DIR
 from app.integration.embedding import DIM, MODEL
 
-DATA = Path(__file__).resolve().parents[3] / "ops/data"
-INDEX = DATA / "embeddings"
+DATA = OPS_DATA_DIR
+INDEX = EMBEDDINGS_DIR
 
 
 def load_rows():

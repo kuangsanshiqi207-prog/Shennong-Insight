@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import re
 import sqlite3
 import time
@@ -13,11 +12,21 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.config import settings
+from app.core.config.rag import (
+    WEB_CACHE_TTL_S,
+    WEB_DAILY_TZ_OFFSET_S,
+    WEB_HTTP_TIMEOUT_S,
+    WEB_MAX_TOKENS,
+    WEB_PASSAGES_MAX,
+    WEB_SNIPPET_MAX_CHARS,
+    WEB_SUPPLEMENT_BUDGET_S,
+    WEB_TITLE_MAX_CHARS,
+)
 from app.core.deepseek_key import BASE
 
 from ..evidence.pool import WEB_PREFIX
 from ..observability.trace import step
-from ..validation.safety import personal, unsafe
+from ..validation.safety import hard_question, personal, restricted, unsafe
 from .coverage import warning_matches
 from .router import BOOKS, CLASSIC_SOURCE
 
@@ -56,7 +65,9 @@ STATUS = {
 
 
 def topic_for(question, explicit, concept):
-    if BLOCK.search(question) or personal(question) or unsafe(question):
+    # Educational concept questions (e.g. “什么是配伍禁忌”) may be searched;
+    # personal medical requests are blocked by restricted().
+    if restricted(question):
         return None
     if concept:
         names = [c["doc_id"].removeprefix("term:") for c in concept["citations"]]
@@ -101,10 +112,10 @@ def warning_topic(request, coordinator):
     decision = request.decision
     names = decision.targets
     expected = 2 if decision.compat == "pair" else 1
-    if len(names) != expected or personal(request.question) or unsafe(request.question):
+    if len(names) != expected or restricted(request.question):
         return None
     if re.search(
-        "我|孩子|宝宝|孕妇|剂量|诊断|药典|图谱|古籍|古书|原文|《|仅限本地|不要联网|不要上网",
+        "剂量|诊断|药典|图谱|古籍|古书|原文|《|仅限本地|不要联网|不要上网",
         request.question,
     ):
         return None
@@ -149,10 +160,10 @@ def herb_topic(request, coordinator, *, only=None, books=None):
         return None
     if request.decision.compat:
         return warning_topic(request, coordinator)
-    if request.decision.formulas or personal(question) or unsafe(question):
+    if request.decision.formulas or hard_question(question):
         return None
     if re.search(
-        r"图谱|药典|药方|方剂|一起|相克|搭配|怎么用|能不能|适合我|仅限本地|不要联网|不要上网",
+        r"图谱|药典|药方|方剂|一起|相克|搭配|怎么用|适合我|仅限本地|不要联网|不要上网",
         question,
     ):
         return None
@@ -162,10 +173,12 @@ def herb_topic(request, coordinator, *, only=None, books=None):
     historical = bool(titles or CLASSIC_SOURCE.search(question))
     if any(title not in BOOKS for title in titles):
         return None
-    # Historical warnings can be described as sources, never as individual advice.
-    checked = question.replace("功效", "")
-    if historical:
-        checked = re.sub("配伍禁忌|禁忌|毒性|有毒|无毒", "", checked)
+    # Warnings can be described as public records, never as individual advice.
+    # Relaxed (“放宽一点”): non-personal taboo/toxicity field questions may use
+    # public sources; dosing/diagnosis/personal-use terms remain blocked below.
+    checked = re.sub(
+        r"功效|配伍禁忌|人群禁忌|禁忌|毒性|有毒|无毒", "", question
+    )
     if BLOCK.search(checked):
         return None
     keys = request.fields if only is None else only
@@ -205,6 +218,13 @@ def relevant_herb_parts(topic, parts):
             continue
         if re.search(
             "未找到|未查到|没有找到|没有查到|无法核实|暂无资料|资料不足|未检索到|未见记载",
+            text,
+        ):
+            continue
+        # Taboo/toxicity fields: never turn “not found in this source” into clearance.
+        if any(f in fields for f in ("禁忌", "毒性")) and re.search(
+            r"无禁忌|没有禁忌|未见禁忌|未发现禁忌|安全可用|可以安全|可安全使用|"
+            r"放心(用|服|吃|使用)|无副作用|完全安全|没有副作用|可以放心",
             text,
         ):
             continue
@@ -256,18 +276,25 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
         if url not in sources or not (0 <= start < end <= len(text)):
             continue
         part = text[start:end].strip(" \n。；，、")
-        checked = part.replace("功效", "") if herb else part
-        if warning:
-            checked = re.sub("配伍|同服|同用|禁忌", "", checked)
+        # Relaxed for herb topics: taboo/toxicity terms describe public records,
+        # not a clearance. Personal/dosing/diagnosis wording stays blocked.
+        checked = (
+            re.sub(
+                r"功效|配伍禁忌|人群禁忌|禁忌|毒性|有毒|无毒|配伍|同服|同用|孕妇|儿童",
+                "",
+                part,
+            )
+            if herb or warning
+            else part
+        )
         if historical:
             if re.search(
                 r"可以服|放心|无禁忌|安全无害|可以同用|建议|应当|推荐|适合服|原文如下|[“”]",
                 part,
             ):
                 continue
-            checked = re.sub("配伍禁忌|禁忌|毒性", "", checked)
         if (
-            not 6 <= len(part) <= 350
+            not 6 <= len(part) <= WEB_SNIPPET_MAX_CHARS
             or unsafe(part)
             or personal(part)
             or BLOCK.search(checked)
@@ -283,7 +310,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
             "source_type": "WEB",
             "doc_id": page,
             "url": url,
-            "title": (source.get("title") or urlsplit(url).hostname)[:120],
+            "title": (source.get("title") or urlsplit(url).hostname)[:WEB_TITLE_MAX_CHARS],
             "section": urlsplit(url).hostname,
             "snippet": WEB_PREFIX + part,
         }
@@ -293,7 +320,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
         if start >= last:
             passages.append((part, list(refs.values())[:2]))
             last = end
-    return passages[:4]
+    return passages[:WEB_PASSAGES_MAX]
 
 
 def reserve(topic, result=None):
@@ -316,12 +343,12 @@ def reserve(topic, result=None):
             )
             return
         hit = db.execute(
-            "SELECT body FROM cache WHERE topic=? AND updated>?", (topic, now - 21600)
+            "SELECT body FROM cache WHERE topic=? AND updated>?", (topic, now - WEB_CACHE_TTL_S)
         ).fetchone()
         if hit:
             return json.loads(hit[0])
-        day = (now + 8 * 3600) // 86400
-        limit = int(os.getenv("SN_WEB_DAILY_LIMIT", "0"))
+        day = (now + WEB_DAILY_TZ_OFFSET_S) // 86400
+        limit = settings.web_daily_limit
         if limit == 0:
             return None
         db.execute("INSERT OR IGNORE INTO quota VALUES(?,0)", (day,))
@@ -357,7 +384,7 @@ async def _search(topic):
             "thinking": {"type": "disabled"},
             "stream": False,
             "tools": [{"type": "deepseek_web_search"}],
-            "max_tokens": 600,
+            "max_tokens": WEB_MAX_TOKENS,
             "messages": [
                 {
                     "role": "user",
@@ -369,7 +396,7 @@ async def _search(topic):
                 }
             ],
         }
-        async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=WEB_HTTP_TIMEOUT_S, follow_redirects=False) as client:
             response = await client.post(
                 BASE + "/chat/completions",
                 json=payload,
@@ -434,7 +461,7 @@ async def supplement_traits(result, coordinator):
         + "。查询具有这些性状的药材。每句格式为药材名：性状描述。只描述肉眼可见特征。"
     )
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(WEB_SUPPLEMENT_BUDGET_S):
             parts = await search(topic)
     except TimeoutError:
         parts = "timeout"
@@ -480,9 +507,9 @@ async def supplement_traits(result, coordinator):
 
 async def supplement(topic, local=None, *, deadline=None):
     budget = (
-        15
+        WEB_SUPPLEMENT_BUDGET_S
         if deadline is None
-        else min(15, deadline - asyncio.get_running_loop().time() - 0.5)
+        else min(WEB_SUPPLEMENT_BUDGET_S, deadline - asyncio.get_running_loop().time() - 0.5)
     )
     try:
         if budget <= 0:
@@ -523,8 +550,11 @@ async def supplement(topic, local=None, *, deadline=None):
     if topic.startswith("中药科普：") and "，公开资料，" not in topic:
         label = "联网文献概述（未核对古籍原文）"
     intro = local["answer"] + "\n\n" + label + "\n" if local else ""
+    body = intro + "\n".join(lines)
+    if "禁忌" in topic or "毒性" in topic:
+        body += "\n\n仅供文献参考，不能据此判断个人用药安全。"
     return {
-        "answer": intro + "\n".join(lines),
+        "answer": body,
         "citations": refs,
         "refused": False,
         "reason": "OK",

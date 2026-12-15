@@ -6,6 +6,7 @@ import re
 
 import httpx
 
+from app.core.config.rag import FUSION_BUDGET_S, FUSION_MAX_TOKENS, FUSION_SOURCE_CHARS
 from app.core.exceptions import QaTimeout, RagUnavailable
 
 from ..contracts import Plan
@@ -52,7 +53,7 @@ async def synthesize(client, tasks, rows, fallback, *, deadline, pool=None):
         for _, part in rows
     ):
         return fallback
-    budget = min(10, deadline - asyncio.get_running_loop().time() - 0.5)
+    budget = min(FUSION_BUDGET_S, deadline - asyncio.get_running_loop().time() - 0.5)
     if budget < 1:
         return fallback
     records = pool.select() if pool else []
@@ -68,7 +69,7 @@ async def synthesize(client, tasks, rows, fallback, *, deadline, pool=None):
         return fallback
     sources = [
         {k: row[k] for k in ("subject", "aspect", "source_type", "title", "section")}
-        | {"id": i, "text": row["text"][:300]}
+        | {"id": i, "text": row["text"][:FUSION_SOURCE_CHARS]}
         for i, row in enumerate(records, 1)
     ]
     payload = {"questions": [q for _, _, q in tasks], "sources": sources}
@@ -78,7 +79,7 @@ async def synthesize(client, tasks, rows, fallback, *, deadline, pool=None):
                 {"role": "system", "content": SYSTEM + "\n" + POLICY},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
             ]
-            raw = await request_draft(client, chat, max_tokens=1300)
+            raw = await request_draft(client, chat, max_tokens=FUSION_MAX_TOKENS)
         answer, refs = checked(raw, records)
         step("validate", accepted=True)
     except (

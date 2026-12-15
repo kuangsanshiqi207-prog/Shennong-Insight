@@ -18,16 +18,14 @@
 """
 from __future__ import annotations
 
-import os
-
+from app.core.config.kg import LIST_PAGE_SIZE, TABOO_MARKERS
+from app.core.config.paths import KG_DATA_DIR
 from app.integration.triplestore import KGStoreError
 from app.repositories.kg import KnowledgeGraphRepository
 from .protocol import KGService
 
-_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-
-#: 药典原文里表示"配伍禁忌"的措辞，用于从禁忌字段中定位条文
-_TABOO_MARKERS = ("不宜与", "忌与", "反", "畏")
+_DATA_DIR = str(KG_DATA_DIR)
+_TABOO_MARKERS = TABOO_MARKERS
 
 
 class SnapshotKGService(KGService):
@@ -145,7 +143,7 @@ class SnapshotKGService(KGService):
         return ""
 
     # ---------------- 列表（前端药材库 / 方剂页） ----------------
-    def list_herbs(self, query: str = "", page: int = 0, size: int = 24, tox: str = "") -> dict:
+    def list_herbs(self, query: str = "", page: int = 0, size: int = LIST_PAGE_SIZE, tox: str = "") -> dict:
         items = self._repo.kg["nodes"]["herb"]
         if query:
             items = [h for h in items if query in h["name"] or query in (h.get("latin") or "")]
@@ -158,7 +156,7 @@ class SnapshotKGService(KGService):
         return {"total": total, "page": page, "size": size,
                 "items": [self._slim_herb(h) for h in items[start:start + size]]}
 
-    def list_formulas(self, query: str = "", page: int = 0, size: int = 24) -> dict:
+    def list_formulas(self, query: str = "", page: int = 0, size: int = LIST_PAGE_SIZE) -> dict:
         items = self._repo.kg["nodes"]["formula"]
         if query:
             items = [f for f in items if query in f["name"]]

@@ -20,7 +20,7 @@ def refusal(route, reason, count=0, degraded_reasons=(), candidates=(), entry=No
         "ENTRY_REQUIRED": "当前知识库未收录该药材的古籍条目，暂时无法核实原文记载。",
         "TABOO_RULES_UNAVAILABLE": "缺少可核实的配伍依据，请咨询执业中医师。",
         "SOURCE_UNAVAILABLE": "当前知识库没有所指定的文献。",
-        "SCOPE_REQUIRED": "请在问题中写明药材名，例如“甘草的别名是什么？”；识别后也可直接追问“它的别名呢？”。",
+        "SCOPE_REQUIRED": "还不确定您想了解哪味药，请告诉我药名，例如“甘草的性味是什么？”；也可以先拍照识别，再用“它的性味呢？”追问。",
         "CLARIFY": "问题中的称呼可能指多味药材，请确认指哪一味。",
     }.get(reason, "当前没有足够的可核验证据。")
     result = _degraded_result(

@@ -31,6 +31,9 @@ PATTERNS = {key: re.compile(value) for key, value in _PATTERNS.items()}
 
 
 def focus_keys(question, keys):
+    if keys == ("appearance",):
+        # 古籍记形态用“叶如/茎赤/形如”等原词，不用现代药典“性状”一节。
+        return ("appearance",)
     if keys == ("contraindications",) and POPULATION.search(question):
         return ("population",)
     if keys == ("contraindications",) and "配伍" in question:

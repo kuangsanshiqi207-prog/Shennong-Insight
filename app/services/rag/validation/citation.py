@@ -5,20 +5,25 @@ import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.config.rag import (
+    GENERATE_VISIBLE_CHARS,
+    MAX_ANSWER_CHARS,
+    MAX_PARAGRAPHS,
+    MAX_REFS,
+    PARAGRAPH_MAX_CHARS,
+    QUOTE_MIN_CHARS,
+    REFERENCE_QUOTE_MAX_CHARS,
+)
+
 from ..generation.messages import prompt_ids
 from .grounding import check_claims, check_quote_context
 from .safety import unsafe
-
-#: 引用配额：与归一化后 KG 字段数（约 14 个字段标签）对齐，避免“有证据却超额拒答”。
-MAX_REFS = 14
-MAX_ANSWER_CHARS = 450
-MAX_PARAGRAPHS = 6
 
 
 class Reference(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     id: int = Field(ge=1)
-    quote: str = Field(min_length=1, max_length=200)
+    quote: str = Field(min_length=1, max_length=REFERENCE_QUOTE_MAX_CHARS)
 
 
 def whole_single_field(record, quote):
@@ -34,7 +39,7 @@ def whole_single_field(record, quote):
 class Paragraph(BaseModel):
     # 解析上限放宽：超额在 validate() 中截断到 MAX_* 配额，不整单拒答。
     model_config = ConfigDict(extra="forbid", strict=True)
-    text: str = Field(min_length=1, max_length=2000)
+    text: str = Field(min_length=1, max_length=PARAGRAPH_MAX_CHARS)
     refs: list[Reference] = Field(min_length=1, max_length=100)
 
 
@@ -63,15 +68,15 @@ def _find_quote(original, quote):
     容忍模型引文与原文仅空白差异（空格/换行）：把两侧空白压平后定位，
     再映射回原文区间取逐字子串；超长引文截到 200 字再试。
     """
-    for candidate in (quote, quote[:200]):
+    for candidate in (quote, quote[:REFERENCE_QUOTE_MAX_CHARS]):
         if candidate in original:
             return candidate
 
     def squash(s):
         return re.sub(r"\s+", "", s)
 
-    needle = squash(quote[:200] if len(quote) > 200 else quote)
-    if len(needle) < 2:
+    needle = squash(quote[:REFERENCE_QUOTE_MAX_CHARS] if len(quote) > REFERENCE_QUOTE_MAX_CHARS else quote)
+    if len(needle) < QUOTE_MIN_CHARS:
         return None
     hay = squash(original)
     pos = hay.find(needle)
@@ -90,10 +95,10 @@ def _find_quote(original, quote):
             end = idx + 1
             break
     found = original[start:end] if start is not None and end is not None else None
-    return found if found and 2 <= len(found) <= 200 else None
+    return found if found and QUOTE_MIN_CHARS <= len(found) <= REFERENCE_QUOTE_MAX_CHARS else None
 
 
-def validate(raw, records, decision, *, generated=True, visible_chars=300):
+def validate(raw, records, decision, *, generated=True, visible_chars=GENERATE_VISIBLE_CHARS):
     if isinstance(raw, str):
         block = re.fullmatch(
             r"\s*```(?:json)?\s*(\{.*\})\s*```\s*", raw, re.IGNORECASE | re.DOTALL
@@ -129,7 +134,7 @@ def validate(raw, records, decision, *, generated=True, visible_chars=300):
             if ref.id not in allowed or unsafe(ref.quote):
                 break
             original = records[ref.id - 1]
-            if len(ref.quote.strip()) < 2 and not whole_single_field(
+            if len(ref.quote.strip()) < QUOTE_MIN_CHARS and not whole_single_field(
                 original, ref.quote.strip()
             ):
                 break
