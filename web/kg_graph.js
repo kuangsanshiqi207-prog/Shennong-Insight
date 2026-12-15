@@ -649,63 +649,28 @@
     requestAnimationFrame(frame);
   }
 
-  /* 力导向稳定后冻结为静态布局：不拖拽时图不再动，拖拽仍可挪节点 */
-  function scheduleFreeze(chart, option) {
-    if (!chart || !option) return;
-    clearTimeout(chart.__freezeTimer);
-    let last = null;
-    let stable = 0;
-    const started = Date.now();
-
-    const readPos = function () {
-      try {
-        const data = chart.getModel().getSeriesByIndex(0).getData();
-        const n = data.count();
-        const arr = [];
-        for (let i = 0; i < n; i++) {
-          const el = data.getItemGraphicEl(i);
-          arr.push(el && el.x !== undefined ? [el.x, el.y] : null);
+  /* 力导向同步收敛后立刻固化为静态布局（layout:'none' + 固定 x/y）：
+     这样生成后任何时刻悬停/重绘都不会再触发重新布局，画面不会跳 */
+  function freezeLayout2D(chart, option) {
+    try {
+      if (!chart || chart.isDisposed() || !option) return;
+      const data = chart.getModel().getSeriesByIndex(0).getData();
+      const n = data.count();
+      const items = option.series[0].data;
+      for (let i = 0; i < n && i < items.length; i++) {
+        const lay = data.getItemLayout(i);
+        const el = data.getItemGraphicEl(i);
+        let x, y;
+        if (lay && lay.length >= 2 && isFinite(lay[0]) && isFinite(lay[1])) {
+          x = lay[0]; y = lay[1];
+        } else if (el && el.x !== undefined) {
+          x = el.x; y = el.y;
         }
-        return arr;
-      } catch (e) { return null; }
-    };
-
-    const freeze = function (pos) {
-      try {
-        const items = option.series[0].data;
-        for (let i = 0; i < pos.length && i < items.length; i++) {
-          if (pos[i] && items[i]) { items[i].x = pos[i][0]; items[i].y = pos[i][1]; }
-        }
-        option.series[0].layout = "none";
-        chart.setOption({ series: option.series });
-      } catch (e) { /* ignore */ }
-    };
-
-    const tick = function () {
-      try {
-        if (!chart || chart.isDisposed()) return;
-        const now = readPos();
-        if (!now) return;
-        let maxD = 0;
-        if (last) {
-          for (let i = 0; i < now.length && i < last.length; i++) {
-            const a = now[i], b = last[i];
-            if (!a || !b) continue;
-            const d = Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
-            if (d > maxD) maxD = d;
-          }
-          if (maxD < 0.3) stable += 1; else stable = 0;
-          if (stable >= 4 || Date.now() - started > 12000) {
-            freeze(now);
-            return;
-          }
-        }
-        last = now;
-        chart.__freezeTimer = setTimeout(tick, 220);
-      } catch (e) { /* ignore */ }
-    };
-
-    chart.__freezeTimer = setTimeout(tick, 300);
+        if (x !== undefined && items[i]) { items[i].x = x; items[i].y = y; }
+      }
+      option.series[0].layout = "none";
+      chart.setOption({ series: option.series });
+    } catch (e) { /* ignore */ }
   }
 
   /* 2D 悬停：只有节点触发；悬停时高亮邻域 + 只在相邻边上显示谓词，边本身不响应 */
@@ -927,7 +892,7 @@
         }],
       };
       chart.setOption(option);
-      scheduleFreeze(chart, option);
+      freezeLayout2D(chart, option);
       attachHover2D(chart, function () { return option; }, box);
 
       chart.on("click", function (p) {
@@ -1830,7 +1795,7 @@
           }],
         };
         chart.setOption(option, true);
-        scheduleFreeze(chart, option);
+        freezeLayout2D(chart, option);
         curOption = option;
         resetHover2D();
 
