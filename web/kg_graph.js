@@ -209,6 +209,8 @@
     }
     const backBtn = $("graphBackBtn");
     if (backBtn) backBtn.addEventListener("click", goBack);
+    const cardBack = $("cardGraphBackBtn");
+    if (cardBack) cardBack.addEventListener("click", cardGoBack);
 
     const m2d = $("graphMode2d");
     const m3d = $("graphMode3d");
@@ -1040,8 +1042,13 @@
       const kind = more.dataset.open;
       card.remove();
       if (kind === "jump") {
-        if (ctx === "card") renderCardGraph(slot, id);
-        else focusNode(id);
+        if (ctx === "card") {
+          if (cardCurrentId && cardCurrentId !== id) {
+            cardHistory.push({ center: cardCurrentId, card: cardNodeId });
+            if (cardHistory.length > 50) cardHistory.shift();
+          }
+          renderCardGraph(slot, id);
+        } else focusNode(id);
         return;
       }
       if (kind === "herb" && typeof window.openHerb === "function") window.openHerb(id);
@@ -1406,6 +1413,9 @@
   let egoGraph = null;
   let cardGraph = null;
   let cardSeq = 0;
+  let cardHistory = [];
+  let cardCurrentId = null;
+let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳转时中心可能不同）
 
   function stopEgoGraph() {
     if (egoGraph) {
@@ -1427,10 +1437,46 @@
     }
   }
 
+  /* 知识卡片页图谱：返回上一级（与知识图谱 tab 的返回逻辑一致） */
+  function updateCardBackUI() {
+    const b = $("cardGraphBackBtn");
+    if (!b) return;
+    const n = cardHistory.length;
+    b.disabled = n === 0;
+    b.textContent = n ? "← 返回上一级（" + n + "）" : "← 返回上一级";
+  }
+  function openCardGraph(el, nodeId) {
+    cardHistory = [];
+    cardNodeId = nodeId;
+    renderCardGraph(el, nodeId);
+  }
+  /* 卡片页内导航（点「查看完整知识卡片」等）：沿用历史，记录上一次的图谱中心与知识卡片 */
+  function navigateCardGraph(el, nodeId) {
+    if (cardNodeId && cardNodeId !== nodeId) {
+      cardHistory.push({ center: cardCurrentId, card: cardNodeId });
+      if (cardHistory.length > 50) cardHistory.shift();
+    }
+    cardNodeId = nodeId;
+    renderCardGraph(el, nodeId);
+  }
+  function cardGoBack() {
+    if (!cardHistory.length) return;
+    const prev = cardHistory.pop();
+    updateCardBackUI();
+    if (!prev || prev.center === undefined) return;
+    if (prev.card && prev.card !== cardNodeId) {
+      cardNodeId = prev.card;
+      if (typeof window.snCardRenderLeft === "function") window.snCardRenderLeft(prev.card);
+    }
+    renderCardGraph($("cardPageGraph"), prev.center);
+  }
+
   /* 在指定容器中渲染某节点的关系图（知识卡片页右侧用，默认 2D） */
   function renderCardGraph(el, nodeId) {
     if (!el) return;
     const my = ++cardSeq;
+    cardCurrentId = nodeId;
+    updateCardBackUI();
     stopCardGraph();
     el.innerHTML = '<p class="muted">正在加载知识图谱…</p>';
     const alive = function () { return my === cardSeq; };
@@ -2980,7 +3026,7 @@
 
   /* 对外接口：知识卡片页右侧 3D 图谱 */
   window.SN_KG = {
-    renderInto: function (el, nodeId) { renderCardGraph(el, nodeId); },
-    dispose: function () { cardSeq += 1; stopCardGraph(); },
+    renderInto: function (el, nodeId, opts) { if (opts && opts.keep) navigateCardGraph(el, nodeId); else openCardGraph(el, nodeId); },
+    dispose: function () { cardSeq += 1; stopCardGraph(); cardHistory = []; cardCurrentId = null; cardNodeId = null; updateCardBackUI(); },
   };
 })();

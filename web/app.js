@@ -267,8 +267,14 @@ modal.querySelector(".modal-mask").addEventListener("click", closeModal);
 
 function closeModal() { modal.classList.add("hidden"); }
 
+function isCardPageOpen() {
+  const p = document.getElementById("cardPage");
+  return !!p && !p.classList.contains("hidden");
+}
+
 async function openHerb(herbId) {
   try {
+    const keepGraph = isCardPageOpen();
     const data = await apiGet("/herb/" + encodeURIComponent(herbId));
     // 点卡片只看详情，并记为软提示（问题未明写药名时才生效），不再切线程/定死药材。
     const t = currentThread();
@@ -276,6 +282,7 @@ async function openHerb(herbId) {
     openCardPage({
       title: data.name,
       nodeId: data.herb_id || herbId,
+      keepGraph,
       render: (root) => renderHerbDetail(data, root),
     });
   } catch (e) {
@@ -294,7 +301,7 @@ function openCardPage(opt) {
   page.classList.remove("hidden");
   document.body.style.overflow = "hidden";
   if (window.SN_KG && window.SN_KG.renderInto) {
-    window.SN_KG.renderInto(document.getElementById("cardPageGraph"), opt.nodeId);
+    window.SN_KG.renderInto(document.getElementById("cardPageGraph"), opt.nodeId, { keep: !!opt.keepGraph });
   }
 }
 
@@ -518,16 +525,8 @@ function loadConfusableSection(h, root) {
   }).catch(() => {});
 }
 
-async function openFormula(formulaId) {
-  try {
-    const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
-    const t = currentThread();
-    if (t && f.name) t.entry = f.name;
-    openCardPage({
-      title: f.name,
-      nodeId: f.formula_id || formulaId,
-      render: (root) => {
-        root.innerHTML = `
+function formulaDetailHtml(f) {
+  return `
       <div class="detail-title">${escapeHtml(f.name)}</div>
       <div class="detail-latin">出处：${escapeHtml(f.source || "—")}</div>
 
@@ -552,12 +551,45 @@ async function openFormula(formulaId) {
         <p style="font-size:12px;color:#999">${escapeHtml(f.source || "")}</p>
       </div>
     `;
-      },
+}
+
+async function openFormula(formulaId) {
+  try {
+    const keepGraph = isCardPageOpen();
+    const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
+    const t = currentThread();
+    if (t && f.name) t.entry = f.name;
+    openCardPage({
+      title: f.name,
+      nodeId: f.formula_id || formulaId,
+      keepGraph,
+      render: (root) => { root.innerHTML = formulaDetailHtml(f); },
     });
   } catch (e) {
     alert("加载方剂失败：" + e.message);
   }
 }
+
+/* 卡片页图谱「返回上一级」：把左侧知识卡片换回上一个节点（图谱由 kg_graph 负责重绘） */
+window.snCardRenderLeft = async function (nodeId) {
+  const left = document.getElementById("cardPageLeft");
+  const titleEl = document.getElementById("cardPageTitle");
+  if (!left) return;
+  try {
+    const node = await envelopeGet("/kg/nodes/" + encodeURIComponent(nodeId));
+    if (node.type === "formula") {
+      const f = await apiGet("/formula/" + encodeURIComponent(nodeId));
+      if (titleEl) titleEl.textContent = f.name;
+      left.innerHTML = formulaDetailHtml(f);
+    } else {
+      const h = await apiGet("/herb/" + encodeURIComponent(nodeId));
+      if (titleEl) titleEl.textContent = h.name;
+      renderHerbDetail(h, left);
+    }
+  } catch (e) {
+    /* 保持当前卡片 */
+  }
+};
 
 /* ---------- 问答 ---------- */
 const qaHistory = document.getElementById("qaHistory");
@@ -610,6 +642,10 @@ function switchHistory() {
   qaInput.value = "";
   active = "free";
   restoreThreads();
+  /* 每次进入主页都新开一段对话：保证空态（搜索框 + 今日一药）可见；
+     历史会话仍保留在左侧列表，不会丢失。 */
+  const fresh = createFreeThread();
+  selectThread(fresh.key);
 }
 window.addEventListener("storage", e => {
   if (e.key === USER_KEY || e.key === null) {
@@ -859,6 +895,16 @@ function resolveEntityCard(subject, name) {
 }
 function renderEvidenceAnswer(div, text, evidence) {
   const {refs, count, fallback} = evidence;
+  let evBody = null;
+  let evToggle = null;
+  const setChainOpen = (open) => {
+    if (!evBody || !evToggle) return;
+    evBody.hidden = !open;
+    evToggle.setAttribute("aria-expanded", String(open));
+    evToggle.textContent = open ? "收起 ▴" : "展开 ▾";
+    const chainEl = evToggle.closest(".ev-chain");
+    if (chainEl) chainEl.classList.toggle("is-open", open);
+  };
   const groups = new Map();
   const cards = refs.map((ref, i) => {
     const type = ref.source_type || "KG";
@@ -927,6 +973,7 @@ function renderEvidenceAnswer(div, text, evidence) {
       button.title = "查看来源 " + part;
       button.setAttribute("aria-label", "查看来源 " + id[1] + " " + refs[Number(id[1]) - 1].title);
       button.onclick = () => {
+        setChainOpen(true);
         target.focus({preventScroll: true});
         qaHistory.scrollTop += target.getBoundingClientRect().top - qaHistory.getBoundingClientRect().top - 18;
       };
@@ -940,7 +987,7 @@ function renderEvidenceAnswer(div, text, evidence) {
     fallback ? "以上为知识库摘录，可点击编号核对原文。" : "";
   if (note.textContent) div.append(note);
 
-  /* 证据链：按来源分栏（古籍原文 / 图谱关系 / 术语 / 药典 / 联网…） */
+  /* 证据链：可折叠；按来源分栏（古籍原文 / 图谱关系 / 术语 / 药典 / 联网…） */
   const chain = document.createElement("div");
   chain.className = "ev-chain";
   const head = document.createElement("div");
@@ -959,7 +1006,17 @@ function renderEvidenceAnswer(div, text, evidence) {
     chip.textContent = evidenceTypeLabel(type) + " " + list.length;
     chipBox.append(chip);
   }
-  head.append(seal, tip, chipBox);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "ev-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.title = "展开 / 收起证据链";
+  toggle.textContent = "展开 ▾";
+  head.append(seal, tip, chipBox, toggle);
+
+  const body = document.createElement("div");
+  body.className = "ev-body";
+  body.hidden = true;
   const grid = document.createElement("div");
   grid.className = "ev-grid";
   for (const [type, list] of groups) {
@@ -971,7 +1028,7 @@ function renderEvidenceAnswer(div, text, evidence) {
     list.forEach((c) => col.append(c));
     grid.append(col);
   }
-  chain.append(head, grid);
+  body.append(grid);
   const t = typeof currentThread === "function" ? currentThread() : null;
   const entityName = t && (t.subject?.name || t.recog?.name || t.entry);
   if (entityName) {
@@ -983,8 +1040,12 @@ function renderEvidenceAnswer(div, text, evidence) {
     btn.textContent = "药典卡片 · 查看「" + entityName + "」";
     btn.addEventListener("click", () => resolveEntityCard(t.subject, entityName));
     actions.append(btn);
-    chain.append(actions);
+    body.append(actions);
   }
+  chain.append(head, body);
+  evBody = body;
+  evToggle = toggle;
+  toggle.addEventListener("click", () => setChainOpen(evBody.hidden));
   div.append(chain);
 }
 function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence) {

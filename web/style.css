@@ -2536,3 +2536,25 @@ h1, h2, h3, .detail-title, .section-head h2, .chat-head h2, .qa-heading strong,
 /* 发送键靠右（联网选择栏已按合并结果移除，默认自动联网） */
 .qa-composer-actions .qa-send-btn { margin-left: auto; }
 
+
+/* 知识卡片页图谱：返回上一级（复用 .kg-back-btn 样式，定位相对于右侧图谱区域） */
+.card-page-right { position: relative; }
+.card-graph-back { z-index: 15; }
+
+
+/* 证据链折叠 */
+.ev-toggle {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.ev-toggle:hover { color: var(--seal); border-color: var(--seal); background: #fbf6f2; }
+.ev-body { margin-top: 2px; }
+.ev-body[hidden] { display: none; }
+
