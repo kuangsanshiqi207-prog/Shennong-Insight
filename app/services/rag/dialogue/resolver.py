@@ -2,7 +2,7 @@
 
 import re
 
-from ..understanding.entities import build_index, named_scope
+from ..understanding.entities import build_index, first_mention, named_scope
 from ..understanding.fields import bare_fields
 
 
@@ -62,8 +62,21 @@ def resolve_reference(turn, question, coordinator, pending):
         groups = turn.memory.history
         depth = len(prior[1])
         if depth >= len(groups):
+            # Photo-recognition contexts carry only the identified herb as
+            # scope and no QA history, so “上一味药” has no earlier group:
+            # fall back to the recognised (stored) herb itself.
+            stored = turn.stored
+            if (
+                depth == 1
+                and stored
+                and stored.name
+                and (not groups or stored.confidence is not None)
+            ):
+                return stored.name + (prior[2] or "的介绍")
             return None
         names = groups[depth].names
+        # “上一味” when the recognised herb IS the current group would repeat
+        # the same subject; that is only acceptable as the recognition fallback.
         return joined(names) + (prior[2] or "的介绍")
 
     slot = re.fullmatch(r"(第[一二三123](?:个|味|种|项)(?:药材|药)?)(.*)", text)
@@ -85,4 +98,20 @@ def resolve_reference(turn, question, coordinator, pending):
         labels = bare_fields(tail)
         if labels:
             return joined(group) + "的" + "、".join(labels)
+    # Bare pronoun follow-ups (“那它呢”, “它的禁忌呢”) that name no herb:
+    # bind them to the stored herb (e.g. the photo-recognised one) instead of
+    # letting them fall through to the general-chat path.
+    if (
+        not group
+        and turn.stored
+        and turn.stored.name
+        and turn.stored.name not in text
+        and first_mention(question, build_index(coordinator)) is None
+    ):
+        ref = re.match(
+            r"^(?:那么|那)?(它|他|她|这味药|那味药|这味|那味|这个药|那个药|这个|那个|此药|该药)(.*)$",
+            text,
+        )
+        if ref:
+            return turn.stored.name + ref[2]
     return question

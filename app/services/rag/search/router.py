@@ -6,7 +6,7 @@ from app.core.config import MAX_QUESTION_CHARS
 from app.services.context.scope import Scope
 
 from ..contracts import Plan
-from ..validation.safety import medical_request
+from ..validation.safety import restricted
 
 BOOKS = (
     "神农本草经",
@@ -105,7 +105,7 @@ def plan(question: str, scope: Scope) -> Plan:
     q = question.strip()
     if not 1 <= len(q) <= MAX_QUESTION_CHARS:
         raise ValueError(f"Question must contain 1–{MAX_QUESTION_CHARS} characters")
-    if medical_request(q):
+    if restricted(q):
         return Plan("REFUSE", reason="MEDICAL_ADVICE")
     books = tuple(b for b in BOOKS if b in q)
     if any(b not in BOOKS and "药典" not in b for b in re.findall("《([^》]+)》", q)):

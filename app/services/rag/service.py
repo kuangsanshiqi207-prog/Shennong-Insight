@@ -27,7 +27,7 @@ from .search.planner import prepare
 from .search.router import CLASSIC_SOURCE
 from .search.web_search import herb_topic, supplement
 from .understanding.describe import graph_appearance
-from .validation.safety import unsafe
+from .validation.safety import restricted
 
 
 def default_timeout():
@@ -77,7 +77,7 @@ class GroundedRagService(RagService):
         aspect=None,
         deadline=None,
     ):
-        if unsafe(question):
+        if restricted(question):
             return refusal("REFUSE", "MEDICAL_ADVICE")
         if deadline is None:
             deadline = asyncio.get_running_loop().time() + self.timeout
