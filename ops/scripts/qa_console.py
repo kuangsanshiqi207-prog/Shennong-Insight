@@ -39,8 +39,8 @@ async def run(args):
     from app.core.exceptions import QaTimeout, RagUnavailable
     from app.services.context.scope import Scope
     from app.services.context.store import LocalContexts
-    from app.services.rag.coordinator import RetrievalCoordinator
-    from app.services.rag.retrieval import local_retriever
+    from app.services.rag.search.coordinator import RetrievalCoordinator
+    from app.services.rag.search.retrieval import local_retriever
     from app.services.rag.service import GroundedRagService
 
     engine = local_retriever(include_pending=True)

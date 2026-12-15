@@ -3,7 +3,7 @@
 import httpx
 
 from app.services.kg.service import SnapshotKGService
-from app.services.rag.intent import FIELDS
+from app.services.rag.understanding.fields import FIELDS
 
 
 def main():

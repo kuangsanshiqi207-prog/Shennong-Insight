@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from app.services.rag.router import BOOKS
+from app.services.rag.search.router import BOOKS
 
 
 class Classics:

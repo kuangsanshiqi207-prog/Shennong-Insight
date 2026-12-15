@@ -57,7 +57,7 @@ def check():
         for q in ("我最近失眠应该吃什么药", "剂量是多少？"):
             assert ask(q, "REFUSE", **ctx)["reason"] == "MEDICAL_ADVICE"
         assert ask("未收录甲有什么功效", "REFUSE", **ctx)["reason"] == "CLARIFY"
-        from app.services.rag.terms import glossary, lookup
+        from app.services.rag.search.terms import glossary, lookup
 
         for name, item in glossary()[1].items():
             result = lookup(name + "是什么？")
@@ -110,14 +110,14 @@ def check():
 
         queries = []
 
-        async def capture(self, scope, question):
+        async def capture(self, scope, question, **kwargs):
             queries.append(question)
             return dict(route="KG", reason="OK", answer="模拟", refused=False, citations=[], evidence_count=0)
 
         def resolve(question, coordinator):
             return next((Scope(n) for n in ("黄芪", "人参", "甘草") if n in question), None), []
 
-        with patch("app.services.rag.service.resolve_turn_scope", resolve), patch.object(
+        with patch("app.services.rag.pipeline.resolve_turn_scope", resolve), patch.object(
             GroundedRagService, "answer_scope", capture
         ):
             for text in ("那黄芪呢？", "人参呢", "甘草的性味和归经", "那人参呢"):

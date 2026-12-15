@@ -69,8 +69,8 @@ def run():
     from app.core.security import issue_token
     from app.main import app
     from app.schemas.qa import Answer
-    from app.services.rag.router import Scope
-    from app.services.rag.runtime import contexts
+    from app.services.context.runtime import contexts
+    from app.services.context.scope import Scope
 
     sid = uuid4().hex
     token, _ = issue_token(role=Role.GUEST, session_id=sid)
@@ -87,7 +87,7 @@ def run():
         original = coordinator.retrieve
         observed = []
 
-        async def trace(question, scope):
+        async def trace(question, scope=None):
             result = await original(question, scope)
             observed.append(result)
             return result

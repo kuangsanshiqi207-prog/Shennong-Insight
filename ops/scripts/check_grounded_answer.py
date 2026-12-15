@@ -3,16 +3,17 @@ import asyncio
 import json
 
 from app.services.context.scope import Scope
-from app.services.rag.generation import validate
-from app.services.rag.router import plan
+from app.services.rag.search.router import plan
 from app.services.rag.service import GroundedRagService
+from app.services.rag.validation.citation import validate
 
 
 class Fixtures:
     retriever = None
     warning = "不宜与模拟乙同用"
 
-    async def retrieve(self, question, scope):
+    async def retrieve(self, request):
+        scope = request.scope
         return dict(reason="RETRIEVED", preview=False,
                     facts=[dict(herb_id="mock", name=scope.name, effects=["模拟功效"],
                                 indications=["模拟主治"], contraindications=self.warning)],

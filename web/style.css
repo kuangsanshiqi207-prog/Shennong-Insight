@@ -391,9 +391,12 @@ body {
 .qa-msg .cite { display: block; font-size: 12px; color: #999; margin-top: 6px; }
 
 .qa-input-row { display: flex; gap: 10px; }
+<<<<<<< HEAD
 .qa-web-mode { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; font-size:13px; color:#5a6157; }
 .qa-web-mode small { font-size:12px; color:#464745; }
 #qaWebMode { color:#355525; border:1px solid #cad6c4; border-radius:8px; background:#f7faf5; padding:5px 8px; }
+=======
+>>>>>>> 136038319d6f5b03d31891577eeb6d8f6dcc587e
 #qaAttach {
   flex: none; width: 44px; display: grid; place-items: center; cursor: pointer;
   border: 1px solid #d7dbd5; border-radius: 12px; background: #f7f9f6; color: #35412f;

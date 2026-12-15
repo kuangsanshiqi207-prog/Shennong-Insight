@@ -4,7 +4,8 @@ import os
 from time import perf_counter
 
 from app.core.config import MAX_QUESTION_CHARS
-from app.services.rag.router import BOOKS, Scope, plan
+from app.services.context.scope import Scope
+from app.services.rag.search.router import BOOKS, plan
 
 HELP = """直接输入问题，例如：甘草有哪些别名？
 /entry 甘草   限定篇名，后续可用“它”追问；/entry * 清除
@@ -99,7 +100,7 @@ def main():
     parser.add_argument("question", nargs="?", help="可选，单次查询后退出")
     args = parser.parse_args()
     os.environ["HF_HUB_OFFLINE"] = "1"
-    from app.services.rag.retrieval import local_retriever
+    from app.services.rag.search.retrieval import local_retriever
 
     print("加载本地古籍索引…", flush=True)
     try:

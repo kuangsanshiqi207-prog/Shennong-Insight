@@ -1,0 +1,88 @@
+"""Resolve explicit corrections, ordinals and history before matching new mentions."""
+
+import re
+
+from ..understanding.entities import build_index, named_scope
+from ..understanding.fields import bare_fields
+
+
+def ordinal(text):
+    match = re.fullmatch(r"第([一二三123])(?:个|味|种|项)(?:药材|药)?", text)
+    if not match:
+        return None
+    return "一二三123".index(match[1]) % 3
+
+
+def joined(names):
+    return "、".join(names[:-1]) + "和" + names[-1] if len(names) > 1 else names[0]
+
+
+def correction(turn, old, target, group, coordinator):
+    index = build_index(coordinator)
+    target, _, requested = target.partition("的")
+    labels = bare_fields(requested)
+    if requested and not labels:
+        return None
+    scope, choices = named_scope(target, index, coordinator)
+    if not scope:
+        return target if choices and not group and not requested else None
+    if group:
+        slot = group.index(old) if old in group else ordinal(old)
+        if slot is None or slot >= len(group) or scope.name in group:
+            return None
+        tail = turn.memory.last_turn.comparison_tail
+        if not tail:
+            return None
+        names = list(group)
+        names[slot] = scope.name
+        return joined(names) + ("的" + "、".join(labels) if labels else tail)
+    if labels:
+        return scope.name + "的" + "、".join(labels)
+    if turn.stored and turn.stored.name:
+        query, _ = turn.memory.inherit(turn.stored.name, scope.name)
+        if query:
+            return query
+    return scope.name
+
+
+def resolve_reference(turn, question, coordinator, pending):
+    """None means the requested reference cannot be resolved without guessing."""
+    group = turn.memory.previous_group()
+    text = question.strip(" ？?。！!")
+    change = re.fullmatch(
+        r"(?:我说的)?不是(.+?)[，,]?\s*(?:而是|我是说|我说的是|是)(.+)", text
+    )
+    if change:
+        return correction(turn, *change.groups(), group, coordinator)
+    if text in {"不是那个", "不是这个", "不是它", "不是这味药"}:
+        return None
+
+    prior = re.fullmatch(r"(上上|上)(?:一个|一味|个|味)(?:药材|中药|药)?(.*)", text)
+    if prior:
+        groups = turn.memory.history
+        depth = len(prior[1])
+        if depth >= len(groups):
+            return None
+        names = groups[depth].names
+        return joined(names) + (prior[2] or "的介绍")
+
+    slot = re.fullmatch(r"(第[一二三123](?:个|味|种|项)(?:药材|药)?)(.*)", text)
+    if slot and (group or pending):
+        names = pending.candidates if pending else group
+        pos = ordinal(slot[1])
+        if pos >= len(names):
+            return None
+        return names[pos] + (slot[2] or "的介绍")
+
+    if slot and (not slot[2] or bare_fields(slot[2].removeprefix("的"))):
+        return None
+    if group:
+        tail = re.sub(
+            r"^(?:它们|这两味药材|这两味药|这两种药|这几味药|两者|二者)(?:的)?",
+            "",
+            text,
+        )
+        labels = bare_fields(tail)
+        if labels:
+            return joined(group) + "的" + "、".join(labels)
+    return question

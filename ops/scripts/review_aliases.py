@@ -4,7 +4,7 @@ import csv
 from collections import defaultdict
 from pathlib import Path
 
-from app.services.rag.aliases import AliasIndex, candidates
+from app.services.rag.understanding.aliases import AliasIndex, candidates
 from app.services.vector.index import load_rows
 
 

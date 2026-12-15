@@ -161,14 +161,6 @@
         <button type="button" id="btnNewChat" style="border:1px solid #b9c4be;background:#fff;color:#25684c;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;">＋ 新建对话</button>
       </div>
       <div class="chat" id="chat"></div>
-      <label class="muted" style="display:flex;align-items:center;gap:8px;font-size:12px">
-        <select id="qaWebMode" aria-label="联网模式">
-          <option value="off">关闭联网</option>
-          <option value="auto">自动联网</option>
-          <option value="on">主动联网</option>
-        </select>
-        联网仅限部分科普问题，会消耗模型额度
-      </label>
       <div class="composer">
         <input id="qaInput" placeholder="输入追问，如：它有哪些禁忌？">
         <button id="qaSend">发送</button>
@@ -435,10 +427,9 @@ async function askQuestion() {
   addMsg(q, "user");
   input.value = ""; send.disabled = true;
   try {
-    const webMode = document.getElementById("qaWebMode").value;
     const d = await call("/qa/ask", { method: "POST", json: {
       context_id: state.lastContext || undefined, entry: state.lastHerb || undefined,
-      question: q, web_mode: webMode
+      question: q, web_mode: "auto"
     } });
     if (d.route === "TEXT_ID") {
       state.lastContext = state.lastHerb = state.recogHerb = null;
