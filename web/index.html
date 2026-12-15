@@ -289,6 +289,10 @@
              placeholder="搜索节点：桑叶、人参、甘草、头痛…（回车）">
       <button id="graphSearchBtn" class="btn-primary">搜索</button>
       <button id="graphFullBtn" class="btn-ghost" title="显示整张知识图谱">全库图</button>
+      <div class="kg-mode-switch" title="关系图显示模式">
+        <button type="button" id="graphMode2d" class="kg-mode-btn active">2D</button>
+        <button type="button" id="graphMode3d" class="kg-mode-btn">3D</button>
+      </div>
       <div class="kg-examples">
         <span class="muted">示例：</span>
         <button type="button" class="kg-example" data-id="mori-folium">桑叶</button>
@@ -400,10 +404,26 @@
   <p class="muted">数据来源：《中国药典》2020年版·一部及七本古籍</p>
 </footer>
 
+<!-- ========== 知识卡片页（左：详情 / 右：3D 知识图谱） ========== -->
+<div id="cardPage" class="card-page hidden">
+  <header class="card-page-head">
+    <button id="cardBackBtn" class="card-back">← 返回</button>
+    <span id="cardPageTitle" class="card-page-title"></span>
+  </header>
+  <div class="card-page-body">
+    <div id="cardPageLeft" class="card-page-left"></div>
+    <div class="card-page-right">
+      <div id="cardPageGraph" class="card-page-graph"></div>
+      <div class="card-page-hint">左键拖动旋转 · 滚轮缩放 · 可拖动节点 · 点击节点切换中心</div>
+    </div>
+  </div>
+</div>
+
 <script src="app.js"></script>
 <script src="classics.js"></script>
 <script src="terms.js"></script>
 <script src="admin.js"></script>
+<script src="vendor/echarts.min.js"></script>
 <script src="vendor/3d-force-graph.min.js"></script>
 <script src="kg_graph.js"></script>
 </body>

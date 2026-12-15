@@ -1,4 +1,4 @@
-/* 知识图谱可视化（纯前端，无第三方库）
+﻿/* 知识图谱可视化（纯前端，无第三方库）
  *
  * 数据来源（dev_server 已把 /api/kg/* 转发到 FastAPI 的 /v1/kg/*）：
  *   GET /api/kg/stats                  节点/关系总数、各类型分布
@@ -45,6 +45,21 @@
     CONFUSABLE_WITH: "易混",
   };
 
+  /* 谓词 → 边颜色（柔和色，避免抢过节点） */
+  const PRED_COLOR = {
+    TREATS: "#e06666",
+    HAS_EFFICACY: "#b18cf5",
+    CONTAINS: "#7fb2e5",
+    FROM_PLANT: "#4fd4d8",
+    HAS_PART: "#c9a06a",
+    HARVEST_SEASON: "#9fb0c4",
+    INCOMPATIBLE_WITH: "#ff9f43",
+    SAME_ORIGIN: "#5fd08a",
+    CONFUSABLE_WITH: "#f2a33c",
+  };
+
+  const LAYOUT_KEY = "sn_kg_full_layout_v1";
+
   /** id -> {type, name} */
   const nodeMeta = new Map();
 
@@ -52,6 +67,10 @@
   let seq = 0;
   let view = { k: 1, x: 0, y: 0 };
   let vbSize = { w: 1200, h: 940 };
+  let mode2d = true;          // 默认浅色 2D 关系图
+  let ego2d = null;           // ECharts 实例
+  let full2d = null;          // ECharts 全库图实例
+  let currentFocusId = null;  // 当前聚焦节点（切模式时重绘用）
 
   function $(id) { return document.getElementById(id); }
 
@@ -64,6 +83,75 @@
   function headers() {
     const t = localStorage.getItem("sn_token") || "";
     return t ? { Authorization: "Bearer " + t } : {};
+  }
+
+  function kgGetRaw(path) {
+    return fetch(API + path, { headers: headers() }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    });
+  }
+
+  /* 缩略图缓存：药材 id → 图片地址（植物复用其任一药材的图片） */
+  const thumbCache = new Map();
+  const thumbPending = new Map();
+
+  /* 把缩略图裁成圆形（canvas 裁剪 → dataURL），避免方形图片突兀 */
+  const circleCache = new Map();
+
+  function toCircleImg(url) {
+    if (!url) return Promise.resolve("");
+    if (circleCache.has(url)) return Promise.resolve(circleCache.get(url));
+    return new Promise(function (resolve) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = function () {
+        try {
+          const size = 96;
+          const cv = document.createElement("canvas");
+          cv.width = size;
+          cv.height = size;
+          const ctx = cv.getContext("2d");
+          const w = img.naturalWidth || img.width || size;
+          const h = img.naturalHeight || img.height || size;
+          const s = Math.min(w, h);
+          const sx = (w - s) / 2;
+          const sy = (h - s) / 2;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(img, sx, sy, s, s, 0, 0, size, size);
+          ctx.restore();
+          const out = cv.toDataURL("image/png");
+          circleCache.set(url, out);
+          resolve(out);
+        } catch (e) { resolve(""); }
+      };
+      img.onerror = function () { resolve(""); };
+      img.src = url;
+    });
+  }
+
+  function herbThumb(herbId) {
+    if (!herbId) return Promise.resolve("");
+    if (thumbCache.has(herbId)) return Promise.resolve(thumbCache.get(herbId));
+    if (thumbPending.has(herbId)) return thumbPending.get(herbId);
+    const p = kgGetRaw("/herb/" + encodeURIComponent(herbId))
+      .then(function (d) { return (d && d.image) ? d.image : ""; })
+      .catch(function () { return ""; })
+      .then(function (url) {
+        if (!url) return "";
+        return toCircleImg(url).then(function (dataUrl) { return dataUrl || url; });
+      })
+      .then(function (out) {
+        thumbCache.set(herbId, out);
+        thumbPending.delete(herbId);
+        return out;
+      });
+    thumbPending.set(herbId, p);
+    return p;
   }
 
   function kgGet(path) {
@@ -100,6 +188,14 @@
         if (fullMode) exitFull(); else enterFull();
       });
     }
+
+    const m2d = $("graphMode2d");
+    const m3d = $("graphMode3d");
+    if (m2d) m2d.addEventListener("click", function () { setMode(true); });
+    if (m3d) m3d.addEventListener("click", function () { setMode(false); });
+    window.addEventListener("resize", function () {
+      try { if (ego2d && !ego2d.isDisposed()) ego2d.resize(); } catch (e) { /* ignore */ }
+    });
     if (input) {
       input.addEventListener("keydown", function (e) {
         if (e.key === "Enter") { e.preventDefault(); doSearch(); }
@@ -225,24 +321,17 @@
     });
   }
 
-  function focusNode(id) {
-    const my = ++seq;
-    const slot = $("graphCanvas");
-    const detail = $("graphDetail");
-    if (!slot) return;
-    if (fullMode) exitFull();
-    stopEgoGraph();
-    slot.innerHTML = '<p class="muted">正在加载节点…</p>';
-
-    kgGet("/kg/nodes/" + encodeURIComponent(id) + "/neighbors").then(function (nb) {
-      if (my !== seq) return;
+  /* 收集某节点邻域（自适应展开），返回 {center, nodes, edges} */
+  function collectEgo(id, alive) {
+    return kgGet("/kg/nodes/" + encodeURIComponent(id) + "/neighbors").then(function (nb) {
+      if (alive && !alive()) return null;
       const center = nb.node || { id: id };
       if (center.id) nodeMeta.set(id, metaOf(center));
 
       const nodes = new Map([[id, 0]]);
       const edgeMap = new Map();
       const names = new Map();
-      (names.set(id, nodeMeta.get(id) ? nodeMeta.get(id).name : id), null);
+      names.set(id, nodeMeta.get(id) ? nodeMeta.get(id).name : id);
       (nb.out || []).concat(nb.in || []).forEach(function (e) {
         if (!names.has(e.peer)) names.set(e.peer, e.peer_name || e.peer);
       });
@@ -256,7 +345,7 @@
           && frontier.length > 0;
       };
       const step = function () {
-        if (my !== seq || !expandable()) return Promise.resolve();
+        if ((alive && !alive()) || !expandable()) return Promise.resolve();
         const next = [];
         const runOne = function (i) {
           if (i >= frontier.length) return Promise.resolve();
@@ -264,7 +353,7 @@
           const pid = frontier[i];
           return kgGet("/kg/nodes/" + encodeURIComponent(pid) + "/neighbors")
             .then(function (nb2) {
-              if (my !== seq) return null;
+              if (alive && !alive()) return null;
               const newOnes = [];
               (nb2.out || []).concat(nb2.in || []).forEach(function (e) {
                 if (!nodes.has(e.peer)) newOnes.push(e.peer);
@@ -284,20 +373,58 @@
       };
 
       return step().then(function () {
-        if (my !== seq) return;
+        if (alive && !alive()) return null;
         const ids = Array.from(nodes.keys());
         return ensureMeta(ids, names).then(function () {
-          if (my !== seq) return;
-          if (typeof window.ForceGraph3D === "function") {
-            drawEgo3D(center, nodes, Array.from(edgeMap.values()));
-          } else {
-            draw(center, nodes, Array.from(edgeMap.values()));
-          }
+          if (alive && !alive()) return null;
+          return { center: center, nodes: nodes, edges: Array.from(edgeMap.values()) };
         });
       });
-    }).catch(function (e) {
-      if (my === seq && slot) slot.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
     });
+  }
+
+  function focusNode(id) {
+    const my = ++seq;
+    const slot = $("graphCanvas");
+    const detail = $("graphDetail");
+    if (!slot) return;
+    currentFocusId = id;
+    if (fullMode) exitFull();
+    stopEgoGraph();
+    stopEgo2d();
+    slot.innerHTML = '<p class="muted">正在加载节点…</p>';
+    const alive = function () { return my === seq; };
+    collectEgo(id, alive).then(function (res) {
+      if (!res || !alive()) return;
+      if (mode2d && window.echarts) {
+        drawEgo2D(res.center, res.nodes, res.edges, slot, detail);
+      } else if (typeof window.ForceGraph3D === "function") {
+        drawEgo3D(res.center, res.nodes, res.edges, slot, detail);
+      } else {
+        draw(res.center, res.nodes, res.edges);
+      }
+    }).catch(function (e) {
+      if (alive() && slot) slot.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+    });
+  }
+
+  /* 2D / 3D 模式切换 */
+  function setMode(m) {
+    if (mode2d === m) return;
+    mode2d = m;
+    const b2 = $("graphMode2d");
+    const b3 = $("graphMode3d");
+    if (b2) b2.classList.toggle("active", m);
+    if (b3) b3.classList.toggle("active", !m);
+    if (fullMode) exitFull();
+    if (currentFocusId) focusNode(currentFocusId);
+  }
+
+  function stopEgo2d() {
+    if (ego2d) {
+      try { ego2d.dispose(); } catch (e) { /* ignore */ }
+      ego2d = null;
+    }
   }
 
   /* ---------- 布局：径向初始化 + 力导向松弛 ---------- */
@@ -388,7 +515,8 @@
   }
 
   /* ---------- 3D 节点名称标签（Canvas 叠加层） ---------- */
-  function attachNodeLabels(Graph, box, nodes) {
+  function attachNodeLabels(Graph, box, nodesOrFn, opts) {
+    opts = opts || {};
     const cv = document.createElement("canvas");
     cv.className = "kg-label-canvas";
     box.appendChild(cv);
@@ -420,6 +548,7 @@
         if (m && p) {
           const fov = (camera.fov || 75) * Math.PI / 180;
           const fit = (h / 2) / Math.tan(fov / 2);
+          const nodes = (typeof nodesOrFn === "function") ? nodesOrFn() : nodesOrFn;
           const items = [];
           for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
@@ -438,9 +567,18 @@
             const sr = (n.r || 4) * fit / pw;
             items.push({ n: n, sx: sx, sy: sy, d: pw, sr: sr });
           }
-          items.sort(function (a, b) {
-            return ((a.n.depth || 0) - (b.n.depth || 0)) * 1e6 + (a.d - b.d);
-          });
+          if (typeof opts.lod === "function") {
+            for (let i = items.length - 1; i >= 0; i--) {
+              if (!opts.lod(items[i].n, items[i].sr, items[i])) items.splice(i, 1);
+            }
+          }
+          if (typeof opts.priority === "function") {
+            items.sort(function (a, b) { return opts.priority(b.n, b) - opts.priority(a.n, a); });
+          } else {
+            items.sort(function (a, b) {
+              return ((a.n.depth || 0) - (b.n.depth || 0)) * 1e6 + (a.d - b.d);
+            });
+          }
 
           ctx.textBaseline = "middle";
           ctx.lineWidth = 3;
@@ -451,12 +589,13 @@
           const used = new Set();
           let drawn = 0;
 
-          for (let i = 0; i < items.length && drawn < 420; i++) {
+          const maxLabels = opts.maxLabels || 420;
+          for (let i = 0; i < items.length && drawn < maxLabels; i++) {
             const it = items[i];
             ctx.font = (it.n.depth === 0
-              ? "700 14px system-ui, 'Microsoft YaHei', PingFang SC, sans-serif"
-              : "600 11px system-ui, 'Microsoft YaHei', PingFang SC, sans-serif");
-            const raw = it.n.name || it.n.id || "";
+              ? "700 12px system-ui, 'Microsoft YaHei', PingFang SC, sans-serif"
+              : "600 10px system-ui, 'Microsoft YaHei', PingFang SC, sans-serif");
+            const raw = it.n.dispName || it.n.name || it.n.id || "";
             const txt = raw.length > 12 ? raw.slice(0, 11) + "…" : raw;
             if (!txt) continue;
             const tw = ctx.measureText(txt).width;
@@ -510,11 +649,380 @@
     requestAnimationFrame(frame);
   }
 
-  /* ---------- 3D 节点详情图（与全景图同款渲染） ---------- */
-  function drawEgo3D(center, nodes, edges) {
-    const slot = $("graphCanvas");
+  /* 力导向稳定后冻结为静态布局：不拖拽时图不再动，拖拽仍可挪节点 */
+  function scheduleFreeze(chart, option) {
+    if (!chart || !option) return;
+    clearTimeout(chart.__freezeTimer);
+    let last = null;
+    let stable = 0;
+    const started = Date.now();
+
+    const readPos = function () {
+      try {
+        const data = chart.getModel().getSeriesByIndex(0).getData();
+        const n = data.count();
+        const arr = [];
+        for (let i = 0; i < n; i++) {
+          const el = data.getItemGraphicEl(i);
+          arr.push(el && el.x !== undefined ? [el.x, el.y] : null);
+        }
+        return arr;
+      } catch (e) { return null; }
+    };
+
+    const freeze = function (pos) {
+      try {
+        const items = option.series[0].data;
+        for (let i = 0; i < pos.length && i < items.length; i++) {
+          if (pos[i] && items[i]) { items[i].x = pos[i][0]; items[i].y = pos[i][1]; }
+        }
+        option.series[0].layout = "none";
+        chart.setOption({ series: option.series });
+      } catch (e) { /* ignore */ }
+    };
+
+    const tick = function () {
+      try {
+        if (!chart || chart.isDisposed()) return;
+        const now = readPos();
+        if (!now) return;
+        let maxD = 0;
+        if (last) {
+          for (let i = 0; i < now.length && i < last.length; i++) {
+            const a = now[i], b = last[i];
+            if (!a || !b) continue;
+            const d = Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+            if (d > maxD) maxD = d;
+          }
+          if (maxD < 0.3) stable += 1; else stable = 0;
+          if (stable >= 4 || Date.now() - started > 12000) {
+            freeze(now);
+            return;
+          }
+        }
+        last = now;
+        chart.__freezeTimer = setTimeout(tick, 220);
+      } catch (e) { /* ignore */ }
+    };
+
+    chart.__freezeTimer = setTimeout(tick, 300);
+  }
+
+  /* 2D 悬停：只有节点触发；悬停时高亮邻域 + 只在相邻边上显示谓词，边本身不响应 */
+  function attachHover2D(chart, getOption, box) {
+    let hoverId = null;
+    let wheelAt = 0;
+    let clearTimer = null;
+
+    if (box) {
+      box.addEventListener("wheel", function () { wheelAt = Date.now(); }, { passive: true });
+    }
+
+    const apply = function (id) {
+      const option = getOption();
+      if (!option || !option.series || !option.series[0]) return;
+      const s = option.series[0];
+      const nodes = s.data || [];
+      const links = s.links || [];
+      hoverId = id;
+
+      let lit = null;
+      if (id) {
+        lit = Object.create(null);
+        lit[id] = 1;
+        for (let i = 0; i < links.length; i++) {
+          const l = links[i];
+          if (l.source === id) lit[l.target] = 1;
+          else if (l.target === id) lit[l.source] = 1;
+        }
+      }
+
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (!n.itemStyle) n.itemStyle = {};
+        if (!n.label) n.label = {};
+        if (n.__baseOp === undefined) {
+          n.__baseOp = (n.itemStyle.opacity === undefined ? 1 : n.itemStyle.opacity);
+        }
+        if (n.__baseLabelColor === undefined) n.__baseLabelColor = n.label.color || "#3a3a3a";
+        if (!id) {
+          n.itemStyle.opacity = n.__baseOp;
+          n.label.color = n.__baseLabelColor;
+        } else if (lit[n.id]) {
+          n.itemStyle.opacity = 1;
+          n.label.color = "#1a1a1a";
+        } else {
+          n.itemStyle.opacity = 0.28;
+          n.label.color = "rgba(60,60,60,0.28)";
+        }
+      }
+
+      for (let i = 0; i < links.length; i++) {
+        const l = links[i];
+        if (!l.lineStyle) l.lineStyle = {};
+        if (!l.__baseLine) {
+          l.__baseLine = {
+            opacity: (l.lineStyle.opacity === undefined ? 0.4 : l.lineStyle.opacity),
+            width: (l.lineStyle.width === undefined ? 1 : l.lineStyle.width),
+            color: l.lineStyle.color,
+          };
+        }
+        const adj = id && (l.source === id || l.target === id);
+        if (!id) {
+          l.lineStyle.opacity = l.__baseLine.opacity;
+          l.lineStyle.width = l.__baseLine.width;
+          l.lineStyle.color = l.__baseLine.color;
+          l.label = { show: false };
+        } else if (adj) {
+          l.lineStyle.opacity = 0.95;
+          l.lineStyle.width = Math.max(1.5, l.__baseLine.width) + 0.6;
+          l.lineStyle.color = l.predColor || l.__baseLine.color || "#9db7d3";
+          l.label = { show: false };
+        } else {
+          l.lineStyle.opacity = 0.05;
+          l.lineStyle.width = l.__baseLine.width;
+          l.lineStyle.color = l.__baseLine.color;
+          l.label = { show: false };
+        }
+      }
+
+      chart.setOption({ series: [{ data: nodes, links: links }] });
+    };
+
+    chart.on("mouseover", function (p) {
+      if (!p || p.dataType !== "node") return;
+      if (Date.now() - wheelAt < 280) return;       // 滚轮缩放中不触发高亮
+      if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+      if (p.data && p.data.id !== undefined) apply(p.data.id);
+    });
+    chart.on("mouseout", function (p) {
+      if (!p || p.dataType !== "node") return;
+      if (clearTimer) clearTimeout(clearTimer);
+      clearTimer = setTimeout(function () { clearTimer = null; apply(null); }, 60);
+    });
+    chart.on("globalout", function () {
+      if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
+      if (hoverId !== null) apply(null);
+    });
+
+    /* 选项重建（筛选改变）后，清空悬停状态 */
+    return function resetHover() { hoverId = null; };
+  }
+
+  /* ---------- 2D 浅色关系图（ECharts，默认） ---------- */
+  function drawEgo2D(center, nodes, edges, targetSlot, targetDetail) {
+    const slot = targetSlot || $("graphCanvas");
     if (!slot) return;
     stopEgoGraph();
+    stopEgo2d();
+
+    const cid = center.id;
+    const list = [];
+    nodes.forEach(function (depth, nid) {
+      const meta = nodeMeta.get(nid) || { type: "", name: nid };
+      list.push({ id: nid, name: meta.name || nid, type: meta.type || "", depth: depth });
+    });
+
+    /* 药材取实拍图；植物用其药材的图；其余用色块（与图例同色） */
+    const imgMap = new Map();
+    const typeOf = new Map(list.map(function (n) { return [n.id, n.type]; }));
+    const herbOfPlant = function (pid) {
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        if (e.predicate !== "FROM_PLANT") continue;
+        const other = e.from === pid ? e.to : (e.to === pid ? e.from : null);
+        if (other && typeOf.get(other) === "herb") return other;
+      }
+      return "";
+    };
+    const waits = [];
+    list.forEach(function (n) {
+      let hid = "";
+      if (n.type === "herb") hid = n.id;
+      else if (n.type === "plant") hid = herbOfPlant(n.id);
+      if (!hid) return;
+      waits.push(herbThumb(hid).then(function (url) {
+        if (url) imgMap.set(n.id, url);
+      }));
+    });
+
+    Promise.all(waits).then(render);
+
+    function render() {
+      if (!window.echarts) return;
+      slot.innerHTML = "";
+      const box = document.createElement("div");
+      box.className = "kg-2d";
+      slot.appendChild(box);
+      const chart = window.echarts.init(box, null, { renderer: "canvas" });
+      ego2d = chart;
+
+      const cats = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
+      const data = list.map(function (n) {
+        const color = FULL_COLOR[n.type] || "#8fa3b8";
+        const img = imgMap.get(n.id);
+        const base = n.depth === 0 ? 34 : (n.depth === 1 ? 22 : 14);
+        return {
+          id: n.id,
+          name: n.name,
+          symbol: img ? ("image://" + img) : "circle",
+          symbolSize: img ? base + 8 : (n.depth === 0 ? 26 : (n.depth === 1 ? 18 : 13)),
+          itemStyle: img ? { borderColor: "#fff", borderWidth: 2 } : {
+            color: color, borderColor: "#fff", borderWidth: 2,
+            shadowBlur: 6, shadowColor: "rgba(0,0,0,0.15)",
+          },
+          label: {
+            show: true, position: "bottom",
+            fontSize: n.depth === 0 ? 12 : 10,
+            fontWeight: n.depth === 0 ? "bold" : "normal",
+            color: "#3a3a3a",
+          },
+          category: cats.indexOf(n.type),
+          _type: n.type,
+        };
+      });
+
+      const links = edges.map(function (e) {
+        return {
+          source: e.from,
+          target: e.to,
+          value: PRED_LABEL[e.predicate] || e.predicate,
+          predColor: PRED_COLOR[e.predicate] || "#9db7d3",
+        };
+      });
+      const showEdgeLabel = links.length <= 40;
+
+      const option = {
+        backgroundColor: "#f7f4ee",
+        tooltip: {
+          confine: true,
+          backgroundColor: "rgba(255,255,255,0.96)",
+          borderColor: "#e2d8cc",
+          textStyle: { color: "#444", fontSize: 13 },
+          formatter: function (p) {
+            if (p.dataType === "node") {
+              const m = TYPE_META[p.data._type] || { label: p.data._type };
+              return "<b>" + esc(p.data.name) + "</b> · " + esc(m.label);
+            }
+            if (p.dataType === "edge") return esc(p.data.value || "");
+            return "";
+          },
+        },
+        series: [{
+          type: "graph",
+          layout: "force",
+          roam: true,
+          draggable: true,
+          categories: cats.map(function (t) { return { name: (TYPE_META[t] || { label: t }).label }; }),
+          data: data,
+          links: links,
+          zoom: 1.15,
+          force: { repulsion: 420, edgeLength: [110, 180], gravity: 0.05, layoutAnimation: false },
+          lineStyle: { color: "#9db7d3", width: 1.2, curveness: 0.14, opacity: 0.8 },
+          emphasis: { focus: "none", scale: false },
+          labelLayout: { hideOverlap: true },
+          edgeSymbol: ["none", "arrow"],
+          edgeSymbolSize: [4, 7],
+          edgeLabel: { show: false },
+        }],
+      };
+      chart.setOption(option);
+      scheduleFreeze(chart, option);
+      attachHover2D(chart, function () { return option; }, box);
+
+      chart.on("click", function (p) {
+        if (p.dataType !== "node") return;
+        showFloatCard(p.data.id, p.data.name, p.data._type, slot);
+      });
+      chart.on("dblclick", function (p) {
+        if (p.dataType !== "node") return;
+        focusNode(p.data.id);
+      });
+
+      const detail = (targetDetail === undefined) ? $("graphDetail") : targetDetail;
+      if (detail) {
+        const meta = nodeMeta.get(cid) || {};
+        const m = TYPE_META[meta.type] || { label: "节点" };
+        detail.textContent = "当前节点：" + (meta.name || cid) + "（" + m.label + "）· 共 " +
+          nodes.size + " 个节点 / " + edges.length +
+          " 条关系 · 点击节点查看详情 · 双击以它为中心 · 滚轮缩放 · 拖拽平移";
+      }
+    }
+  }
+
+  /* 2D 图：点击节点弹出浮动信息卡 */
+  function showFloatCard(id, name, type, slot) {
+    if (!slot) return;
+    const old = slot.querySelector(".kg-float-card");
+    if (old) old.remove();
+
+    const card = document.createElement("div");
+    card.className = "kg-float-card";
+    const label = (TYPE_META[type] || {}).label || type || "节点";
+    card.innerHTML =
+      '<button type="button" class="kg-float-close" title="关闭">×</button>' +
+      '<div class="kg-float-body">' +
+      '<div class="kg-float-head"><span class="kg-float-name">' + esc(name) + "</span>" +
+      '<span class="kg-float-type">' + esc(label) + "</span></div>" +
+      '<div class="kg-float-sub">加载中…</div></div>';
+    slot.appendChild(card);
+
+    const body = card.querySelector(".kg-float-body");
+    const row = function (k, v) {
+      return '<div class="kg-float-row"><b>' + esc(k) + "</b><span>" + esc(v) + "</span></div>";
+    };
+
+    card.addEventListener("click", function (ev) {
+      if (!ev.target.closest) return;
+      if (ev.target.closest(".kg-float-close")) { card.remove(); return; }
+      const more = ev.target.closest(".kg-float-more");
+      if (!more) return;
+      const kind = more.dataset.open;
+      if (kind === "herb" && typeof window.openHerb === "function") window.openHerb(id);
+      else if (kind === "formula" && typeof window.openFormula === "function") window.openFormula(id);
+      card.remove();
+    });
+
+    if (type === "herb") {
+      kgGetRaw("/herb/" + encodeURIComponent(id)).then(function (d) {
+        const rows = [];
+        if (d.nature) rows.push(row("性味", d.nature));
+        if (d.meridian && d.meridian.length) rows.push(row("归经", d.meridian.join("、")));
+        if (d.effects && d.effects.length) rows.push(row("功效", d.effects.slice(0, 6).join("、")));
+        if (d.indications && d.indications.length) rows.push(row("主治", d.indications.slice(0, 6).join("、")));
+        body.innerHTML =
+          (d.image ? '<div class="kg-float-pic"><img src="' + esc(d.image) + '" alt=""></div>' : "") +
+          '<div class="kg-float-head"><span class="kg-float-name">' + esc(d.name) + "</span>" +
+          '<span class="kg-float-type">' + esc(label) + "</span></div>" +
+          '<div class="kg-float-sub">' + esc(d.latin_name || "") +
+          (d.plant ? " · 基原：" + esc(d.plant) : "") + "</div>" +
+          '<div class="kg-float-rows">' + rows.join("") + "</div>" +
+          '<button type="button" class="kg-float-more" data-open="herb">查看完整知识卡片</button>';
+      }).catch(function () { /* 保留占位 */ });
+    } else if (type === "formula") {
+      kgGetRaw("/formula/" + encodeURIComponent(id)).then(function (f) {
+        const comp = (f.herb_list || []).map(function (x) { return x.name; }).join("、");
+        const rows = [];
+        if (comp) rows.push(row("组成", comp));
+        if (f.indications) rows.push(row("主治", f.indications));
+        body.innerHTML =
+          '<div class="kg-float-head"><span class="kg-float-name">' + esc(f.name) + "</span>" +
+          '<span class="kg-float-type">' + esc(label) + "</span></div>" +
+          '<div class="kg-float-sub">' + esc(f.source || "") + "</div>" +
+          '<div class="kg-float-rows">' + rows.join("") + "</div>" +
+          '<button type="button" class="kg-float-more" data-open="formula">查看完整知识卡片</button>';
+      }).catch(function () { /* 保留占位 */ });
+    } else {
+      const sub = body.querySelector(".kg-float-sub");
+      if (sub) sub.textContent = "该类型节点暂无卡片详情";
+    }
+  }
+
+  /* ---------- 3D 节点详情图（与全景图同款渲染） ---------- */
+  function drawEgo3D(center, nodes, edges, targetSlot, targetDetail, key) {
+    const slot = targetSlot || $("graphCanvas");
+    if (!slot) return;
+    if (key === "card") stopCardGraph(); else stopEgoGraph();
 
     const cid = center.id;
 
@@ -552,7 +1060,7 @@
     Graph
       .backgroundColor("#07131f")
       .width(box.clientWidth || 1100)
-      .height(620)
+      .height(box.clientHeight || 620)
       .graphData({ nodes: gNodes, links: links })
       .nodeId("id")
       .nodeLabel(function (n) {
@@ -572,11 +1080,13 @@
       })
       .linkOpacity(0.5)
       .linkWidth(function (l) { return deepOf(l) ? 0.3 : 0.7; })
-      .linkLabel(function (l) { return PRED_LABEL[l.predicate] || l.predicate; })
       .d3VelocityDecay(0.35)
       .warmupTicks(10)
       .cooldownTicks(120)
-      .onNodeClick(function (n) { focusNode(n.id); })
+      .onNodeClick(function (n) {
+        if (key === "card") renderCardGraph(slot, n.id);
+        else focusNode(n.id);
+      })
       .onEngineStop(function () { fitEgoCamera(); });
 
     const fitEgoCamera = function () {
@@ -606,10 +1116,11 @@
       Graph.d3Force("link").distance(30);
     } catch (e) { /* ignore */ }
 
-    egoGraph = Graph;
+    if (key === "card") cardGraph = Graph;
+    else egoGraph = Graph;
     attachNodeLabels(Graph, box, gNodes);
 
-    const detail = $("graphDetail");
+    const detail = (targetDetail === undefined) ? $("graphDetail") : targetDetail;
     if (detail) {
       const meta = nodeMeta.get(cid) || {};
       const m = TYPE_META[meta.type] || { label: "节点" };
@@ -827,6 +1338,8 @@
   let fullMode = false;
   let full = null;
   let egoGraph = null;
+  let cardGraph = null;
+  let cardSeq = 0;
 
   function stopEgoGraph() {
     if (egoGraph) {
@@ -834,6 +1347,33 @@
       if (egoGraph.__stopLabels) { try { egoGraph.__stopLabels(); } catch (e) { /* ignore */ } }
       egoGraph = null;
     }
+  }
+
+  function stopCardGraph() {
+    if (cardGraph) {
+      try { cardGraph.pauseAnimation(); } catch (e) { /* ignore */ }
+      if (cardGraph.__stopLabels) { try { cardGraph.__stopLabels(); } catch (e) { /* ignore */ } }
+      cardGraph = null;
+    }
+  }
+
+  /* 在指定容器中渲染某节点的 3D 关系图（知识卡片页右侧用） */
+  function renderCardGraph(el, nodeId) {
+    if (!el) return;
+    const my = ++cardSeq;
+    stopCardGraph();
+    if (typeof window.ForceGraph3D !== "function") {
+      el.innerHTML = '<p class="muted">3D 图谱组件未加载</p>';
+      return;
+    }
+    el.innerHTML = '<p class="muted">正在加载知识图谱…</p>';
+    const alive = function () { return my === cardSeq; };
+    collectEgo(nodeId, alive).then(function (res) {
+      if (!res || !alive()) return;
+      drawEgo3D(res.center, res.nodes, res.edges, el, null, "card");
+    }).catch(function (e) {
+      if (alive()) el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+    });
   }
 
   function exitFull() {
@@ -844,6 +1384,8 @@
     }
     full = null;
     stopEgoGraph();
+    stopEgo2d();
+    stopFull2d();
     const slot = $("graphCanvas");
     if (slot) slot.innerHTML = '<p class="muted">在上方搜索节点，或点击示例。</p>';
   }
@@ -1010,17 +1552,28 @@
     }
   }
 
+  function stopFull2d() {
+    if (full2d) {
+      try { full2d.dispose(); } catch (e) { /* ignore */ }
+      full2d = null;
+    }
+  }
+
   function enterFull() {
     const slot = $("graphCanvas");
     if (!slot) return;
     stopEgoGraph();
+    stopEgo2d();
+    stopFull2d();
     fullMode = true;
     slot.innerHTML = '<p class="muted">正在加载全库图谱…</p>';
 
     Promise.all([fetchAllPaged("/kg/nodes"), fetchAllPaged("/kg/triples")])
       .then(function (res) {
         if (!fullMode) return;
-        if (typeof window.ForceGraph3D === "function") {
+        if (mode2d && window.echarts) {
+          enterFullEcharts(slot, res[0], res[1]);
+        } else if (typeof window.ForceGraph3D === "function") {
           enterFull3D(slot, res[0], res[1]);
         } else {
           enterFull2D(slot, res[0], res[1]);
@@ -1032,35 +1585,423 @@
       });
   }
 
-  /* 3D 全库图：three.js + 3d-force-graph（本地 vendor 文件） */
-  function enterFull3D(slot, nodes, edges) {
+  /* ---------- 全库 2D 图（ECharts 浅色，核心骨架） ---------- */
+  function enterFullEcharts(slot, nodes, edges) {
+    const ALL_TYPES = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
+    const CORE_TYPES = ["herb", "formula"];
+
     const ids = new Set();
     nodes.forEach(function (n) { ids.add(n.id); });
 
     const deg = {};
-    const links = [];
+    const allEdges = [];
     edges.forEach(function (e) {
       if (!ids.has(e.subject) || !ids.has(e.object)) return;
-      links.push({ source: e.subject, target: e.object, predicate: e.predicate });
+      allEdges.push({ source: e.subject, target: e.object, predicate: e.predicate });
       deg[e.subject] = (deg[e.subject] || 0) + 1;
       deg[e.object] = (deg[e.object] || 0) + 1;
     });
 
-    let hiddenIsolated = 0;
-    const gNodes = [];
+    const typeCount = {};
+    const master = [];
+    const masterById = new Map();
     nodes.forEach(function (n) {
-      if (!deg[n.id]) { hiddenIsolated += 1; return; }
+      typeCount[n.type] = (typeCount[n.type] || 0) + 1;
+      if (!deg[n.id]) return;
       const meta = nodeMeta.get(n.id) || {};
-      const val = 1.2 + Math.min(4.5, deg[n.id] * 0.12);
-      gNodes.push({
+      const nm = meta.name || n.name || n.id;
+      const obj = {
         id: n.id,
-        name: meta.name || n.name || n.id,
+        name: nm,
+        baseName: nm,
+        dispName: nm,
+        type: n.type,
+        deg: deg[n.id],
+      };
+      master.push(obj);
+      masterById.set(n.id, obj);
+    });
+
+    /* 核心度：药材↔方剂 的 CONTAINS 关联数（用来筛出“核心骨架”） */
+    const coreDeg = Object.create(null);
+    allEdges.forEach(function (e) {
+      if (e.predicate !== "CONTAINS") return;
+      const a = masterById.get(e.source);
+      const b = masterById.get(e.target);
+      if (!a || !b) return;
+      if ((a.type === "herb" && b.type === "formula") || (a.type === "formula" && b.type === "herb")) {
+        coreDeg[e.source] = (coreDeg[e.source] || 0) + 1;
+        coreDeg[e.target] = (coreDeg[e.target] || 0) + 1;
+      }
+    });
+
+    const CORE_MIN = 8;
+
+    const state = {
+      types: new Set(CORE_TYPES),
+      collapse: true,
+      expanded: new Set(),
+      threshold: CORE_MIN,
+      rendered: [],
+      renderedLinks: [],
+      hiddenLeafCount: 0,
+      hiddenIso: 0,
+      hubDeg: 0,
+    };
+
+    slot.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "kg-2d kg-2d-full";
+    slot.appendChild(box);
+
+    const chart = window.echarts.init(box, null, { renderer: "canvas" });
+    full2d = chart;
+
+    /* ECharts 初始化会清空容器，工具条要在它之后追加 */
+    const bar = document.createElement("div");
+    bar.className = "kg-filter-bar kg-filter-bar-light";
+    box.appendChild(bar);
+
+    const cats = ALL_TYPES;
+
+    /* 植物 → 任一药材（用于给植物节点取缩略图） */
+    const plantHerb = Object.create(null);
+    allEdges.forEach(function (e) {
+      if (e.predicate !== "FROM_PLANT") return;
+      const a = masterById.get(e.source);
+      const b = masterById.get(e.target);
+      if (!a || !b) return;
+      if (a.type === "herb" && b.type === "plant" && !plantHerb[b.id]) plantHerb[b.id] = a.id;
+      else if (b.type === "herb" && a.type === "plant" && !plantHerb[a.id]) plantHerb[a.id] = b.id;
+    });
+    let viewSeq = 0;
+
+    let curOption = null;
+    const resetHover2D = attachHover2D(chart, function () { return curOption; }, box);
+
+    function buildView() {
+      const cand = new Set();
+      master.forEach(function (n) {
+        if (!state.types.has(n.type)) return;
+        if (state.threshold > 0 &&
+            (n.type === "herb" || n.type === "formula") &&
+            (coreDeg[n.id] || 0) < state.threshold) return;
+        cand.add(n.id);
+      });
+
+      const actLinks = [];
+      const actDeg = new Map();
+      const adj = new Map();
+      allEdges.forEach(function (e) {
+        if (!cand.has(e.source) || !cand.has(e.target)) return;
+        actLinks.push(e);
+        actDeg.set(e.source, (actDeg.get(e.source) || 0) + 1);
+        actDeg.set(e.target, (actDeg.get(e.target) || 0) + 1);
+        if (!adj.has(e.source)) adj.set(e.source, []);
+        if (!adj.has(e.target)) adj.set(e.target, []);
+        adj.get(e.source).push(e.target);
+        adj.get(e.target).push(e.source);
+      });
+
+      const hiddenLeaf = new Set();
+      const parentHidden = new Map();
+      if (state.collapse) {
+        actDeg.forEach(function (d, id) {
+          if (d !== 1) return;
+          const nb = adj.get(id);
+          if (!nb || nb.length !== 1) return;
+          const p = nb[0];
+          if ((actDeg.get(p) || 0) <= 1) return;
+          if (state.expanded.has(p)) return;
+          hiddenLeaf.add(id);
+          parentHidden.set(p, (parentHidden.get(p) || 0) + 1);
+        });
+      }
+
+      const rendered = [];
+      const renderedIds = new Set();
+      let hiddenIso = 0;
+      master.forEach(function (n) {
+        if (!cand.has(n.id)) return;
+        if ((actDeg.get(n.id) || 0) === 0) { hiddenIso += 1; return; }
+        if (hiddenLeaf.has(n.id)) return;
+        const hc = parentHidden.get(n.id) || 0;
+        n._collapsed = hc;
+        n.dispName = hc ? n.baseName + " +" + hc : n.baseName;
+        rendered.push(n);
+        renderedIds.add(n.id);
+      });
+
+      const renderedLinks = [];
+      actLinks.forEach(function (e) {
+        if (renderedIds.has(e.source) && renderedIds.has(e.target)) {
+          renderedLinks.push({ source: e.source, target: e.target, predicate: e.predicate });
+        }
+      });
+
+      state.rendered = rendered;
+      state.renderedLinks = renderedLinks;
+      state.hiddenLeafCount = hiddenLeaf.size;
+      state.hiddenIso = hiddenIso;
+
+      const my = ++viewSeq;
+      const needThumb = rendered.filter(function (n) {
+        return (n.type === "herb" || n.type === "plant") && n.thumb === undefined;
+      });
+      Promise.all(needThumb.map(function (n) {
+        const hid = n.type === "herb" ? n.id : (plantHerb[n.id] || "");
+        return herbThumb(hid).then(function (url) { n.thumb = url || ""; });
+      })).then(function () {
+        if (my !== viewSeq) return;
+        paint();
+      });
+
+      function paint() {
+        const degList = rendered.map(function (n) { return n.deg || 0; })
+          .sort(function (a, b) { return b - a; });
+        state.hubDeg = degList.length ? degList[Math.min(40, degList.length - 1)] : 0;
+
+        const hubDeg = state.hubDeg;
+        const data = rendered.map(function (n) {
+          const color = FULL_COLOR[n.type] || "#8fa3b8";
+          const isCore = n.type === "herb" || n.type === "formula";
+          const thumb = n.thumb || "";
+          return {
+            id: n.id,
+            name: n.dispName || n.name,
+            symbol: thumb ? ("image://" + thumb) : "circle",
+            symbolSize: thumb
+              ? (isCore ? Math.max(14, Math.min(22, 11 + (n.deg || 0) * 0.22)) : 12)
+              : (isCore ? Math.max(7, Math.min(22, 5 + (n.deg || 0) * 0.35))
+                : Math.max(5, Math.min(12, 4 + (n.deg || 0) * 0.2))),
+            itemStyle: { color: color, borderColor: "#fff", borderWidth: 1.5 },
+            label: {
+              show: (n.deg || 0) >= hubDeg,
+              position: "bottom",
+              fontSize: 10,
+              color: "#3a3a3a",
+            },
+            category: cats.indexOf(n.type),
+            _type: n.type,
+          };
+        });
+
+        const links = renderedLinks.map(function (e) {
+          return {
+            source: e.source,
+            target: e.target,
+            value: PRED_LABEL[e.predicate] || e.predicate,
+            predColor: PRED_COLOR[e.predicate] || "#9db7d3",
+            lineStyle: { color: "#b9c7d8", opacity: 0.3, width: 0.7 },
+          };
+        });
+
+        const option = {
+          backgroundColor: "#f7f4ee",
+          tooltip: {
+            confine: true,
+            backgroundColor: "rgba(255,255,255,0.96)",
+            borderColor: "#e2d8cc",
+            textStyle: { color: "#444", fontSize: 13 },
+            formatter: function (p) {
+              if (p.dataType === "node") {
+                const m = TYPE_META[p.data._type] || { label: p.data._type };
+                return "<b>" + esc(p.data.name) + "</b> · " + esc(m.label);
+              }
+              return "";
+            },
+          },
+          series: [{
+            type: "graph",
+            layout: "force",
+            roam: true,
+            draggable: true,
+            zoom: 1,
+            categories: cats.map(function (t) { return { name: (TYPE_META[t] || { label: t }).label }; }),
+            data: data,
+            links: links,
+            force: { repulsion: 1200, edgeLength: [140, 260], gravity: 0.04, friction: 0.6, layoutAnimation: false },
+            lineStyle: { width: 0.7, curveness: 0, opacity: 0.3 },
+            emphasis: { focus: "none", scale: false },
+            labelLayout: { hideOverlap: true },
+            edgeSymbol: ["none", "none"],
+            edgeSymbolSize: [3, 6],
+            edgeLabel: { show: false },
+          }],
+        };
+        chart.setOption(option, true);
+        scheduleFreeze(chart, option);
+        curOption = option;
+        resetHover2D();
+
+        const detail = $("graphDetail");
+        if (detail) {
+          detail.textContent = "全库 2D 图谱：显示 " + rendered.length + " 个节点 / " +
+            renderedLinks.length + " 条关系" +
+            (state.threshold ? "（核心：药材/方剂 CONTAINS ≥ " + state.threshold + "）" : "") +
+            (state.hiddenLeafCount ? "（已折叠 " + state.hiddenLeafCount + " 个叶子节点）" : "") +
+            (state.hiddenIso ? "（隐藏 " + state.hiddenIso + " 个孤立节点）" : "") +
+            " · 点击节点查看详情 · 双击以它为中心";
+        }
+      }
+    }
+
+    function renderBar() {
+      let h = "";
+      ALL_TYPES.forEach(function (t) {
+        const m = TYPE_META[t] || { label: t, color: "#999" };
+        h += '<button type="button" class="kg-filter-chip"' +
+          (state.types.has(t) ? ' data-on="1"' : "") +
+          ' data-type="' + t + '"><i style="background:' + m.color + '"></i>' +
+          esc(m.label) + "<em>" + (typeCount[t] || 0) + "</em></button>";
+      });
+      h += '<span class="kg-filter-sep"></span>' +
+        '<button type="button" class="kg-filter-btn" data-act="all">全部显示</button>' +
+        '<button type="button" class="kg-filter-btn" data-act="core">核心视图</button>' +
+        '<label class="kg-filter-toggle"><input type="checkbox"' +
+        (state.collapse ? " checked" : "") + "> 折叠叶子</label>";
+      bar.innerHTML = h;
+    }
+
+    bar.addEventListener("click", function (ev) {
+      const chip = ev.target.closest ? ev.target.closest(".kg-filter-chip") : null;
+      if (chip) {
+        const t = chip.dataset.type;
+        if (state.types.has(t)) state.types.delete(t); else state.types.add(t);
+        renderBar();
+        buildView();
+        return;
+      }
+      const btn = ev.target.closest ? ev.target.closest(".kg-filter-btn") : null;
+      if (!btn) return;
+      if (btn.dataset.act === "core") {
+        state.types = new Set(CORE_TYPES);
+        state.collapse = true;
+        state.threshold = CORE_MIN;
+      } else {
+        ALL_TYPES.forEach(function (t) { state.types.add(t); });
+        state.collapse = false;
+        state.threshold = 0;
+      }
+      state.expanded.clear();
+      renderBar();
+      buildView();
+    });
+    bar.addEventListener("change", function (ev) {
+      if (ev.target && ev.target.type === "checkbox") {
+        state.collapse = ev.target.checked;
+        state.expanded.clear();
+        buildView();
+      }
+    });
+
+    chart.on("click", function (p) {
+      if (p.dataType !== "node") return;
+      showFloatCard(p.data.id, p.data.name, p.data._type, slot);
+    });
+    chart.on("dblclick", function (p) {
+      if (p.dataType !== "node") return;
+      if (p.data.id) { exitFull(); focusNode(p.data.id); }
+    });
+
+    renderBar();
+    buildView();
+  }
+
+  /* 3D 全库图：three.js + 3d-force-graph（本地 vendor 文件） */
+  /* ---------- 全库 3D 图谱：类型筛选 + 叶子折叠 + 悬停高亮 ---------- */
+  function enterFull3D(slot, nodes, edges) {
+    const ALL_TYPES = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
+    const CORE_TYPES = ["herb", "formula"];
+
+    const ids = new Set();
+    nodes.forEach(function (n) { ids.add(n.id); });
+
+    const deg = {};
+    const allEdges = [];
+    edges.forEach(function (e) {
+      if (!ids.has(e.subject) || !ids.has(e.object)) return;
+      allEdges.push({ source: e.subject, target: e.object, predicate: e.predicate });
+      deg[e.subject] = (deg[e.subject] || 0) + 1;
+      deg[e.object] = (deg[e.object] || 0) + 1;
+    });
+
+    const typeCount = {};
+    const master = [];
+    const masterById = new Map();
+    nodes.forEach(function (n) {
+      typeCount[n.type] = (typeCount[n.type] || 0) + 1;
+      if (!deg[n.id]) return;              // 没有任何连线的节点不显示
+      const meta = nodeMeta.get(n.id) || {};
+      const nm = meta.name || n.name || n.id;
+      const val = 1.2 + Math.min(4.5, deg[n.id] * 0.12);
+      const obj = {
+        id: n.id,
+        name: nm,
+        baseName: nm,
+        dispName: nm,
         type: n.type,
         deg: deg[n.id],
         val: val,
         r: Math.cbrt(val) * 4,
-      });
+      };
+      master.push(obj);
+      masterById.set(n.id, obj);
     });
+
+    /* 全量邻接（给节点信息面板用），此时 allEdges 的 source/target 还是 id */
+    const fullAdj = new Map();
+    allEdges.forEach(function (e) {
+      if (!fullAdj.has(e.source)) fullAdj.set(e.source, []);
+      if (!fullAdj.has(e.target)) fullAdj.set(e.target, []);
+      fullAdj.get(e.source).push({ peer: e.target, predicate: e.predicate });
+      fullAdj.get(e.target).push({ peer: e.source, predicate: e.predicate });
+    });
+
+    /* 核心度：药材↔方剂 的 CONTAINS 关联数（用来筛出“核心骨架”） */
+    const coreDeg = Object.create(null);
+    allEdges.forEach(function (e) {
+      if (e.predicate !== "CONTAINS") return;
+      const a = masterById.get(e.source);
+      const b = masterById.get(e.target);
+      if (!a || !b) return;
+      if ((a.type === "herb" && b.type === "formula") || (a.type === "formula" && b.type === "herb")) {
+        coreDeg[e.source] = (coreDeg[e.source] || 0) + 1;
+        coreDeg[e.target] = (coreDeg[e.target] || 0) + 1;
+      }
+    });
+
+    const CORE_MIN = 8;
+
+    const state = {
+      types: new Set(CORE_TYPES),
+      collapse: true,
+      expanded: new Set(),
+      threshold: CORE_MIN,
+      hovered: null,
+      selected: null,
+      query: "",
+      lastClick: null,
+      hubDeg: 0,
+      rendered: [],
+      renderedLinks: [],
+      adj: new Map(),
+      hiddenLeaves: new Set(),
+      hiddenLeafCount: 0,
+      hiddenIso: 0,
+    };
+
+    /* 布局缓存：上次位置直接沿用，避免每次进入都重新随机 */
+    try {
+      const raw = localStorage.getItem(LAYOUT_KEY);
+      if (raw) {
+        const cache = JSON.parse(raw) || {};
+        master.forEach(function (n) {
+          const p = cache[n.id];
+          if (p && p.length === 3) { n.x = p[0]; n.y = p[1]; n.z = p[2]; }
+        });
+      }
+    } catch (e) { /* ignore */ }
 
     slot.innerHTML = "";
     const box = document.createElement("div");
@@ -1068,71 +2009,427 @@
     slot.appendChild(box);
 
     const Graph = window.ForceGraph3D()(box);
+
+    /* 注意：3d-force-graph 初始化时会清空容器，工具条要放在它之后 */
+    const bar = document.createElement("div");
+    bar.className = "kg-filter-bar";
+    box.appendChild(bar);
+
     Graph
       .backgroundColor("#07131f")
       .width(box.clientWidth || 1100)
-      .height(620)
-      .graphData({ nodes: gNodes, links: links })
+      .height(box.clientHeight || 620)
       .nodeId("id")
       .nodeLabel(function (n) {
         const m = TYPE_META[n.type] || { label: n.type };
-        return "<b>" + esc(n.name) + "</b> · " + esc(m.label);
+        let extra = "";
+        if (n._collapsed) extra = " · 已折叠 " + n._collapsed + " 个关联节点，点击展开";
+        return "<b>" + esc(n.dispName || n.name) + "</b> · " + esc(m.label) + extra;
       })
       .nodeVal(function (n) { return n.val; })
       .nodeColor(function (n) { return FULL_COLOR[n.type] || "#8fa3b8"; })
       .nodeOpacity(0.92)
-      .nodeResolution(6)
-      .linkColor(function () { return "rgba(120,170,220,0.30)"; })
-      .linkOpacity(0.25)
-      .linkWidth(0.35)
+      .nodeResolution(5)
+      .linkColor(function (l) { return PRED_COLOR[l.predicate] || "rgba(120,170,220,0.30)"; })
+      .linkOpacity(0.1)
+      .linkWidth(0.25)
       .d3VelocityDecay(0.35)
       .warmupTicks(20)
       .cooldownTicks(80)
-      .onEngineStop(function () {
-        try {
-          // 用度数>2 的核心节点算出中心与半径，直接把相机放到合适距离
-          let sx = 0, sy = 0, sz = 0, cnt = 0;
-          gNodes.forEach(function (n) {
-            if ((n.deg || 0) > 2) { sx += n.x || 0; sy += n.y || 0; sz += n.z || 0; cnt += 1; }
-          });
-          if (cnt > 0) {
-            const cxm = sx / cnt, cym = sy / cnt, czm = sz / cnt;
-            let rs = 0;
-            gNodes.forEach(function (n) {
-              if ((n.deg || 0) > 2) {
-                rs += Math.hypot((n.x || 0) - cxm, (n.y || 0) - cym, (n.z || 0) - czm);
-              }
-            });
-            const r = rs / cnt;
-            Graph.cameraPosition(
-              { x: cxm, y: cym, z: czm + Math.max(300, r * 4) },
-              { x: cxm, y: cym, z: czm },
-              0
-            );
-          }
-        } catch (e) { /* ignore */ }
+      .onEngineStop(function () { fitCamera(); })
+      .onNodeHover(function (n) {
+        if (n === state.hovered) return;
+        state.hovered = n;
+        applyHighlight();
       })
       .onNodeClick(function (n) {
-        const id = n.id;
-        exitFull();
-        focusNode(id);
+        /* 双击 = 以该节点为中心展开关系图 */
+        const now = Date.now();
+        const lc = state.lastClick;
+        if (lc && lc.id === n.id && now - lc.t < 380) {
+          state.lastClick = null;
+          exitFull();
+          focusNode(n.id);
+          return;
+        }
+        state.lastClick = { id: n.id, t: now };
+        selectNode(n);
       });
 
+    function fitCamera() {
+      try {
+        if (!state.rendered.length) return;
+        let sx = 0, sy = 0, sz = 0, cnt = 0;
+        state.rendered.forEach(function (n) {
+          if (n.x !== undefined) { sx += n.x; sy += n.y; sz += n.z; cnt += 1; }
+        });
+        if (!cnt) return;
+        const cx = sx / cnt, cy = sy / cnt, cz = sz / cnt;
+        let rs = 0;
+        state.rendered.forEach(function (n) {
+          if (n.x !== undefined) rs += Math.hypot(n.x - cx, n.y - cy, n.z - cz);
+        });
+        const r = rs / cnt;
+        Graph.cameraPosition(
+          { x: cx, y: cy, z: cz + Math.max(220, r * 3.2) },
+          { x: cx, y: cy, z: cz },
+          0
+        );
+        saveLayoutCache();
+      } catch (e) { /* ignore */ }
+    }
+
+    function saveLayoutCache() {
+      try {
+        const cache = {};
+        state.rendered.forEach(function (n) {
+          if (n.x !== undefined) cache[n.id] = [Math.round(n.x), Math.round(n.y), Math.round(n.z)];
+        });
+        let old = {};
+        try { old = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}") || {}; } catch (e) { old = {}; }
+        Object.keys(old).forEach(function (k) { if (!cache[k]) cache[k] = old[k]; });
+        localStorage.setItem(LAYOUT_KEY, JSON.stringify(cache));
+      } catch (e) { /* ignore */ }
+    }
+
+    function applyHighlight() {
+      const hov = state.hovered || state.selected;
+      const lit = new Set();
+      if (hov) {
+        lit.add(hov.id);
+        (state.adj.get(hov.id) || []).forEach(function (x) { lit.add(x); });
+      }
+      state.rendered.forEach(function (n) {
+        const obj = n.__threeObj;
+        if (!obj || !obj.material) return;
+        const mat = obj.material;
+        if (mat.__baseOp === undefined) mat.__baseOp = mat.opacity;
+        mat.transparent = true;
+        mat.opacity = (!hov || lit.has(n.id)) ? mat.__baseOp : 0.07;
+      });
+      state.renderedLinks.forEach(function (l) {
+        const line = l.__lineObj;
+        if (!line || !line.material) return;
+        const mat = line.material;
+        if (mat.__baseOp === undefined) mat.__baseOp = mat.opacity;
+        const s = (l.source && l.source.id !== undefined) ? l.source.id : l.source;
+        const t = (l.target && l.target.id !== undefined) ? l.target.id : l.target;
+        const on = !hov || s === hov.id || t === hov.id;
+        mat.transparent = true;
+        mat.opacity = on ? Math.max(mat.__baseOp, 0.5) : 0.02;
+      });
+    }
+
+    function buildView() {
+      const cand = new Set();
+      master.forEach(function (n) {
+        if (!state.types.has(n.type)) return;
+        if (state.threshold > 0 &&
+            (n.type === "herb" || n.type === "formula") &&
+            (coreDeg[n.id] || 0) < state.threshold) return;
+        cand.add(n.id);
+      });
+
+      const sidOf = function (v) { return (v && v.id !== undefined) ? v.id : v; };
+
+      const actLinks = [];
+      const actDeg = new Map();
+      const adj = new Map();
+      allEdges.forEach(function (e) {
+        const s = sidOf(e.source);
+        const t = sidOf(e.target);
+        if (!cand.has(s) || !cand.has(t)) return;
+        actLinks.push(e);
+        actDeg.set(s, (actDeg.get(s) || 0) + 1);
+        actDeg.set(t, (actDeg.get(t) || 0) + 1);
+        if (!adj.has(s)) adj.set(s, []);
+        if (!adj.has(t)) adj.set(t, []);
+        adj.get(s).push(t);
+        adj.get(t).push(s);
+      });
+
+      const hiddenLeaf = new Set();
+      const parentHidden = new Map();
+      if (state.collapse) {
+        actDeg.forEach(function (d, id) {
+          if (d !== 1) return;
+          const nb = adj.get(id);
+          if (!nb || nb.length !== 1) return;
+          const p = nb[0];
+          if ((actDeg.get(p) || 0) <= 1) return;
+          if (state.expanded.has(p)) return;
+          hiddenLeaf.add(id);
+          parentHidden.set(p, (parentHidden.get(p) || 0) + 1);
+        });
+      }
+
+      const rendered = [];
+      const renderedIds = new Set();
+      let hiddenIso = 0;
+      master.forEach(function (n) {
+        if (!cand.has(n.id)) return;
+        if ((actDeg.get(n.id) || 0) === 0) { hiddenIso += 1; return; }
+        if (hiddenLeaf.has(n.id)) return;
+        const hc = parentHidden.get(n.id) || 0;
+        n._collapsed = hc;
+        n.dispName = hc ? n.baseName + " +" + hc : n.baseName;
+        rendered.push(n);
+        renderedIds.add(n.id);
+      });
+
+      const renderedLinks = [];
+      actLinks.forEach(function (e) {
+        const s = sidOf(e.source);
+        const t = sidOf(e.target);
+        if (renderedIds.has(s) && renderedIds.has(t)) {
+          renderedLinks.push({ source: s, target: t, predicate: e.predicate });
+        }
+      });
+
+      state.rendered = rendered;
+      state.renderedLinks = renderedLinks;
+      state.adj = adj;
+      state.hiddenLeafCount = hiddenLeaf.size;
+      state.hiddenLeaves = hiddenLeaf;
+      state.hiddenIso = hiddenIso;
+      state.hovered = null;
+      if (state.selected && rendered.indexOf(state.selected) < 0) {
+        state.selected = null;
+        showPanel(null);
+      }
+
+      /* 枢纽阈值：标签只优先给高连接节点显示（前 ~70 名） */
+      const degList = rendered.map(function (n) { return n.deg || 0; })
+        .sort(function (a, b) { return b - a; });
+      state.hubDeg = degList.length ? degList[Math.min(70, degList.length - 1)] : 0;
+
+      Graph.graphData({ nodes: rendered, links: renderedLinks });
+    }
+
+    function updateDetail() {
+      const detail = $("graphDetail");
+      if (!detail) return;
+      detail.textContent = "全库 3D 图谱：显示 " + state.rendered.length + " 个节点 / " +
+        state.renderedLinks.length + " 条关系" +
+        (state.threshold ? "（核心：药材/方剂 CONTAINS ≥ " + state.threshold + "）" : "") +
+        (state.hiddenLeafCount ? "（已折叠 " + state.hiddenLeafCount + " 个叶子节点）" : "") +
+        (state.hiddenIso ? "（隐藏 " + state.hiddenIso + " 个孤立节点）" : "") +
+        " · 悬停高亮邻域 · 点击节点查看关系图";
+    }
+
+    /* ---------- 节点信息面板 + 定位 ---------- */
+    const panel = document.createElement("div");
+    panel.className = "kg-node-panel hidden";
+    box.appendChild(panel);
+
+    function flyToNode(n, dur) {
+      try {
+        if (!n || n.x === undefined) return;
+        const dist = 200 + (n.r || 4) * 16;
+        Graph.cameraPosition(
+          { x: n.x + dist * 0.5, y: n.y + dist * 0.35, z: n.z + dist },
+          { x: n.x, y: n.y, z: n.z },
+          dur || 600
+        );
+      } catch (e) { /* ignore */ }
+    }
+
+    function showPanel(n) {
+      if (!n) { panel.classList.add("hidden"); panel.innerHTML = ""; return; }
+      const m = TYPE_META[n.type] || { label: n.type };
+      const nb = fullAdj.get(n.id) || [];
+      let list = "";
+      for (let i = 0; i < nb.length && i < 12; i++) {
+        const peer = masterById.get(nb[i].peer);
+        const pm = peer ? (TYPE_META[peer.type] || {}) : {};
+        list += '<button type="button" class="kg-nb" data-id="' + esc(nb[i].peer) + '">' +
+          '<i style="background:' + (pm.color || "#888") + '"></i>' +
+          esc(peer ? peer.name : nb[i].peer) +
+          "<em>" + esc(PRED_LABEL[nb[i].predicate] || nb[i].predicate) + "</em></button>";
+      }
+      if (nb.length > 12) list += '<span class="kg-nb-more">… 还有 ' + (nb.length - 12) + " 个</span>";
+      panel.innerHTML =
+        '<div class="kg-panel-head">' +
+        '<i style="background:' + (m.color || "#999") + '"></i>' +
+        "<b>" + esc(n.dispName || n.name) + "</b><em>" + esc(m.label) + "</em>" +
+        "</div>" +
+        '<div class="kg-panel-sub">共 ' + nb.length + " 个关联关系" +
+        (n._collapsed ? " · 已折叠 " + n._collapsed + " 个节点" : "") + "</div>" +
+        '<div class="kg-panel-list">' + (list || '<span class="kg-nb-more">暂无关联</span>') + "</div>" +
+        '<div class="kg-panel-actions">' +
+        '<button type="button" class="kg-panel-btn" data-pact="focus">查看关系图</button>' +
+        (n._collapsed ? '<button type="button" class="kg-panel-btn" data-pact="expand">展开折叠节点</button>' : "") +
+        "</div>";
+      panel.classList.remove("hidden");
+    }
+
+    function selectNode(n) {
+      state.selected = n;
+      state.hovered = null;
+      showPanel(n);
+      applyHighlight();
+      flyToNode(n, 600);
+    }
+
+    panel.addEventListener("click", function (ev) {
+      const nbBtn = ev.target.closest ? ev.target.closest(".kg-nb") : null;
+      if (nbBtn) {
+        const peer = masterById.get(nbBtn.dataset.id);
+        if (peer && state.rendered.indexOf(peer) >= 0) selectNode(peer);
+        return;
+      }
+      const act = ev.target.closest ? ev.target.closest(".kg-panel-btn") : null;
+      if (!act || !state.selected) return;
+      const n = state.selected;
+      if (act.dataset.pact === "focus") {
+        exitFull();
+        focusNode(n.id);
+      } else if (act.dataset.pact === "expand") {
+        state.expanded.add(n.id);
+        buildView();
+        updateDetail();
+        showPanel(state.selected);
+      }
+    });
+
+    function locateNode(id) {
+      const target = masterById.get(id);
+      if (!target) return;
+      if (!state.types.has(target.type)) state.types.add(target.type);
+      buildView();
+      if (state.rendered.indexOf(target) < 0) {
+        const ab = state.adj.get(id) || [];
+        if (ab.length) { state.expanded.add(ab[0]); buildView(); }
+      }
+      renderBar();
+      updateDetail();
+      if (state.rendered.indexOf(target) >= 0) selectNode(target);
+    }
+
+    function doFind() {
+      const q = (state.query || "").trim();
+      if (!q) return;
+      kgGet("/kg/nodes?q=" + encodeURIComponent(q) + "&size=8").then(function (d) {
+        const items = d.items || [];
+        if (!items.length) { flashBar("未找到「" + q + "」"); return; }
+        let pick = null;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].name === q) { pick = items[i]; break; }
+        }
+        if (!pick) pick = items[0];
+        locateNode(pick.id);
+      }).catch(function (e) { flashBar("搜索失败：" + e.message); });
+    }
+
+    function flashBar(msg) {
+      const tip = document.createElement("div");
+      tip.className = "kg-filter-tip";
+      tip.textContent = msg;
+      box.appendChild(tip);
+      setTimeout(function () { if (tip.parentNode) tip.parentNode.removeChild(tip); }, 2200);
+    }
+
+    function renderBar() {
+      let h = "";
+      ALL_TYPES.forEach(function (t) {
+        const m = TYPE_META[t] || { label: t, color: "#999" };
+        h += '<button type="button" class="kg-filter-chip"' +
+          (state.types.has(t) ? ' data-on="1"' : "") +
+          ' data-type="' + t + '"><i style="background:' + m.color + '"></i>' +
+          esc(m.label) + "<em>" + (typeCount[t] || 0) + "</em></button>";
+      });
+      h += '<span class="kg-filter-sep"></span>' +
+        '<input class="kg-filter-find" placeholder="全库定位：药名/方名…" value="' +
+        esc(state.query || "") + '">' +
+        '<button type="button" class="kg-filter-btn" data-act="find">定位</button>' +
+        '<button type="button" class="kg-filter-btn" data-act="reset">重置视角</button>' +
+        '<button type="button" class="kg-filter-btn" data-act="all">全部显示</button>' +
+        '<button type="button" class="kg-filter-btn" data-act="core">核心视图</button>' +
+        '<label class="kg-filter-toggle"><input type="checkbox"' +
+        (state.collapse ? " checked" : "") + "> 折叠叶子</label>";
+      bar.innerHTML = h;
+    }
+
+    bar.addEventListener("click", function (ev) {
+      const chip = ev.target.closest ? ev.target.closest(".kg-filter-chip") : null;
+      if (chip) {
+        const t = chip.dataset.type;
+        if (state.types.has(t)) state.types.delete(t); else state.types.add(t);
+        renderBar();
+        buildView();
+        updateDetail();
+        return;
+      }
+      const btn = ev.target.closest ? ev.target.closest(".kg-filter-btn") : null;
+      if (btn) {
+        const act = btn.dataset.act;
+        if (act === "find") { doFind(); return; }
+        if (act === "reset") {
+          state.selected = null;
+          showPanel(null);
+          applyHighlight();
+          fitCamera();
+          return;
+        }
+        if (act === "core") {
+          state.types = new Set(CORE_TYPES);
+          state.collapse = true;
+          state.threshold = CORE_MIN;
+        } else {
+          ALL_TYPES.forEach(function (t) { state.types.add(t); });
+          state.collapse = false;
+          state.threshold = 0;
+        }
+        state.expanded.clear();
+        state.selected = null;
+        showPanel(null);
+        renderBar();
+        buildView();
+        updateDetail();
+      }
+    });
+    bar.addEventListener("input", function (ev) {
+      if (ev.target && ev.target.classList && ev.target.classList.contains("kg-filter-find")) {
+        state.query = ev.target.value;
+      }
+    });
+    bar.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && ev.target &&
+          ev.target.classList && ev.target.classList.contains("kg-filter-find")) {
+        ev.preventDefault();
+        state.query = ev.target.value;
+        doFind();
+      }
+    });
+    bar.addEventListener("change", function (ev) {
+      if (ev.target && ev.target.type === "checkbox") {
+        state.collapse = ev.target.checked;
+        state.expanded.clear();
+        buildView();
+        updateDetail();
+      }
+    });
+
     try {
-      Graph.d3Force("charge").strength(-18);
-      Graph.d3Force("link").distance(20);
+      Graph.d3Force("charge").strength(-28);
+      Graph.d3Force("link").distance(26);
     } catch (e) { /* 忽略力参数设置失败 */ }
 
     full = { graph: Graph };
-    attachNodeLabels(Graph, box, gNodes);
+    attachNodeLabels(Graph, box, function () { return state.rendered; }, {
+      maxLabels: 140,
+      lod: function (n, sr) {
+        if (state.hovered === n || state.selected === n) return true;
+        if ((n.deg || 0) >= state.hubDeg) return true;
+        return sr >= 9;
+      },
+      priority: function (n) { return n.deg || 0; },
+    });
 
-    const detail = $("graphDetail");
-    if (detail) {
-      detail.textContent = "全库 3D 图谱：" + gNodes.length + " 个节点 / " +
-        links.length + " 条关系" +
-        (hiddenIsolated ? "（隐藏 " + hiddenIsolated + " 个无连线节点）" : "") +
-        " · 左键拖动旋转 · 滚轮缩放 · 可拖动节点 · 点击节点查看关系图";
-    }
+    renderBar();
+    buildView();
+    updateDetail();
+    setTimeout(function () { try { fitCamera(); } catch (e) { /* ignore */ } }, 1800);
   }
 
   /* 兜底：2D Canvas 全库图（无 WebGL 库时使用） */
@@ -1275,4 +2572,10 @@
   const graphTab = document.querySelector('.tab[data-tab="graph"]');
   if (graphTab) graphTab.addEventListener("click", start);
   if (document.getElementById("tab-graph")) start();
+
+  /* 对外接口：知识卡片页右侧 3D 图谱 */
+  window.SN_KG = {
+    renderInto: function (el, nodeId) { renderCardGraph(el, nodeId); },
+    dispose: function () { cardSeq += 1; stopCardGraph(); },
+  };
 })();

@@ -273,12 +273,48 @@ async function openHerb(herbId) {
     // 点卡片只看详情，并记为软提示（问题未明写药名时才生效），不再切线程/定死药材。
     const t = currentThread();
     if (t && data.name) t.entry = data.name;
-    renderHerbDetail(data);
-    modal.classList.remove("hidden");
+    openCardPage({
+      title: data.name,
+      nodeId: data.herb_id || herbId,
+      render: (root) => renderHerbDetail(data, root),
+    });
   } catch (e) {
     alert("加载药材失败：" + e.message);
   }
 }
+
+/* ---------- 知识卡片页（左：卡片详情 / 右：3D 知识图谱） ---------- */
+function openCardPage(opt) {
+  const page = document.getElementById("cardPage");
+  if (!page) return;
+  const left = document.getElementById("cardPageLeft");
+  const titleEl = document.getElementById("cardPageTitle");
+  if (titleEl) titleEl.textContent = opt.title || "";
+  if (left && typeof opt.render === "function") opt.render(left);
+  page.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  if (window.SN_KG && window.SN_KG.renderInto) {
+    window.SN_KG.renderInto(document.getElementById("cardPageGraph"), opt.nodeId);
+  }
+}
+
+function closeCardPage() {
+  const page = document.getElementById("cardPage");
+  if (page) page.classList.add("hidden");
+  document.body.style.overflow = "";
+  if (window.SN_KG && window.SN_KG.dispose) window.SN_KG.dispose();
+}
+
+(function bindCardPage() {
+  const back = document.getElementById("cardBackBtn");
+  if (back) back.addEventListener("click", closeCardPage);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const page = document.getElementById("cardPage");
+      if (page && !page.classList.contains("hidden")) closeCardPage();
+    }
+  });
+})();
 
 function field(k, v) {
   if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return "";
@@ -340,9 +376,10 @@ function bindPlantParts(root, handler) {
   });
 }
 
-function renderHerbDetail(h) {
+function renderHerbDetail(h, root) {
+  const el = root || modalContent;
   const formulas = h.related_formulas || [];
-  modalContent.innerHTML = `
+  el.innerHTML = `
     ${h.image ? `<div class="detail-image"><img src="${escapeHtml(h.image)}" alt="${escapeHtml(h.name)}" loading="lazy"></div>` : ""}
     <div class="detail-title">${escapeHtml(h.name)}</div>
     <div class="detail-latin">${escapeHtml(h.latin_name || "")} ${h.plant ? "· 基原：" + escapeHtml(h.plant) : ""}</div>
@@ -405,7 +442,7 @@ function renderHerbDetail(h) {
       <p style="font-size:12px;color:#999">${escapeHtml(h.source || "")}</p>
     </div>
   `;
-  bindPlantParts(modalContent);
+  bindPlantParts(el);
 }
 
 async function openFormula(formulaId) {
@@ -413,7 +450,11 @@ async function openFormula(formulaId) {
     const f = await apiGet("/formula/" + encodeURIComponent(formulaId));
     const t = currentThread();
     if (t && f.name) t.entry = f.name;
-    modalContent.innerHTML = `
+    openCardPage({
+      title: f.name,
+      nodeId: f.formula_id || formulaId,
+      render: (root) => {
+        root.innerHTML = `
       <div class="detail-title">${escapeHtml(f.name)}</div>
       <div class="detail-latin">出处：${escapeHtml(f.source || "—")}</div>
 
@@ -438,7 +479,8 @@ async function openFormula(formulaId) {
         <p style="font-size:12px;color:#999">${escapeHtml(f.source || "")}</p>
       </div>
     `;
-    modal.classList.remove("hidden");
+      },
+    });
   } catch (e) {
     alert("加载方剂失败：" + e.message);
   }

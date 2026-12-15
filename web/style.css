@@ -1,4 +1,4 @@
-/* ========== 神农智鉴 · 淘宝风格 ========== */
+﻿/* ========== 神农智鉴 · 淘宝风格 ========== */
 :root {
   --brand: #ff5000;
   --brand-dark: #e64600;
@@ -797,7 +797,6 @@ body {
   line-height: 1.6;
 }
 
-<<<<<<< HEAD
 /* ========== 知识图谱可视化 ========== */
 .kg-head {
   display: flex;
@@ -1016,9 +1015,8 @@ body {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
 }
-=======
 .qa-msg.bot.qa-grounded { background:white; border:1px solid #e5ebe8; padding:14px 18px; line-height:1.85; }
 .qa-grounded h4 { font-size:16px; color:#233832; margin:14px 0 4px; }
 .qa-grounded p { margin:6px 0; }
@@ -1031,4 +1029,324 @@ body {
 .qa-ref { border:none; color:#00695b; cursor:pointer; background:#e1f4ee; margin:0 2px; padding:1px 5px; border-radius:5px; font-size:12px; }
 .qa-ref:hover { background:#bfe9df; }
 @media(max-width:640px) { .qa-msg.bot.qa-grounded { max-width:100%; padding:10px; } }
->>>>>>> a914e5802407914b4f58a73e877686d54ed51d88
+
+/* ========== 知识卡片页（左详情 / 右 3D 图谱） ========== */
+.card-page {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: #f6f2ed;
+  display: flex;
+  flex-direction: column;
+}
+.card-page.hidden { display: none; }
+.card-page-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: #fff;
+  border-bottom: 1px solid #efe6db;
+}
+.card-back {
+  border: 1px solid #e6d8ca;
+  background: #fff;
+  color: #8a5a2b;
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.card-back:hover { border-color: #ff5000; color: #ff5000; }
+.card-page-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #3d3d3d;
+}
+.card-page-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+.card-page-left {
+  width: 44%;
+  max-width: 620px;
+  min-width: 300px;
+  overflow-y: auto;
+  padding: 22px 30px 48px;
+  background: #fff;
+  border-right: 1px solid #efe6db;
+}
+.card-page-left .detail-title { margin-top: 0; }
+.card-page-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: #07131f;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+}
+.card-page-graph {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+.card-page-graph .kg-3d {
+  height: 100%;
+  border-radius: 14px;
+}
+.card-page-hint {
+  flex: 0 0 auto;
+  padding: 8px 4px 0;
+  text-align: center;
+  font-size: 12px;
+  color: #8fa3b8;
+}
+@media (max-width: 900px) {
+  .card-page-body { flex-direction: column; }
+  .card-page-left {
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    max-height: 46%;
+    border-right: none;
+    border-bottom: 1px solid #efe6db;
+  }
+  .card-page-right { flex: 1 1 auto; min-height: 240px; }
+}
+
+/* ========== 全库图筛选工具条 ========== */
+.kg-filter-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 10px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.kg-filter-bar > * { pointer-events: auto; }
+.kg-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(140, 180, 220, .28);
+  background: rgba(8, 22, 38, .72);
+  color: #9fb4c8;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+.kg-filter-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  opacity: .4;
+}
+.kg-filter-chip em { font-style: normal; opacity: .65; margin-left: 1px; }
+.kg-filter-chip[data-on="1"] {
+  color: #e6f1fb;
+  border-color: rgba(140, 190, 240, .7);
+  background: rgba(20, 52, 84, .85);
+}
+.kg-filter-chip[data-on="1"] i { opacity: 1; }
+.kg-filter-chip:hover { border-color: #7fb2e5; }
+.kg-filter-sep {
+  flex: 0 0 1px;
+  align-self: stretch;
+  background: rgba(140, 180, 220, .25);
+  margin: 0 4px;
+}
+.kg-filter-btn {
+  border: 1px solid rgba(140, 180, 220, .28);
+  background: rgba(8, 22, 38, .72);
+  color: #9fb4c8;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+.kg-filter-btn:hover { border-color: #7fb2e5; color: #e6f1fb; }
+.kg-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #9fb4c8;
+  cursor: pointer;
+  margin-left: 4px;
+}
+
+/* ========== 全库图：节点信息面板 / 定位 / 暗角 ========== */
+.kg-node-panel {
+  position: absolute;
+  right: 10px;
+  bottom: 30px;
+  width: 236px;
+  max-height: 62%;
+  overflow-y: auto;
+  z-index: 7;
+  background: rgba(8, 22, 38, .92);
+  border: 1px solid rgba(120, 160, 200, .3);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: #b9cde0;
+  font-size: 12px;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+}
+.kg-node-panel.hidden { display: none; }
+.kg-panel-head { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #e8f2fb; }
+.kg-panel-head i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.kg-panel-head em { font-style: normal; font-size: 11px; color: #7f95ab; margin-left: 2px; }
+.kg-panel-sub { color: #7f95ab; margin: 4px 0 8px; font-size: 11px; }
+.kg-panel-list { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow-y: auto; }
+.kg-nb {
+  display: flex; align-items: center; gap: 5px; text-align: left;
+  border: none; background: rgba(30, 60, 95, .45); color: #cfe0f0;
+  border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer;
+}
+.kg-nb:hover { background: rgba(50, 95, 140, .7); }
+.kg-nb i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.kg-nb em { margin-left: auto; font-style: normal; color: #7f95ab; font-size: 11px; }
+.kg-nb-more { color: #7f95ab; font-size: 11px; padding: 2px 4px; }
+.kg-panel-actions { display: flex; gap: 6px; margin-top: 10px; }
+.kg-panel-btn {
+  flex: 1; border: 1px solid rgba(140, 190, 240, .4); background: rgba(20, 52, 84, .8);
+  color: #cfe6fb; border-radius: 8px; padding: 5px 8px; font-size: 12px; cursor: pointer;
+}
+.kg-panel-btn:hover { border-color: #7fb2e5; }
+.kg-filter-find {
+  border: 1px solid rgba(140, 180, 220, .3);
+  background: rgba(8, 22, 38, .8);
+  color: #dbe9f6;
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 12px;
+  width: 150px;
+  outline: none;
+}
+.kg-filter-find::placeholder { color: #6c8399; }
+.kg-filter-find:focus { border-color: #7fb2e5; }
+.kg-filter-tip {
+  position: absolute; left: 50%; top: 54px; transform: translateX(-50%);
+  background: rgba(8, 22, 38, .92); border: 1px solid rgba(140, 190, 240, .4);
+  color: #cfe6fb; border-radius: 8px; padding: 5px 12px; font-size: 12px;
+  pointer-events: none; z-index: 8;
+}
+.kg-3d::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, .45) 100%);
+  z-index: 3;
+}
+
+/* ========== 2D 浅色关系图（ECharts）+ 模式切换 + 浮动卡片 ========== */
+.kg-canvas { position: relative; }
+.kg-2d {
+  width: 100%;
+  height: 620px;
+  background: #f7f4ee;
+  border-radius: 16px;
+}
+.kg-mode-switch {
+  display: inline-flex;
+  border: 1px solid #e6d8ca;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.kg-mode-btn {
+  border: none;
+  background: #fff;
+  color: #8a5a2b;
+  padding: 5px 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.kg-mode-btn.active { background: #ff5000; color: #fff; }
+.kg-float-card {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 260px;
+  max-height: calc(100% - 28px);
+  overflow-y: auto;
+  background: rgba(255, 255, 255, .97);
+  border: 1px solid #eadfd2;
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 10px 30px rgba(60, 40, 20, .15);
+  z-index: 8;
+}
+.kg-float-close {
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  border: none;
+  background: none;
+  font-size: 18px;
+  color: #999;
+  cursor: pointer;
+}
+.kg-float-pic img { width: 100%; border-radius: 10px; display: block; margin-bottom: 8px; }
+.kg-float-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+.kg-float-name { font-size: 16px; font-weight: 700; color: #3a3a3a; }
+.kg-float-type {
+  font-size: 11px;
+  color: #b07840;
+  background: #fdf1e6;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.kg-float-sub { font-size: 12px; color: #8a8a8a; margin-bottom: 6px; }
+.kg-float-row { font-size: 12px; color: #555; line-height: 1.7; display: flex; gap: 6px; }
+.kg-float-row b { flex: 0 0 auto; color: #8a5a2b; font-weight: 600; }
+.kg-float-more {
+  margin-top: 10px;
+  width: 100%;
+  border: 1px solid #e6d8ca;
+  background: #fff;
+  color: #8a5a2b;
+  border-radius: 8px;
+  padding: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.kg-float-more:hover { border-color: #ff5000; color: #ff5000; }
+
+/* ========== 全库 2D 图（ECharts，浅色） ========== */
+.kg-2d-full { position: relative; }
+.kg-2d-full .kg-filter-bar {
+  left: 12px;
+  right: 12px;
+  top: 12px;
+}
+.kg-filter-bar-light .kg-filter-chip {
+  border-color: #e2d5c6;
+  background: rgba(255, 255, 255, .92);
+  color: #8a5a2b;
+}
+.kg-filter-bar-light .kg-filter-chip[data-on="1"] {
+  border-color: #ff5000;
+  background: #fff;
+  color: #d4560c;
+}
+.kg-filter-bar-light .kg-filter-btn {
+  border-color: #e2d5c6;
+  background: rgba(255, 255, 255, .92);
+  color: #8a5a2b;
+}
+.kg-filter-bar-light .kg-filter-btn:hover { border-color: #ff5000; color: #ff5000; }
+.kg-filter-bar-light .kg-filter-toggle { color: #8a5a2b; }
+.kg-filter-bar-light .kg-filter-sep { background: #e6d8ca; }
