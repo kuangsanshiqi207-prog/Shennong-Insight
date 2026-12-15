@@ -627,7 +627,16 @@ function renderRecognizeResult(json) {
     <div id="partsSlot"></div>
     <div class="section-head" style="margin-top:28px"><h2>知识卡片</h2><span class="muted" id="cardFor"></span></div>
     <div class="upload-card" id="cardSlot"></div>
+    <div class="recog-qa-cta">
+      <button type="button" class="btn-primary" id="recogToQaBtn">去智能问答继续追问 →</button>
+    </div>
   `;
+
+  const btnToQa = document.getElementById("recogToQaBtn");
+  if (btnToQa) btnToQa.addEventListener("click", () => {
+    const qaTab = document.querySelector('.tab[data-tab="qa"]');
+    if (qaTab) qaTab.click();
+  });
 
   const slot = document.getElementById("cardSlot");
   const cardFor = document.getElementById("cardFor");
@@ -1332,7 +1341,8 @@ let authMode = "login";
 function renderAuth() {
   const area = document.getElementById("authArea");
   const user = currentUser();
-  if (user && getToken()) {
+  const logged = !!(user && getToken());
+  if (logged) {
     area.innerHTML = `
       <span class="user-name">${escapeHtml(user.nickname || user.account)}</span>
       <button type="button" class="auth-btn ghost" id="logoutBtn">退出</button>
@@ -1345,6 +1355,41 @@ function renderAuth() {
     `;
     document.getElementById("loginBtn").addEventListener("click", () => openAuth("login"));
     document.getElementById("registerBtn").addEventListener("click", () => openAuth("register"));
+  }
+  renderWelcome(logged, user);
+}
+
+/* 欢迎页（进入正式功能前的入口） */
+function showWelcome() {
+  const w = document.getElementById("welcomePage");
+  if (w) w.classList.remove("hidden");
+}
+
+function hideWelcome() {
+  const w = document.getElementById("welcomePage");
+  if (w) w.classList.add("hidden");
+}
+
+function renderWelcome(logged, user) {
+  const title = document.getElementById("welcomeTitle");
+  if (title) {
+    title.textContent = logged
+      ? "欢迎回来，" + (user.nickname || user.account)
+      : "欢迎使用神农智鉴";
+  }
+  const actions = document.getElementById("welcomeActions");
+  if (!actions) return;
+  if (logged) {
+    actions.innerHTML = '<button type="button" class="btn-primary" id="welcomeEnterBtn">进入系统</button>';
+    document.getElementById("welcomeEnterBtn").addEventListener("click", hideWelcome);
+  } else {
+    actions.innerHTML =
+      '<button type="button" class="btn-primary" id="welcomeLoginBtn">登录</button>' +
+      '<button type="button" class="btn-ghost" id="welcomeRegisterBtn">注册</button>' +
+      '<button type="button" class="welcome-guest" id="welcomeGuestBtn">暂不登录，先逛逛 →</button>';
+    document.getElementById("welcomeLoginBtn").addEventListener("click", () => openAuth("login"));
+    document.getElementById("welcomeRegisterBtn").addEventListener("click", () => openAuth("register"));
+    document.getElementById("welcomeGuestBtn").addEventListener("click", hideWelcome);
   }
 }
 
@@ -1378,6 +1423,7 @@ async function submitAuth(e) {
     const data = await envelopePost(authMode === "login" ? "/auth/login" : "/auth/register", payload);
     setAuth(data.token, data.user);
     closeAuth();
+    hideWelcome();
   } catch (err) {
     authError.textContent = err.message;
     authError.classList.remove("hidden");
@@ -1389,6 +1435,7 @@ async function submitAuth(e) {
 async function doLogout() {
   try { await envelopePost("/auth/logout", {}); } catch (e) { /* token 已失效也照常清本地 */ }
   clearAuth();
+  showWelcome();
 }
 
 async function restoreSession() {
