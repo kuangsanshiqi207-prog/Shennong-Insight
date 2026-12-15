@@ -1,4 +1,4 @@
-﻿/* 知识图谱可视化（纯前端，无第三方库）
+/* 知识图谱可视化（纯前端，无第三方库）
  *
  * 数据来源（dev_server 已把 /api/kg/* 转发到 FastAPI 的 /v1/kg/*）：
  *   GET /api/kg/stats                  节点/关系总数、各类型分布
@@ -70,6 +70,7 @@
   let mode2d = true;          // 默认浅色 2D 关系图
   let ego2d = null;           // ECharts 实例
   let full2d = null;          // ECharts 全库图实例
+  let card2d = null;          // 知识卡片页（右）ECharts 实例
   let currentFocusId = null;  // 当前聚焦节点（切模式时重绘用）
 
   function $(id) { return document.getElementById(id); }
@@ -77,6 +78,23 @@
   function esc(s) {
     return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  /* 同名节点消歧：同一视图里重名的节点显示成「名称（类型）」，避免被误认成自环/重复
+     （例如药材「人参」与其基原植物「人参」之间有一条 FROM_PLANT 边） */
+  function disambiguateNames(list) {
+    const count = Object.create(null);
+    list.forEach(function (n) {
+      const k = n.dispName || n.name;
+      count[k] = (count[k] || 0) + 1;
+    });
+    list.forEach(function (n) {
+      const k = n.dispName || n.name;
+      if ((count[k] || 0) > 1) {
+        const m = TYPE_META[n.type] || {};
+        n.dispName = k + "（" + (m.label || n.type || "节点") + "）";
+      }
     });
   }
 
@@ -775,11 +793,15 @@
   }
 
   /* ---------- 2D 浅色关系图（ECharts，默认） ---------- */
-  function drawEgo2D(center, nodes, edges, targetSlot, targetDetail) {
+  function drawEgo2D(center, nodes, edges, targetSlot, targetDetail, key) {
     const slot = targetSlot || $("graphCanvas");
     if (!slot) return;
-    stopEgoGraph();
-    stopEgo2d();
+    if (key === "card") {
+      stopCardGraph();          // 卡片页内用独立实例，不影响知识图谱 tab 的 ego2d
+    } else {
+      stopEgoGraph();
+      stopEgo2d();
+    }
 
     const cid = center.id;
     const list = [];
@@ -787,6 +809,7 @@
       const meta = nodeMeta.get(nid) || { type: "", name: nid };
       list.push({ id: nid, name: meta.name || nid, type: meta.type || "", depth: depth });
     });
+    disambiguateNames(list);
 
     /* 药材取实拍图；植物用其药材的图；其余用色块（与图例同色） */
     const imgMap = new Map();
@@ -820,7 +843,7 @@
       box.className = "kg-2d";
       slot.appendChild(box);
       const chart = window.echarts.init(box, null, { renderer: "canvas" });
-      ego2d = chart;
+      if (key === "card") card2d = chart; else ego2d = chart;
 
       const cats = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
       const data = list.map(function (n) {
@@ -829,7 +852,7 @@
         const base = n.depth === 0 ? 34 : (n.depth === 1 ? 22 : 14);
         return {
           id: n.id,
-          name: n.name,
+          name: n.dispName || n.name,
           symbol: img ? ("image://" + img) : "circle",
           symbolSize: img ? base + 8 : (n.depth === 0 ? 26 : (n.depth === 1 ? 18 : 13)),
           itemStyle: img ? { borderColor: "#fff", borderWidth: 2 } : {
@@ -897,10 +920,11 @@
 
       chart.on("click", function (p) {
         if (p.dataType !== "node") return;
-        showFloatCard(p.data.id, p.data.name, p.data._type, slot);
+        showFloatCard(p.data.id, p.data.name, p.data._type, slot, key);
       });
       chart.on("dblclick", function (p) {
         if (p.dataType !== "node") return;
+        if (key === "card") return;
         focusNode(p.data.id);
       });
 
@@ -916,7 +940,7 @@
   }
 
   /* 2D 图：点击节点弹出浮动信息卡 */
-  function showFloatCard(id, name, type, slot) {
+  function showFloatCard(id, name, type, slot, ctx) {
     if (!slot) return;
     const old = slot.querySelector(".kg-float-card");
     if (old) old.remove();
@@ -932,6 +956,14 @@
       '<div class="kg-float-sub">加载中…</div></div>';
     slot.appendChild(card);
 
+    /* 「图谱跳转」：任何类型的节点都可以以它为中心重新出图 */
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "kg-float-more kg-float-jump";
+    jump.dataset.open = "jump";
+    jump.textContent = "图谱跳转 · 以它为中心";
+    card.appendChild(jump);
+
     const body = card.querySelector(".kg-float-body");
     const row = function (k, v) {
       return '<div class="kg-float-row"><b>' + esc(k) + "</b><span>" + esc(v) + "</span></div>";
@@ -943,9 +975,14 @@
       const more = ev.target.closest(".kg-float-more");
       if (!more) return;
       const kind = more.dataset.open;
+      card.remove();
+      if (kind === "jump") {
+        if (ctx === "card") renderCardGraph(slot, id);
+        else focusNode(id);
+        return;
+      }
       if (kind === "herb" && typeof window.openHerb === "function") window.openHerb(id);
       else if (kind === "formula" && typeof window.openFormula === "function") window.openFormula(id);
-      card.remove();
     });
 
     if (type === "herb") {
@@ -1004,6 +1041,7 @@
         r: Math.cbrt(val) * 4,
       });
     });
+    disambiguateNames(gNodes);
 
     const links = edges.map(function (e) {
       return { source: e.from, target: e.to, predicate: e.predicate };
@@ -1030,7 +1068,7 @@
       .nodeId("id")
       .nodeLabel(function (n) {
         const m = TYPE_META[n.type] || { label: n.type || "节点" };
-        return "<b>" + esc(n.name) + "</b> · " + esc(m.label);
+        return "<b>" + esc(n.dispName || n.name) + "</b> · " + esc(m.label);
       })
       .nodeVal(function (n) {
         return n.val;
@@ -1320,22 +1358,28 @@
       if (cardGraph.__stopLabels) { try { cardGraph.__stopLabels(); } catch (e) { /* ignore */ } }
       cardGraph = null;
     }
+    if (card2d) {
+      try { card2d.dispose(); } catch (e) { /* ignore */ }
+      card2d = null;
+    }
   }
 
-  /* 在指定容器中渲染某节点的 3D 关系图（知识卡片页右侧用） */
+  /* 在指定容器中渲染某节点的关系图（知识卡片页右侧用，默认 2D） */
   function renderCardGraph(el, nodeId) {
     if (!el) return;
     const my = ++cardSeq;
     stopCardGraph();
-    if (typeof window.ForceGraph3D !== "function") {
-      el.innerHTML = '<p class="muted">3D 图谱组件未加载</p>';
-      return;
-    }
     el.innerHTML = '<p class="muted">正在加载知识图谱…</p>';
     const alive = function () { return my === cardSeq; };
     collectEgo(nodeId, alive).then(function (res) {
       if (!res || !alive()) return;
-      drawEgo3D(res.center, res.nodes, res.edges, el, null, "card");
+      if (window.echarts) {
+        drawEgo2D(res.center, res.nodes, res.edges, el, null, "card");
+      } else if (typeof window.ForceGraph3D === "function") {
+        drawEgo3D(res.center, res.nodes, res.edges, el, null, "card");
+      } else {
+        el.innerHTML = '<p class="muted">图谱组件未加载</p>';
+      }
     }).catch(function (e) {
       if (alive()) el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
     });
@@ -1727,13 +1771,22 @@
         state.hubDeg = degList.length ? degList[Math.min(40, degList.length - 1)] : 0;
 
         const hubDeg = state.hubDeg;
+        const nameCount = Object.create(null);
+        rendered.forEach(function (n) {
+          const k = n.dispName || n.name;
+          nameCount[k] = (nameCount[k] || 0) + 1;
+        });
         const data = rendered.map(function (n) {
           const color = FULL_COLOR[n.type] || "#8fa3b8";
           const isCore = n.type === "herb" || n.type === "formula";
           const thumb = n.thumb || "";
+          const nm = n.dispName || n.name;
+          const dupName = (nameCount[nm] || 0) > 1
+            ? nm + "（" + (((TYPE_META[n.type] || {}).label) || n.type || "节点") + "）"
+            : nm;
           return {
             id: n.id,
-            name: n.dispName || n.name,
+            name: dupName,
             symbol: thumb ? ("image://" + thumb) : "circle",
             symbolSize: thumb
               ? (isCore ? Math.max(14, Math.min(22, 11 + (n.deg || 0) * 0.22)) : 12)
@@ -2153,6 +2206,7 @@
 
       state.rendered = rendered;
       state.renderedLinks = renderedLinks;
+      disambiguateNames(rendered);
       state.adj = adj;
       state.hiddenLeafCount = hiddenLeaf.size;
       state.hiddenLeaves = hiddenLeaf;
@@ -2223,6 +2277,8 @@
         '<div class="kg-panel-list">' + (list || '<span class="kg-nb-more">暂无关联</span>') + "</div>" +
         '<div class="kg-panel-actions">' +
         '<button type="button" class="kg-panel-btn" data-pact="focus">查看关系图</button>' +
+        ((n.type === "herb" || n.type === "formula")
+          ? '<button type="button" class="kg-panel-btn" data-pact="card">查看知识卡片</button>' : "") +
         (n._collapsed ? '<button type="button" class="kg-panel-btn" data-pact="expand">展开折叠节点</button>' : "") +
         "</div>";
       panel.classList.remove("hidden");
@@ -2249,6 +2305,9 @@
       if (act.dataset.pact === "focus") {
         exitFull();
         focusNode(n.id);
+      } else if (act.dataset.pact === "card") {
+        if (n.type === "herb" && typeof window.openHerb === "function") window.openHerb(n.id);
+        else if (n.type === "formula" && typeof window.openFormula === "function") window.openFormula(n.id);
       } else if (act.dataset.pact === "expand") {
         state.expanded.add(n.id);
         buildView();

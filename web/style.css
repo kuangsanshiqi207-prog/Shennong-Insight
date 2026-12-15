@@ -1,4 +1,4 @@
-﻿/* ========== 神农智鉴 · 淘宝风格 ========== */
+/* ========== 神农智鉴 · 淘宝风格 ========== */
 :root {
   --brand: #ff5000;
   --brand-dark: #e64600;
@@ -1093,6 +1093,10 @@ body {
   position: relative;
 }
 .card-page-graph .kg-3d {
+  height: 100%;
+  border-radius: 14px;
+}
+.card-page-graph .kg-2d {
   height: 100%;
   border-radius: 14px;
 }
