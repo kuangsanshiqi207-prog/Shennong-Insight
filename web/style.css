@@ -1198,6 +1198,8 @@ body {
   backdrop-filter: blur(4px);
 }
 .kg-filter-btn:hover { border-color: #7fb2e5; color: #e6f1fb; }
+.kg-filter-btn:disabled { opacity: .45; cursor: default; }
+.kg-filter-btn:disabled:hover { border-color: rgba(140, 180, 220, .28); color: #9fb4c8; }
 .kg-filter-toggle {
   display: inline-flex;
   align-items: center;

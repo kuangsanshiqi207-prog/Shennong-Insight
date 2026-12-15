@@ -1,4 +1,4 @@
-/* 知识图谱可视化（纯前端，无第三方库）
+﻿/* 知识图谱可视化（纯前端，无第三方库）
  *
  * 数据来源（dev_server 已把 /api/kg/* 转发到 FastAPI 的 /v1/kg/*）：
  *   GET /api/kg/stats                  节点/关系总数、各类型分布
@@ -1596,6 +1596,7 @@
   function enterFull() {
     const slot = $("graphCanvas");
     if (!slot) return;
+    seq += 1;                 // 使尚未返回的 focusNode 请求失效，避免覆盖全库图
     stopEgoGraph();
     stopEgo2d();
     stopFull2d();
@@ -1624,6 +1625,7 @@
   function enterFullEcharts(slot, nodes, edges) {
     const ALL_TYPES = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
     const CORE_TYPES = ["herb", "formula"];
+    const MAX_2D_NODES = 1200;   // 2D 全库图节点上限：超出则提示收窄条件（强制力导向大图会卡死）
 
     const ids = new Set();
     nodes.forEach(function (n) { ids.add(n.id); });
@@ -1671,6 +1673,11 @@
     });
 
     const CORE_MIN = 8;
+    const THRESH_STEPS = [8, 6, 4, 2];
+    const nextThreshold = function (cur) {
+      const i = THRESH_STEPS.indexOf(cur);
+      return (i >= 0 && i < THRESH_STEPS.length - 1) ? THRESH_STEPS[i + 1] : 0;
+    };
 
     const state = {
       types: new Set(CORE_TYPES),
@@ -1780,6 +1787,18 @@
       state.hiddenIso = hiddenIso;
 
       const my = ++viewSeq;
+      if (rendered.length > MAX_2D_NODES) {
+        /* 安全兜底：2D 强制力导向，节点过多会卡死主线程，先提示用户收窄条件 */
+        chart.clear();
+        curOption = null;
+        resetHover2D();
+        const d0 = $("graphDetail");
+        if (d0) {
+          d0.textContent = "节点过多（" + rendered.length + " 个），2D 图最多显示约 " + MAX_2D_NODES +
+            " 个：请关闭部分类型，或使用「核心视图」/「更多」调整阈值（全量请切到 3D 模式查看）。";
+        }
+        return;
+      }
       const needThumb = rendered.filter(function (n) {
         return (n.type === "herb" || n.type === "plant") && n.thumb === undefined;
       });
@@ -1882,9 +1901,10 @@
         if (detail) {
           detail.textContent = "全库 2D 图谱：显示 " + rendered.length + " 个节点 / " +
             renderedLinks.length + " 条关系" +
-            (state.threshold ? "（核心：药材/方剂 CONTAINS ≥ " + state.threshold + "）" : "") +
+            (state.threshold ? "（药材/方剂 CONTAINS ≥ " + state.threshold + "）" : "") +
             (state.hiddenLeafCount ? "（已折叠 " + state.hiddenLeafCount + " 个叶子节点）" : "") +
             (state.hiddenIso ? "（隐藏 " + state.hiddenIso + " 个孤立节点）" : "") +
+            
             " · 点击节点查看详情 · 双击以它为中心";
         }
       }
@@ -1900,7 +1920,12 @@
           esc(m.label) + "<em>" + (typeCount[t] || 0) + "</em></button>";
       });
       h += '<span class="kg-filter-sep"></span>' +
-        '<button type="button" class="kg-filter-btn" data-act="all">全部显示</button>' +
+        (function () {
+          const nextT = nextThreshold(state.threshold);
+          return '<button type="button" class="kg-filter-btn" data-act="more"' +
+            (nextT ? "" : " disabled") + ">" +
+            (nextT ? "更多（关联 ≥ " + nextT + "）" : "已到 2D 上限") + "</button>";
+        })() +
         '<button type="button" class="kg-filter-btn" data-act="core">核心视图</button>' +
         '<label class="kg-filter-toggle"><input type="checkbox"' +
         (state.collapse ? " checked" : "") + "> 折叠叶子</label>";
@@ -1918,14 +1943,17 @@
       }
       const btn = ev.target.closest ? ev.target.closest(".kg-filter-btn") : null;
       if (!btn) return;
-      if (btn.dataset.act === "core") {
+      const act = btn.dataset.act;
+      if (act === "more") {
+        const nextT = nextThreshold(state.threshold);
+        if (!nextT) return;
+        state.threshold = nextT;
+      } else if (act === "core") {
         state.types = new Set(CORE_TYPES);
         state.collapse = true;
         state.threshold = CORE_MIN;
       } else {
-        ALL_TYPES.forEach(function (t) { state.types.add(t); });
-        state.collapse = false;
-        state.threshold = 0;
+        return;
       }
       state.expanded.clear();
       renderBar();
