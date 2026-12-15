@@ -115,11 +115,14 @@ def check():
                 assert ask("它的功效", context_id=alias["context_id"])["entry"] == "蒲公英"
                 assert ask("神草是什么药", context_id=alias["context_id"])["reason"] == "CLARIFY"
                 assert ask("甘草的剂量", web_mode="on")["reason"] == "MEDICAL_ADVICE"
-                assert ask("甘草的性状", web_mode="off")["refused"]
+                # 图谱无性状字段时回退古籍形态记载，不再拒答，也不必联网。
+                appearance = ask("甘草的性状", web_mode="off")
+                assert not appearance["refused"]
+                assert appearance["citations"][0]["source_type"] == "VECTOR"
                 search.assert_not_awaited()
                 online = ask("甘草的性状", web_mode="auto")
-                assert online["route"] == "WEB" and online["citations"][0]["url"] == url
-                search.assert_awaited_once()
+                assert online["route"] == "VECTOR" and online["citations"]
+                search.assert_not_awaited()
                 search.reset_mock()
                 print("PASS", endpoint)
 

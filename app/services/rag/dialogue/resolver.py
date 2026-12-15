@@ -57,6 +57,21 @@ def resolve_reference(turn, question, coordinator, pending):
     if text in {"不是那个", "不是这个", "不是它", "不是这味药"}:
         return None
 
+    # Meta recall (“我问了什么药材”, “刚才问的是哪味药”): no pronoun to bind,
+    # so answer with the current/last herb instead of treating it as a new
+    # identification request.
+    if re.fullmatch(
+        r"(?:我|咱们)?(?:刚才|上次|前面|之前|刚刚|上一轮|上一次|刚才的)?(?:我)?"
+        r"问(?:了|的是|的|过|在)?(?:是)?"
+        r"(?:什么|哪味|哪种|哪个|哪一味|哪|是)?(?:药材|中药|药|东西)?(?:呢|呀|啊|吗)?",
+        text,
+    ):
+        names = group or (turn.memory.history[0].names if turn.memory.history else [])
+        if not names and turn.stored and turn.stored.name:
+            names = [turn.stored.name]
+        if names:
+            return joined(names) + "的介绍"
+
     prior = re.fullmatch(r"(上上|上)(?:一个|一味|个|味)(?:药材|中药|药)?(.*)", text)
     if prior:
         groups = turn.memory.history

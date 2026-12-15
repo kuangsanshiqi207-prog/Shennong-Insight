@@ -9,7 +9,7 @@ from app.core.exceptions import QaTimeout, RagUnavailable
 from app.integration.llm import LLMClient
 from app.services.context.store import ContextStore
 
-from .contracts import RagService
+from .contracts import Plan, QueryPlan, RagService
 from .evidence.conflicts import flag_differences
 from .evidence.pool import EvidencePool
 from .evidence.records import missing_books
@@ -137,8 +137,36 @@ class GroundedRagService(RagService):
         elif request.appearance_only:
             result = graph_appearance(self.coordinator, scope.name)
             if not result:
-                result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
-                result["answer"] = "本地图谱缺少可核对的药材性状资料。"
+                # 图谱无性状字段时回退古籍形态记载（叶如/茎赤/形如等原文）。
+                retriever = getattr(self.coordinator, "retriever", None)
+                if retriever is not None and scope.entries:
+                    classic_request = QueryPlan(
+                        question,
+                        scope,
+                        Plan("VECTOR", decision.books, decision.formulas),
+                        request.fields,
+                        request.exclude_chunks,
+                        request.card,
+                        request.card_error,
+                        ("appearance",),
+                    )
+                    try:
+                        result = await answer_local(
+                            self,
+                            classic_request,
+                            extract_only,
+                            batch,
+                            aspect,
+                            online,
+                        )
+                    except (QaTimeout, RagUnavailable, httpx.TimeoutException):
+                        result = None
+                if not result or result.get("refused"):
+                    result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
+                    result["answer"] = (
+                        "本地图谱缺少可核对的药材性状资料，古籍中也未检索到"
+                        "明确的形态记载。"
+                    )
         elif not scope.herb_id and getattr(self.coordinator, "retriever", None) is None:
             result = refusal("REFUSE", "EVIDENCE_NOT_FOUND")
         else:

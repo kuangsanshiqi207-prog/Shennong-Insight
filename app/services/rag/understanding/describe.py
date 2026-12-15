@@ -219,6 +219,10 @@ def identify(question, previous, coordinator):
         return None
     if question.startswith(("为什么", "为何")) and not previous:
         return None
+    # “我问了什么药材” style meta questions are conversation recall, not a
+    # new identification request — pipeline resolves them via resolver.
+    if re.search(r"(?:我|咱们).{0,6}(?:问了|问的|在问).{0,6}(?:什么|哪味|哪个)", question):
+        return None
     if re.search(r"功效|主治|配伍|归经|古籍|药典|别名|炮制|花语|写诗|造句", question):
         return None
     if (
