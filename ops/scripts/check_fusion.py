@@ -5,9 +5,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app.services.kg.service import get_service
-from app.services.rag.coordinator import RetrievalCoordinator
-from app.services.rag.fusion import WEB_PREFIX, checked, synthesize
-from app.services.rag.retrieval import HybridRetriever
+from app.services.rag.evidence.pool import WEB_PREFIX
+from app.services.rag.generation.fusion import checked, synthesize
+from app.services.rag.search.coordinator import RetrievalCoordinator
+from app.services.rag.search.retrieval import HybridRetriever
 from app.services.rag.service import GroundedRagService
 
 
@@ -44,6 +45,9 @@ async def check():
     def draft(messages, **kwargs):
         payload = json.loads(messages[-1]["content"])
         sources = {s["source_type"]: s for s in payload["sources"]}
+        variants = [s for s in payload["sources"] if s["source_type"] == "VECTOR"]
+        assert len({s["title"] for s in variants}) > 1, variants
+        sources["VECTOR"] = next(s for s in variants if "蜜草" in s["text"])
         assert set(sources) == {"KG", "VECTOR", "WEB"} and url not in str(payload)
         def cite(kind, quote):
             assert quote in sources[kind]["text"]

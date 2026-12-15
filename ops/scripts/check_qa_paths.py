@@ -27,9 +27,9 @@ def proxy(module, handler, app_client):
 def check():
     from app.main import app
     from app.services.kg.service import get_service
-    from app.services.rag import web_search
-    from app.services.rag.coordinator import RetrievalCoordinator
-    from app.services.rag.retrieval import HybridRetriever
+    from app.services.rag.search import web_search
+    from app.services.rag.search.coordinator import RetrievalCoordinator
+    from app.services.rag.search.retrieval import HybridRetriever
     from mobile import server as mobile
     from web import dev_server as web
 
@@ -87,7 +87,28 @@ def check():
                 joint = ask("甘草和人参的功效和别名")
                 assert joint["matches"] == ["甘草", "人参"] and joint["route"] == "HYBRID"
                 assert all(t in joint["answer"] for t in ("蜜草", "鬼盖", "补脾益气", "大补元气"))
-                assert ask("它的归经", context_id=joint["context_id"])["reason"] == "CLARIFY"
+                cid = joint["context_id"]
+                choice = ask("它的归经", context_id=cid)
+                assert choice["reason"] == "CLARIFY" and choice["candidates"] == ["甘草", "人参"]
+                assert ask("选3", context_id=cid)["reason"] == "CLARIFY"
+                resumed = ask("第二个", context_id=cid, entry="甘草")
+                assert resumed["entry"] == "人参" and "归经" in resumed["answer"] and resumed["citations"]
+                switched = ask("那甘草呢", context_id=cid)
+                assert switched["entry"] == "甘草" and "归经" in switched["answer"]
+                pair = ask("甘草和人参的功效")
+                pair_id = pair["context_id"]
+                shared = ask("性味呢", context_id=pair_id)
+                assert shared["matches"] == ["甘草", "人参"] and shared["answer"].count("性味") >= 2
+                corrected = ask("不是第二个，是当归", context_id=pair_id)
+                assert corrected["matches"] == ["甘草", "当归"] and "性味" in corrected["answer"]
+                one = ask("第二个的归经呢", context_id=pair_id)
+                assert one["entry"] == "当归" and "归经" in one["answer"]
+                assert ask("不是当归，是人参", context_id=pair_id)["entry"] == "人参"
+                ambiguous = ask("神草是什么药")
+                assert ambiguous["context_id"] and "人参" in ambiguous["candidates"]
+                resolved = ask("选人参", context_id=ambiguous["context_id"])
+                assert resolved["entry"] == "人参" and "神草" in resolved["answer"]
+                assert resolved["citations"] and all("神草" in c["snippet"] for c in resolved["citations"])
                 assert ask("什么是十八反")["route"] == "CONCEPT"
                 alias = ask("黄花地丁是什么药")
                 assert alias["entry"] == "蒲公英" and alias["route"] == "VECTOR"

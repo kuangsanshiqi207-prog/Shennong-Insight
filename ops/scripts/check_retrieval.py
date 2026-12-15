@@ -1,5 +1,5 @@
 """Development smoke test on pending sources. Never sends passages to an LLM."""
-from app.services.rag.retrieval import HybridRetriever
+from app.services.rag.search.retrieval import HybridRetriever
 from app.services.vector.local import LocalVectorService
 
 

@@ -71,7 +71,7 @@ def backend(live):
         server.mode, server.calls = "ok", 0
         os.environ.update(SN_LLM_API_BASE=f"http://127.0.0.1:{server.server_port}/v1",
                           SN_LLM_MODEL="test-model", SN_LLM_API_KEY="local-only",
-                          NO_PROXY="127.0.0.1,localhost", SN_LLM_TIMEOUT_S="10")
+                          NO_PROXY="127.0.0.1,localhost", SN_LLM_TIMEOUT_S="2")
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -101,8 +101,13 @@ def check_recognition(client):
         if question.startswith("它"):
             require(not data["refused"] and "薄荷" in data["answer"]
                     and data["citations"][0]["doc_id"] == "demo-mint", "Wrong mint answer")
+        elif question.startswith("甘草"):
+            require(not data["refused"] and data["entry"] == "甘草"
+                    and data["citations"][0]["doc_id"] == "demo" and "蜜草" in data["answer"]
+                    and "薄荷" not in data["answer"], "Explicit switch still used recognition context")
         else:
-            require(data["refused"] and not data["citations"], "Unexpected answer")
+            require(data["refused"] and not data["citations"] and data["reason"] == "MEDICAL_ADVICE",
+                    "Unexpected answer")
         print("Mock recognition ->", question, data["reason"], data["answer"])
 
 

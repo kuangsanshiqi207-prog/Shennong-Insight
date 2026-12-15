@@ -12,7 +12,7 @@ from contextlib import closing
 import httpx
 
 from app.core.deepseek_key import require_key
-from app.services.rag.aliases import AliasIndex, candidates
+from app.services.rag.understanding.aliases import AliasIndex, candidates
 from app.services.vector.index import DATA, load_rows
 from ops.scripts.alias_pilot import batch_body, parse_response, request_batch, verify
 

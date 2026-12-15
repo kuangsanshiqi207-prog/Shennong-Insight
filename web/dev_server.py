@@ -26,7 +26,7 @@ sys.path.insert(0, ROOT)
 
 from app.core.config import settings  # noqa: E402
 from app.services.kg.service import SnapshotKGService  # noqa: E402
-from app.services.rag.retrieval import local_retriever  # noqa: E402
+from app.services.rag.search.retrieval import local_retriever  # noqa: E402
 
 from web.classics import Classics  # noqa: E402
 

@@ -3,11 +3,11 @@ import asyncio
 from collections import defaultdict
 
 from app.services.kg.service import get_service
-from app.services.rag.aliases import AliasIndex, entry_map
-from app.services.rag.coordinator import RetrievalCoordinator
-from app.services.rag.entities import resolve_turn_scope
-from app.services.rag.retrieval import HybridRetriever, entry_context
+from app.services.rag.search.coordinator import RetrievalCoordinator
+from app.services.rag.search.retrieval import HybridRetriever, entry_context
 from app.services.rag.service import GroundedRagService
+from app.services.rag.understanding.aliases import AliasIndex, entry_map
+from app.services.rag.understanding.entities import resolve_turn_scope
 
 
 async def check():

@@ -117,7 +117,7 @@ def run():
     from app.core.constants import Role
     from app.core.security import issue_token
     from app.main import app
-    from app.services.rag.generation import evidence
+    from app.services.rag.evidence.records import evidence
 
     results = []
     ctx = None
@@ -128,7 +128,7 @@ def run():
         retrieve = coordinator.retrieve
         pool = []
 
-        async def observed(question, scope):
+        async def observed(question, scope=None):
             result = await retrieve(question, scope)
             pool.extend(evidence(result, include_pending=True))
             return result
