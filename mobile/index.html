@@ -3,181 +3,470 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2f7d5d">
+<meta name="theme-color" content="#f6f3ea">
 <title>神农智鉴 · 移动端</title>
 <style>
   :root{
-    --green:#2f7d5d; --green-d:#25684c; --green-l:#e6f0ec;
-    --red:#c0392b; --amber:#b9770e; --bg:#f4f6f5;
-    --card:#ffffff; --line:#e6ebe8; --muted:#8a938e; --text:#22302a;
+    --ink:#2c3a2f; --ink-soft:#5f6c60;
+    --paper:#f6f3ea; --paper-2:#fffdf7;
+    --line:#ddd6c3; --seal:#b23a2b;
+    --brand:#4f6047; --brand-dark:#3d4b37; --brand-light:#e9efe4;
+    --green:#4f6047; --green-d:#3d4b37; --green-l:#e9efe4;
+    --red:#a93226; --amber:#a06a20;
+    --bg:#f6f3ea; --card:#fffdf7; --muted:#8b9184; --text:#2c3a2f;
+    --serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
   html,body{margin:0; padding:0;}
   body{
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-    background:var(--bg); color:var(--text); font-size:15px; line-height:1.6;
+    background:
+      radial-gradient(rgba(90,80,60,.10) 1px, transparent 1.2px) 0 0 / 26px 26px,
+      linear-gradient(160deg, #faf7ee 0%, #f4f1e6 45%, #efecdf 100%);
+    color:var(--text); font-size:15px; line-height:1.6;
   }
+  h1,h2,h3,.detail-title,.detail-head h2,.profile .name{font-family:var(--serif); letter-spacing:.05em;}
   .app{max-width:520px; margin:0 auto; min-height:100vh; display:flex; flex-direction:column;}
 
-  /* 顶栏 */
+  /* 顶栏：纸色 + 墨线 + 朱砂印章 */
   header{
-    position:sticky; top:0; z-index:10; background:var(--green); color:#fff;
+    position:sticky; top:0; z-index:10; background:var(--paper-2); color:var(--ink);
+    border-bottom:1px solid var(--line);
     padding:calc(env(safe-area-inset-top,0px) + 12px) 16px 12px;
     display:flex; align-items:center; justify-content:space-between;
   }
-  header h1{font-size:17px; margin:0; font-weight:600;}
-  header .who{font-size:13px; opacity:.95; cursor:pointer;}
+  header .brand{display:flex; align-items:center; gap:9px;}
+  header .brand .seal{
+    width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center;
+    background:var(--seal); color:#fff; border-radius:5px; font-family:var(--serif);
+    font-size:17px; font-weight:700; transform:rotate(-2deg); box-shadow:0 2px 6px rgba(120,40,20,.22);
+  }
+  header h1{font-size:18px; margin:0; font-weight:700; letter-spacing:.08em;}
+  header .who{font-size:13px; color:var(--ink-soft); cursor:pointer;}
 
   /* 主区 */
-  main{flex:1; padding:16px 16px calc(70px + env(safe-area-inset-bottom,0px));}
+  main{flex:1; padding:16px 16px calc(92px + env(safe-area-inset-bottom,0px));}
   .screen{display:none;}
-  .screen.active{display:block;}
+  .screen.active{display:block; animation:fadeIn .3s ease;}
+  @keyframes fadeIn{from{opacity:0; transform:translateY(6px);}to{opacity:1; transform:none;}}
 
-  .card{background:var(--card); border-radius:12px; padding:16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.04);}
-  .hint{color:var(--muted); font-size:13px; margin:0 0 12px;}
+  .card{background:var(--paper-2); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; box-shadow:inset 0 0 0 1px #fff;}
+  .hint{color:var(--ink-soft); font-size:13px; margin:0 0 12px;}
 
   /* 按钮 */
   .btn{display:block; width:100%; border:none; border-radius:10px; padding:13px; font-size:16px;
-       font-weight:600; cursor:pointer; background:var(--green); color:#fff;}
-  .btn:disabled{background:#b9c4be; cursor:not-allowed;}
-  .btn.ghost{background:var(--green-l); color:var(--green-d);}
-  .btn.secondary{background:#fff; color:var(--green-d); border:1px solid var(--green);}
+       font-weight:600; cursor:pointer; background:var(--brand); color:#fff;
+       box-shadow:0 3px 10px rgba(60,75,45,.18); transition:background .15s ease, transform .12s ease;}
+  .btn:active{transform:translateY(1px);}
+  .btn:disabled{background:#c9c6ba; color:#f3f1e8; cursor:not-allowed; box-shadow:none;}
+  .btn.ghost{background:var(--paper-2); color:var(--brand-dark); border:1px solid var(--line); box-shadow:none;}
+  .btn.secondary{background:#fff; color:var(--brand-dark); border:1px solid var(--line); box-shadow:none;}
+  .btn.secondary.active{background:var(--brand); color:#fff; border-color:var(--brand);}
   .row{display:flex; gap:10px;}
   .row .btn{flex:1;}
 
-  /* 图片选择 */
-  .picker{display:flex; gap:10px; margin-bottom:12px;}
-  .thumbs{display:flex; flex-wrap:wrap; gap:8px; margin:12px 0;}
-  .thumb{position:relative; width:72px; height:72px; border-radius:8px; overflow:hidden; border:1px solid var(--line);}
-  .thumb img{width:100%; height:100%; object-fit:cover; display:block;}
-  .thumb .x{position:absolute; top:0; right:0; width:20px; height:20px; line-height:20px; text-align:center;
-            background:rgba(0,0,0,.55); color:#fff; font-size:13px; cursor:pointer;}
-
   .field{display:flex; justify-content:space-between; gap:12px; padding:6px 0; font-size:14px;}
-  .field .k{color:var(--muted); flex-shrink:0;}
+  .field .k{color:var(--ink-soft); flex-shrink:0;}
   .field .v{text-align:right;}
   .chips{display:flex; flex-wrap:wrap; gap:6px;}
-  .chip{background:var(--green-l); color:var(--green-d); border-radius:6px; padding:2px 9px; font-size:13px;}
-  .chip.warn{background:#fdecea; color:var(--red);}
+  .chip{background:var(--brand-light); color:var(--brand-dark); border-radius:6px; padding:2px 9px; font-size:13px; border:1px solid #dbe2d3;}
+  .chip.warn{background:#fbf2ee; color:var(--seal); border-color:#efd6cc;}
 
   /* 结果候选 */
   .cand{display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line);}
   .cand:last-child{border-bottom:none;}
-  .cand .nm{font-weight:600; min-width:56px;}
-  .cand .pt{color:var(--muted); font-size:12px; min-width:40px;}
+  .cand .nm{font-weight:600; min-width:56px; font-family:var(--serif);}
+  .cand .pt{color:var(--ink-soft); font-size:12px; min-width:40px;}
   .bar{flex:1; height:8px; background:var(--line); border-radius:5px; overflow:hidden;}
-  .bar .fill{height:100%; background:var(--green); border-radius:5px;}
-  .cand .pct{font-size:13px; color:var(--green-d); min-width:52px; text-align:right;}
+  .bar .fill{height:100%; background:var(--brand); border-radius:5px;}
+  .cand .pct{font-size:13px; color:var(--brand-dark); min-width:52px; text-align:right;}
 
-  .top1{background:var(--green-l); border-radius:12px; padding:16px; text-align:center; margin-bottom:12px;}
-  .top1 .big{font-size:26px; font-weight:700; color:var(--green-d);}
-  .top1 .sub{color:var(--muted); font-size:13px; margin-top:2px;}
+  .top1{background:var(--brand-light); border:1px solid #dbe2d3; border-radius:12px; padding:16px; text-align:center; margin-bottom:12px;}
+  .top1 .big{font-size:26px; font-weight:700; color:var(--brand-dark); font-family:var(--serif);}
+  .top1 .sub{color:var(--ink-soft); font-size:13px; margin-top:2px;}
 
-  .notice{background:#fdecea; color:var(--red); border-radius:10px; padding:14px; font-size:14px;}
+  .notice{background:#fbf2ee; color:var(--seal); border:1px solid #efd6cc; border-radius:10px; padding:14px; font-size:14px;}
+  .cand.clickable{cursor:pointer;}
+  .cand.sel{background:var(--brand-light); border-radius:8px; margin:2px -9px; padding:9px;}
+  .followups{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px;}
+  .followups .lbl{color:var(--ink-soft); font-size:13px; align-self:center;}
+  .fq{background:var(--paper-2); border:1px solid var(--line); color:var(--brand-dark); border-radius:999px; padding:6px 13px; font-size:13px; cursor:pointer;}
+  .llm-note{background:#f2f7f1; color:#3c6b4f; border:1px solid #d6e4d2; border-radius:10px; padding:12px 14px; font-size:13px; margin-bottom:10px;}
+  .recog-warn{background:#fdf6ec; color:#8a5a00; border:1px solid #ecd9b4; border-radius:10px; padding:12px 14px; font-size:13px; margin-bottom:10px;}
 
   /* 问答 */
-  .ctx{display:flex; align-items:center; justify-content:space-between; background:var(--green-l);
-       border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:14px;}
-  .ctx .lbl{color:var(--muted);}
+  .ctx{display:flex; align-items:center; justify-content:space-between; background:var(--brand-light);
+       border:1px solid #dbe2d3; border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:14px;}
+  .ctx .lbl{color:var(--ink-soft);}
   .chat{display:flex; flex-direction:column; gap:10px; margin-bottom:12px;}
   .msg{max-width:82%; padding:10px 13px; border-radius:12px; font-size:14px; white-space:pre-wrap; word-break:break-word;}
-  .msg.user{align-self:flex-end; background:var(--green); color:#fff; border-bottom-right-radius:4px;}
-  .msg.bot{align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:4px;}
-  .cite{margin-top:8px; font-size:12px; color:var(--muted); border-left:3px solid var(--green); padding-left:8px;}
+  .msg.user{align-self:flex-end; background:#e7ece0; color:#24331f; border:1px solid #d5ddcd; border-bottom-right-radius:4px;}
+  .msg.bot{align-self:flex-start; background:var(--paper-2); border:1px solid var(--line); border-bottom-left-radius:4px;}
+  .cite{margin-top:8px; font-size:12px; color:var(--ink-soft); border-left:3px solid var(--brand); padding-left:8px;}
   .cite b{color:var(--text);}
-  .refused{background:#fdecea; color:var(--red);}
+  .refused{background:#fbf2ee; color:var(--seal); border-color:#efd6cc;}
 
-  .composer{display:flex; gap:8px;}
-  .composer input{flex:1; border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; outline:none;}
-  .composer input:focus{border-color:var(--green);}
-  .composer button{width:76px; border:none; border-radius:10px; background:var(--green); color:#fff; font-size:15px; cursor:pointer;}
-  .composer button:disabled{background:#b9c4be;}
+  .composer{display:flex; flex-direction:column; gap:8px;}
+  .composer-row{display:flex; gap:8px; align-items:center;}
+  .attach-btn{flex:none; width:44px; height:44px; display:grid; place-items:center; border:1px solid var(--line); border-radius:12px; background:var(--paper-2); color:var(--brand-dark); cursor:pointer;}
+  .attach-btn:active{background:var(--brand-light);}
+  .attach-previews{display:flex; flex-wrap:wrap; gap:8px;}
+  .attach-previews:empty{display:none;}
+  .attach-previews .ap{position:relative; width:64px; height:64px; border-radius:8px; overflow:hidden; border:1px solid var(--line);}
+  .attach-previews .ap img{width:100%; height:100%; object-fit:cover; display:block;}
+  .attach-previews .ap .x{position:absolute; top:0; right:0; width:18px; height:18px; line-height:18px; text-align:center; background:rgba(60,48,32,.6); color:#fff; font-size:12px; cursor:pointer;}
+  .composer input{flex:1; min-width:0; border:1px solid var(--line); border-radius:12px; padding:0 14px; font-size:15px; outline:none; background:#fff; color:var(--ink); height:44px;}
+  .composer input:focus{border-color:var(--brand);}
+  .composer .send-btn{flex:none; width:64px; height:44px; border:none; border-radius:12px; background:var(--brand); color:#fff; font-size:15px; cursor:pointer;}
+  .composer .send-btn:disabled{background:#c9c6ba;}
+  .msg-img{display:block; width:100%; max-width:220px; border-radius:10px; margin-bottom:6px;}
+
+  /* 上传图片选择（底部弹层） */
+  .mask.bottom{align-items:flex-end; padding:0;}
+  .sheet{width:100%; max-width:520px; margin:0 auto; background:var(--paper-2); border:1px solid var(--line); border-bottom:none; border-radius:16px 16px 0 0; padding:6px 12px calc(12px + env(safe-area-inset-bottom,0px)); box-shadow:inset 0 0 0 1px #fff;}
+  .sheet button{display:block; width:100%; border:none; background:none; padding:15px; font-size:16px; color:var(--text); text-align:center; cursor:pointer; border-bottom:1px solid var(--line); font-family:inherit;}
+  .sheet button:last-child{border-bottom:none;}
+  .sheet button:active{background:var(--brand-light);}
+  .sheet button.cancel{color:var(--ink-soft);}
 
   /* 我的 */
   .profile{text-align:center; padding:20px 16px;}
-  .avatar{width:64px; height:64px; border-radius:50%; background:var(--green); color:#fff; font-size:28px;
-          line-height:64px; margin:0 auto 10px;}
-  .profile .name{font-size:18px; font-weight:600;}
-  .profile .acct{color:var(--muted); font-size:13px;}
+  .avatar{width:64px; height:64px; border-radius:50%; background:var(--seal); color:#fff; font-size:28px;
+          line-height:64px; margin:0 auto 10px; font-family:var(--serif); box-shadow:0 4px 12px rgba(120,40,20,.2);}
+  .profile .name{font-size:18px; font-weight:700; color:var(--ink);}
+  .profile .acct{color:var(--ink-soft); font-size:13px;}
 
-  /* 底部导航 */
-  nav.tabbar{position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid var(--line);
-             display:flex; padding-bottom:env(safe-area-inset-bottom,0px); z-index:10; max-width:520px; margin:0 auto;}
-  nav.tabbar button{flex:1; background:none; border:none; padding:10px 0; font-size:13px; color:var(--muted); cursor:pointer;}
-  nav.tabbar button.active{color:var(--green); font-weight:700;}
+  /* 底部导航：印章式 */
+  nav.tabbar{position:fixed; bottom:0; left:0; right:0; background:var(--paper-2); border-top:1px solid var(--line);
+             display:flex; padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px)); z-index:10; max-width:520px; margin:0 auto;}
+  nav.tabbar button{flex:1; background:none; border:none; padding:4px 0; font-size:12px; color:var(--ink-soft); cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px;}
+  nav.tabbar .tb-seal{width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center;
+      font-family:var(--serif); font-size:14px; border:1px solid currentColor; border-radius:4px; opacity:.7; line-height:1;}
+  nav.tabbar button.active{color:var(--seal);}
+  nav.tabbar button.active .tb-seal{background:var(--seal); border-color:var(--seal); color:#fff; opacity:1;}
 
   /* 弹层 */
-  .mask{position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:50; padding:24px;}
+  .mask{position:fixed; inset:0; background:rgba(40,36,28,.45); display:none; align-items:center; justify-content:center; z-index:50; padding:24px;}
   .mask.show{display:flex;}
-  .dialog{background:#fff; border-radius:14px; padding:22px; width:100%; max-width:360px;}
+  .dialog{background:var(--paper-2); border:1px solid var(--line); border-radius:14px; padding:22px; width:100%; max-width:360px; box-shadow:inset 0 0 0 1px #fff;}
   .dialog h2{margin:0 0 16px; font-size:18px;}
-  .dialog input{width:100%; border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; margin-bottom:12px; outline:none;}
-  .dialog input:focus{border-color:var(--green);}
-  .dialog .err{color:var(--red); font-size:13px; margin-bottom:10px; min-height:18px;}
-  .dialog .switch{color:var(--green); font-size:14px; text-align:center; cursor:pointer; margin-top:12px;}
+  .dialog input{width:100%; border:1px solid var(--line); border-radius:10px; padding:12px; font-size:15px; margin-bottom:12px; outline:none; background:#fff; color:var(--ink);}
+  .dialog input:focus{border-color:var(--brand);}
+  .dialog .err{color:var(--seal); font-size:13px; margin-bottom:10px; min-height:18px;}
+  .dialog .switch{color:var(--brand-dark); font-size:14px; text-align:center; cursor:pointer; margin-top:12px;}
   .muted{color:var(--muted);}
+
+  /* 全局轻提示 */
+  .toast{position:fixed; left:50%; bottom:calc(84px + env(safe-area-inset-bottom,0px)); transform:translateX(-50%) translateY(16px);
+         background:rgba(44,58,47,.94); color:#f3ecda; padding:10px 16px; border-radius:10px; font-size:14px; z-index:99;
+         opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:86%; text-align:center;}
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+  /* 菜单 & 抽屉 */
+  .menu-btn{background:none;border:none;color:var(--ink);font-size:20px;cursor:pointer;padding:0 4px;line-height:1;}
+  .drawer-mask{position:fixed;inset:0;background:rgba(40,36,28,.35);display:none;z-index:40;}
+  .drawer-mask.show{display:block;}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:72%;max-width:300px;background:var(--paper-2);z-index:41;
+          transform:translateX(100%);transition:transform .25s ease;box-shadow:-4px 0 16px rgba(60,48,32,.14);
+          padding:calc(env(safe-area-inset-top,0px) + 16px) 0 16px;display:flex;flex-direction:column;gap:2px; border-left:1px solid var(--line);}
+  .drawer.show{transform:translateX(0);}
+  .drawer button{background:none;border:none;text-align:left;padding:15px 22px;font-size:15px;color:var(--text);cursor:pointer;border-bottom:1px solid var(--line);}
+  .drawer button:active{background:var(--brand-light);}
+  .drawer .dr-seal{display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px;
+      margin-right:10px; font-family:var(--serif); font-size:14px; border:1px solid currentColor; border-radius:4px; color:var(--seal); vertical-align:-5px;}
+
+  /* 筛选栏 / 网格 / 分页 */
+  .filter-bar{display:flex;gap:8px;margin-bottom:12px;}
+  .filter-bar input{flex:1;border:1px solid var(--line);border-radius:10px;padding:11px;font-size:14px;outline:none;min-width:0;background:#fff;color:var(--ink);}
+  .filter-bar select{border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;background:#fff;outline:none;color:var(--ink);}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+  .herb-card,.formula-card{background:var(--paper-2);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:inset 0 0 0 1px #fff;cursor:pointer;}
+  .herb-card:active,.formula-card:active{background:var(--brand-light);}
+  .herb-card .img{height:88px;background:var(--brand-light);border:1px solid #e3e6da;border-radius:8px;overflow:hidden;margin-bottom:8px;display:flex;align-items:center;justify-content:center;color:var(--ink-soft);font-size:12px;}
+  .herb-card .img img{width:100%;height:100%;object-fit:cover;display:block;}
+  .herb-card .nm{font-weight:600;font-size:14px; font-family:var(--serif); color:var(--ink);}
+  .herb-card .lt{color:var(--ink-soft);font-size:11px;margin-top:1px;}
+  .herb-card .tag{font-size:11px;color:var(--seal);}
+  .formula-card .nm{font-weight:600;font-size:14px; font-family:var(--serif); color:var(--ink);}
+  .formula-card .cp{color:var(--ink-soft);font-size:12px;margin-top:2px;}
+  .pager{display:flex;align-items:center;gap:10px;justify-content:center;margin-top:14px;}
+  .pager .btn{width:auto;padding:9px 16px;font-size:14px;}
+
+  /* 图谱 */
+  .kg-canvas{width:100%;height:420px;background:var(--paper-2);border:1px solid var(--line);border-radius:12px;margin-bottom:10px;box-shadow:inset 0 0 0 1px #fff;overflow:hidden;}
+
+  /* 管理统计 */
+  .stat-cards{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;}
+  .stat-cards .sc{flex:1;min-width:90px;background:var(--paper-2);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;box-shadow:inset 0 0 0 1px #fff;}
+  .stat-cards .sc b{display:block;font-size:20px;color:var(--brand-dark);}
+  .stat-cards .sc span{font-size:12px;color:var(--ink-soft);}
+
+  /* 详情弹层 */
+  .detail-mask{position:fixed; inset:0; background:rgba(40,36,28,.45); display:none; z-index:50;}
+  .detail-mask.show{display:block;}
+  .detail-sheet{position:absolute; left:0; right:0; bottom:0; top:48px; margin:0 auto; max-width:520px;
+                background:var(--paper); border-radius:16px 16px 0 0; overflow:hidden; display:flex; flex-direction:column;}
+  .detail-head{background:var(--brand); color:#fff; padding:14px 16px; display:flex; align-items:center; justify-content:space-between;}
+  .detail-head h2{margin:0; font-size:17px;}
+  .detail-head button{background:none; border:none; color:#fff; font-size:22px; cursor:pointer; line-height:1;}
+  .detail-body{flex:1; overflow-y:auto; padding:16px 16px calc(24px + env(safe-area-inset-bottom,0px));}
+  .detail-title{font-size:20px; font-weight:700; color:var(--brand-dark);}
+  .detail-latin{color:var(--ink-soft); font-size:13px; margin:4px 0 10px;}
+  .detail-section{margin-bottom:16px;}
+  .detail-section h3{font-size:15px; color:var(--brand-dark); margin:0 0 8px; padding-left:8px; border-left:3px solid var(--seal);}
+  .tox-row{border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:13px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;}
+  .tox-row.safe{background:#eef4ec; color:#3c6b4f; border:1px solid #d6e4d2;}
+  .tox-row.danger-mid{background:#fbf2ee; color:#a93226; border:1px solid #efd6cc;}
+  .tox-row.danger-high{background:#f8e4e0; color:#922b21; border:1px solid #e7c2bb;}
+  .tox-row.danger-low{background:#fdf6ec; color:#8a5a00; border:1px solid #ecd9b4;}
+
+  /* 辨证 */
+  .syn-chip{display:inline-block; border:1px solid var(--line); color:var(--brand-dark); background:var(--paper-2);
+            border-radius:999px; padding:6px 13px; font-size:13px; margin:0 8px 8px 0; cursor:pointer;}
+  .syn-chip.sel{background:var(--brand); color:#fff; border-color:var(--brand);}
+  .syn-quote{background:var(--paper-2); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; border-left:3px solid var(--seal);}
+  .syn-quote strong{font-size:13px; color:var(--brand-dark); font-family:var(--serif);}
+  .syn-quote p{font-size:13px; margin:6px 0 0; color:var(--text); font-family:var(--serif);}
+
+  /* 图谱节点结果列表 */
+  .kg-hit{padding:11px 0; border-bottom:1px dashed var(--line); cursor:pointer; display:flex; align-items:center; gap:8px;}
+  .kg-hit .dot{width:10px; height:10px; border-radius:50%; flex-shrink:0;}
+  .kg-hit b{font-size:14px;}
+  .kg-hit span{color:var(--ink-soft); font-size:12px;}
+
+  /* 欢迎页：书籍翻开入场 */
+  .welcome{position:fixed; inset:0; z-index:120; overflow:hidden; display:flex; align-items:center; justify-content:center;
+    background:
+      radial-gradient(rgba(90,80,60,.10) 1px, transparent 1.2px) 0 0 / 26px 26px,
+      linear-gradient(160deg, #faf7ee 0%, #f4f1e6 45%, #efecdf 100%);}
+  .welcome-skip{position:absolute; top:calc(env(safe-area-inset-top,0px) + 18px); right:22px; z-index:5;
+    border:1px solid var(--line); background:rgba(255,253,247,.86); color:var(--ink-soft); border-radius:999px;
+    padding:6px 16px; font-size:13px; font-family:var(--serif); letter-spacing:.1em; cursor:pointer;}
+  .welcome-skip:active{color:var(--seal); border-color:var(--seal);}
+  .book-closed{position:relative; width:min(300px,72vw); aspect-ratio:3/4; cursor:pointer; animation:bookIn .7s cubic-bezier(.2,.8,.2,1) both;}
+  .book-cover{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px;
+    color:#f3ecda; border-radius:4px 10px 10px 4px;
+    background:
+      radial-gradient(120% 90% at 20% 10%, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 55%),
+      repeating-linear-gradient(0deg, rgba(0,0,0,.05) 0 1px, transparent 1px 4px),
+      linear-gradient(135deg, #33473a 0%, #3f5a47 55%, #48654f 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 22px 45px rgba(30,40,25,.35), -6px 6px 0 -3px #2f3d33, -12px 12px 0 -6px #2b382f; overflow:hidden;}
+  .book-cover::before{content:""; position:absolute; top:8%; bottom:8%; right:10px; width:2px;
+    background:repeating-linear-gradient(180deg, rgba(255,255,255,.28) 0 10px, transparent 10px 24px); opacity:.7;}
+  .book-cover::after{content:""; position:absolute; left:0; top:0; bottom:0; width:16px;
+    background:linear-gradient(90deg, rgba(0,0,0,.35) 0%, rgba(0,0,0,0) 100%); border-radius:4px 0 0 4px;}
+  .book-seal{width:44px; height:44px; display:inline-flex; align-items:center; justify-content:center;
+    font-family:var(--serif); font-size:24px; color:#fff; background:var(--seal); border-radius:6px;
+    box-shadow:0 3px 10px rgba(0,0,0,.25); transform:rotate(-3deg); position:relative; z-index:1;}
+  .book-title{writing-mode:vertical-rl; text-orientation:upright; font-family:var(--serif); font-weight:700; font-size:38px;
+    letter-spacing:.22em; padding:16px 10px; border:1px solid rgba(245,239,224,.45); background:rgba(255,255,255,.05); position:relative; z-index:1;}
+  .book-sub{font-family:var(--serif); font-size:12px; letter-spacing:.3em; opacity:.72; position:relative; z-index:1;}
+  .book-hint{position:absolute; bottom:6%; font-size:12px; letter-spacing:.3em; color:rgba(245,239,224,.78);
+    animation:hintPulse 2.4s ease-in-out infinite; z-index:1;}
+  .book-edge{position:absolute; right:-10px; top:6px; bottom:6px; width:10px;
+    background:repeating-linear-gradient(90deg, #e8e1cf 0 2px, #cfc6b0 2px 3px); border-radius:0 4px 4px 0;}
+  @keyframes bookIn{from{opacity:0; transform:translateY(26px) scale(.94);}to{opacity:1; transform:none;}}
+  @keyframes hintPulse{0%,100%{opacity:.35;}50%{opacity:.9;}}
+  .welcome.leaving{animation:welcomeOut .38s ease forwards; pointer-events:none;}
+  @keyframes welcomeOut{to{opacity:0; transform:scale(1.04);}}
 </style>
+<script src="vendor/echarts.min.js"></script>
 </head>
 <body>
+<!-- 欢迎页：书籍翻开入场 -->
+<div id="welcomePage" class="welcome">
+  <button type="button" id="welcomeSkip" class="welcome-skip">跳过 ›</button>
+  <div class="book-closed" id="bookClosed" role="button" tabindex="0" aria-label="翻开《神农智鉴》">
+    <div class="book-cover">
+      <span class="book-seal">神</span>
+      <div class="book-title">神农智鉴</div>
+      <span class="book-sub">中草药识别与知识科普</span>
+      <span class="book-hint">轻启书页</span>
+    </div>
+    <div class="book-edge"></div>
+  </div>
+</div>
+
 <div class="app">
   <header>
-    <h1>神农智鉴</h1>
-    <span class="who" id="headerWho"></span>
+    <div class="brand"><span class="seal">神</span><h1>神农智鉴</h1></div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="who" id="headerWho"></span>
+      <button type="button" id="btnMenu" class="menu-btn" aria-label="更多菜单">☰</button>
+    </div>
   </header>
 
   <main>
-    <!-- 识别 -->
+    <!-- 识药：拍照识药 · 智能问答（融合） -->
     <section id="screen-recognize" class="screen active">
-      <div class="card">
-        <p class="hint">拍摄或选择中药材照片（最多 4 张）</p>
-        <div class="row">
-          <button class="btn secondary" id="btnCamera">拍照</button>
-          <button class="btn secondary" id="btnGallery">相册多选</button>
-        </div>
-        <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
-        <input type="file" id="galleryInput" accept="image/*" multiple hidden>
-        <div class="thumbs" id="thumbs"></div>
-        <div class="field">
-          <span class="k">返回数量 top_k</span>
-          <select id="topK" style="padding:6px 10px;border-radius:8px;border:1px solid var(--line);">
-            <option value="1">1</option>
-            <option value="3" selected>3</option>
-            <option value="5">5</option>
-            <option value="10">10</option>
-          </select>
-        </div>
-        <button class="btn" id="btnRecognize" disabled>开始识别</button>
-        <p class="hint" id="recognizeStatus" style="margin-top:10px;"></p>
-      </div>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+      <input type="file" id="galleryInput" accept="image/*" multiple hidden>
       <div id="recognizeResult"></div>
-    </section>
 
-    <!-- 问答 -->
-    <section id="screen-qa" class="screen">
       <div class="ctx" id="qaCtx">
         <span style="display:flex;align-items:center;gap:6px;min-width:0;"><img id="qaThumb" alt="识别图片" style="width:28px;height:28px;object-fit:cover;border-radius:6px;display:none;"><span><span id="qaCtxLabel">识别上下文</span>：<b id="qaHerb">未选择</b></span></span>
         <span class="muted" style="font-size:12px;" id="qaCtxId"></span>
-        <button type="button" id="btnClearCtx" style="border:0;background:transparent;color:#b9770e;cursor:pointer;font-size:13px;display:none;">清除 ×</button>
-        <button type="button" id="btnNewChat" style="border:1px solid #b9c4be;background:#fff;color:#25684c;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;">＋ 新建对话</button>
+        <button type="button" id="btnClearCtx" style="border:0;background:transparent;color:#b23a2b;cursor:pointer;font-size:13px;display:none;">清除 ×</button>
+        <button type="button" id="btnNewChat" style="border:1px solid var(--line);background:var(--paper-2);color:var(--brand-dark);border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;">＋ 新建对话</button>
       </div>
       <div class="chat" id="chat"></div>
       <div class="composer">
-        <input id="qaInput" placeholder="输入追问，如：它有哪些禁忌？">
-        <button id="qaSend">发送</button>
+        <div id="attachPreviews" class="attach-previews"></div>
+        <p class="hint" id="recognizeStatus" style="margin:0;display:none;"></p>
+        <div class="composer-row">
+          <button type="button" id="btnAttach" class="attach-btn" aria-label="上传图片">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          </button>
+          <input id="qaInput" placeholder="上传图片识别，或直接提问…">
+          <button id="qaSend" class="send-btn">发送</button>
+        </div>
       </div>
     </section>
 
-    <!-- 我的 -->
+    <!-- 辨证：由症寻方 -->
+    <section id="screen-syndrome" class="screen">
+      <div class="card">
+        <h3 style="margin:0 0 8px;">辨证 · 由症寻方</h3>
+        <p class="hint">按「症状 → 方剂 → 药材 → 古籍」逐步探索</p>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="synQuery" type="search" maxlength="30" placeholder="输入症状，如：头痛" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:15px;outline:none;">
+          <button type="button" id="synSearchBtn" class="btn secondary" style="flex:none;width:auto;padding:12px 16px;">查找</button>
+        </div>
+        <div id="synSymptoms"></div>
+      </div>
+      <div id="synFormulas"></div>
+      <div id="synHerbs"></div>
+      <div id="synClassics"></div>
+    </section>
+
+    <!-- 药材库 -->
+    <section id="screen-library" class="screen">
+      <div class="filter-bar">
+        <input id="libSearch" placeholder="搜索药材名称…">
+        <select id="toxFilter">
+          <option value="">全部</option>
+          <option value="toxic">毒性</option>
+          <option value="safe">无毒</option>
+        </select>
+      </div>
+      <div id="herbGrid" class="grid"></div>
+      <div class="pager">
+        <button id="prevPage" class="btn ghost">上一页</button>
+        <span id="pageInfo" class="muted"></span>
+        <button id="nextPage" class="btn ghost">下一页</button>
+      </div>
+    </section>
+
+    <!-- 方剂 -->
+    <section id="screen-formula" class="screen">
+      <div class="filter-bar">
+        <input id="formulaSearch" placeholder="搜索方剂，如：六味地黄丸…">
+      </div>
+      <div id="formulaGrid" class="grid"></div>
+      <div class="pager">
+        <button id="fPrevPage" class="btn ghost">上一页</button>
+        <span id="fPageInfo" class="muted"></span>
+        <button id="fNextPage" class="btn ghost">下一页</button>
+      </div>
+    </section>
+
+    <!-- 知识图谱（2D） -->
+    <section id="screen-graph" class="screen">
+      <div class="card">
+        <h3 style="margin:0 0 8px;">知识图谱</h3>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="graphSearchInput" type="text" maxlength="64" placeholder="搜索节点，如：人参、头痛" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:15px;outline:none;">
+          <button type="button" id="graphSearchBtn" class="btn secondary" style="flex:none;width:auto;padding:12px 16px;">搜索</button>
+        </div>
+        <div class="row" style="align-items:center;gap:6px;">
+          <input id="kgPathFrom" type="text" maxlength="40" placeholder="起点" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;outline:none;">
+          <span class="muted" style="flex:none;">→</span>
+          <input id="kgPathTo" type="text" maxlength="40" placeholder="终点" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;outline:none;">
+          <button type="button" id="kgPathGo" class="btn secondary" style="flex:none;width:auto;padding:12px 16px;">找联系</button>
+        </div>
+      </div>
+      <div id="graphCanvas" class="kg-canvas"></div>
+      <div id="graphDetail" class="muted"></div>
+    </section>
+
+    <!-- 知识库（菜单进入） -->
+    <section id="screen-classics" class="screen">
+      <div class="card">
+        <div class="row">
+          <button type="button" id="showBooks" class="btn secondary">古籍文献</button>
+          <button type="button" id="showTerms" class="btn secondary">中医药术语</button>
+        </div>
+      </div>
+      <div id="bookView">
+        <div class="filter-bar"><input id="bookQuery" type="search" placeholder="搜索药名、篇名或原文…"></div>
+        <div id="bookHits"></div>
+        <div class="pager"><button id="bookPrev" class="btn ghost">上一页</button><span id="bookPage" class="muted"></span><button id="bookNext" class="btn ghost">下一页</button></div>
+      </div>
+      <div id="termView" hidden>
+        <div class="filter-bar"><input type="search" id="termQuery" placeholder="搜索术语，如「十八反」…"></div>
+        <div id="termCards"></div>
+        <div class="pager"><button id="termPrev" class="btn ghost">上一页</button><span id="termPage" class="muted"></span><button id="termNext" class="btn ghost">下一页</button></div>
+      </div>
+    </section>
+
+    <!-- 图谱管理（菜单进入） -->
+    <section id="screen-admin" class="screen">
+      <div class="card">
+        <div class="row">
+          <button class="btn secondary admin-tab active" data-admin="triples">三元组</button>
+          <button class="btn secondary admin-tab" data-admin="nodes">实体</button>
+          <button class="btn secondary admin-tab" data-admin="log">变更日志</button>
+        </div>
+      </div>
+      <div id="adminStats" class="stat-cards"></div>
+      <div id="pane-triples" class="admin-pane">
+        <div class="filter-bar"><input id="tFilterSubject" placeholder="主语 id"><input id="tFilterPredicate" placeholder="谓词"><input id="tFilterObject" placeholder="宾语 id"></div>
+        <button class="btn" id="tSearch" style="margin-bottom:10px;">查询</button>
+        <div id="tBody"></div>
+        <div class="pager"><button id="tPrev" class="btn ghost">上一页</button><span id="tPageInfo" class="muted"></span><button id="tNext" class="btn ghost">下一页</button></div>
+      </div>
+      <div id="pane-nodes" class="admin-pane" hidden>
+        <div class="filter-bar"><select id="nType"><option value="">全部类型</option><option value="herb">药材</option><option value="formula">方剂</option><option value="symptom">症状</option><option value="efficacy">功效</option><option value="plant">植物</option><option value="part">部位</option><option value="season">产季</option></select><input id="nQuery" placeholder="名称或 id 搜索"></div>
+        <button class="btn" id="nSearch" style="margin-bottom:10px;">查询</button>
+        <div id="nBody"></div>
+        <div class="pager"><button id="nPrev" class="btn ghost">上一页</button><span id="nPageInfo" class="muted"></span><button id="nNext" class="btn ghost">下一页</button></div>
+      </div>
+      <div id="pane-log" class="admin-pane" hidden>
+        <div id="logBody"></div>
+        <div class="pager"><button id="logPrev" class="btn ghost">上一页</button><span id="logPageInfo" class="muted"></span><button id="logNext" class="btn ghost">下一页</button></div>
+      </div>
+    </section>
+
+    <!-- 我的（菜单进入） -->
     <section id="screen-me" class="screen">
       <div id="meArea"></div>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button data-tab="recognize" class="active">识别</button>
-    <button data-tab="qa">问答</button>
-    <button data-tab="me">我的</button>
+    <button data-tab="recognize" class="active"><span class="tb-seal">识</span>识药</button>
+    <button data-tab="syndrome"><span class="tb-seal">证</span>辨证</button>
+    <button data-tab="library"><span class="tb-seal">药</span>药库</button>
+    <button data-tab="formula"><span class="tb-seal">方</span>方剂</button>
+    <button data-tab="graph"><span class="tb-seal">谱</span>图谱</button>
   </nav>
+</div>
+
+<!-- 侧滑菜单 -->
+<div class="drawer-mask" id="drawerMask"></div>
+<nav class="drawer" id="drawer">
+  <button data-tab="classics"><span class="dr-seal">典</span>知识库</button>
+  <button data-tab="admin"><span class="dr-seal">理</span>图谱管理</button>
+  <button data-tab="me"><span class="dr-seal">我</span>我的 / 登录</button>
+</nav>
+
+<!-- 上传图片选择（拍照 / 相册） -->
+<div class="mask bottom" id="attachMask">
+  <div class="sheet">
+    <button type="button" id="optCamera">拍照</button>
+    <button type="button" id="optGallery">从相册选择</button>
+    <button type="button" id="optCancel" class="cancel">取消</button>
+  </div>
 </div>
 
 <!-- 登录/注册弹层 -->
@@ -193,13 +482,44 @@
   </div>
 </div>
 
+<!-- 全局轻提示 -->
+<div class="toast" id="toast"></div>
+
+<!-- 药材 / 方剂详情弹层 -->
+<div class="detail-mask" id="detailMask">
+  <div class="detail-sheet">
+    <div class="detail-head">
+      <h2 id="detailTitle">详情</h2>
+      <button type="button" id="detailClose" aria-label="关闭">×</button>
+    </div>
+    <div class="detail-body" id="detailBody"></div>
+  </div>
+</div>
+
 <script>
+/* ================= 欢迎页：书籍翻开入场 ================= */
+(function () {
+  const wp = document.getElementById("welcomePage");
+  const book = document.getElementById("bookClosed");
+  const skip = document.getElementById("welcomeSkip");
+  let opened = false;
+  function enter() {
+    if (opened) return;
+    opened = true;
+    wp.classList.add("leaving");
+    setTimeout(() => wp.remove(), 400);
+  }
+  book.addEventListener("click", enter);
+  book.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); enter(); } });
+  skip.addEventListener("click", enter);
+})();
+
 /* ================= 基础 ================= */
 const API = "/v1";
 const TOKEN_KEY = "sn_mobile_token";
 const USER_KEY = "sn_mobile_user";
 
-const state = { files: [], lastContext: null, lastHerb: null, lastConf: null, lastKg: null, thumbUrl: "", recogHerb: null, recogConf: null, recogKg: null, authMode: "login", chat: [] };
+const state = { files: [], lastContext: null, lastHerb: null, lastConf: null, lastKg: null, thumbUrl: "", recogHerb: null, recogConf: null, recogKg: null, recogLlm: null, authMode: "login", chat: [] };
 
 const token = () => localStorage.getItem(TOKEN_KEY) || "";
 const user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; } };
@@ -229,29 +549,53 @@ async function call(path, { method = "POST", json, form } = {}) {
   return data.data;
 }
 
+let toastTimer = null;
 function toast(msg) {
-  const el = document.getElementById("recognizeStatus");
+  const el = document.getElementById("toast");
   el.textContent = msg;
-  el.style.color = "var(--red)";
-  setTimeout(() => { el.style.color = ""; }, 3000);
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
 }
 
 /* ================= Tab ================= */
-document.querySelectorAll("nav.tabbar button").forEach(b => {
-  b.addEventListener("click", () => {
-    document.querySelectorAll("nav.tabbar button").forEach(x => x.classList.remove("active"));
-    document.querySelectorAll(".screen").forEach(x => x.classList.remove("active"));
-    b.classList.add("active");
-    document.getElementById("screen-" + b.dataset.tab).classList.add("active");
-    if (b.dataset.tab === "qa") renderChat();
-  });
-});
-function goto(tab) { document.querySelector(`nav.tabbar button[data-tab="${tab}"]`).click(); }
+const tabbarBtns = document.querySelectorAll("nav.tabbar button");
+const drawer = document.getElementById("drawer");
+const drawerMask = document.getElementById("drawerMask");
+function closeDrawer() { drawer.classList.remove("show"); drawerMask.classList.remove("show"); }
+document.getElementById("btnMenu").addEventListener("click", () => { drawer.classList.add("show"); drawerMask.classList.add("show"); });
+drawerMask.addEventListener("click", closeDrawer);
 
-/* ================= 识别 ================= */
-const thumbs = document.getElementById("thumbs");
-document.getElementById("btnCamera").addEventListener("click", () => document.getElementById("cameraInput").click());
-document.getElementById("btnGallery").addEventListener("click", () => document.getElementById("galleryInput").click());
+function switchTab(tab) {
+  tabbarBtns.forEach(x => x.classList.toggle("active", x.dataset.tab === tab));
+  document.querySelectorAll(".screen").forEach(x => x.classList.remove("active"));
+  const sec = document.getElementById("screen-" + tab);
+  if (sec) sec.classList.add("active");
+  closeDrawer();
+  if (tab === "recognize") renderChat();
+  else if (tab === "library") loadHerbs();
+  else if (tab === "formula") loadFormulas();
+  else if (tab === "graph") initGraph();
+  else if (tab === "syndrome") { if (!document.getElementById("synSymptoms").children.length) searchSymptoms(); }
+  else if (tab === "admin" && !adminState.loaded) { adminState.loaded = true; loadAdminStats(); loadAdminTriples(); }
+}
+document.querySelectorAll("nav.tabbar button, nav.drawer button").forEach(b => {
+  b.addEventListener("click", () => switchTab(b.dataset.tab));
+});
+function goto(tab) { switchTab(tab); }
+
+/* ================= 识别（上传即识别） ================= */
+const attachPreviews = document.getElementById("attachPreviews");
+const attachMask = document.getElementById("attachMask");
+
+function openAttach() { attachMask.classList.add("show"); }
+function closeAttach() { attachMask.classList.remove("show"); }
+document.getElementById("btnAttach").addEventListener("click", openAttach);
+document.getElementById("optCamera").addEventListener("click", () => { closeAttach(); document.getElementById("cameraInput").click(); });
+document.getElementById("optGallery").addEventListener("click", () => { closeAttach(); document.getElementById("galleryInput").click(); });
+document.getElementById("optCancel").addEventListener("click", closeAttach);
+attachMask.addEventListener("click", e => { if (e.target === attachMask) closeAttach(); });
+
 document.getElementById("cameraInput").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
 document.getElementById("galleryInput").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
 
@@ -261,86 +605,90 @@ function addFiles(list) {
     if (state.files.length >= 4) { toast("最多 4 张图片"); break; }
     state.files.push(f);
   }
-  renderThumbs();
+  renderPreviews();
 }
-function renderThumbs() {
-  thumbs.innerHTML = "";
+function renderPreviews() {
+  attachPreviews.innerHTML = "";
   state.files.forEach((f, i) => {
     const d = document.createElement("div");
-    d.className = "thumb";
+    d.className = "ap";
     const img = document.createElement("img");
     img.src = URL.createObjectURL(f);
     const x = document.createElement("span");
     x.className = "x"; x.textContent = "×";
-    x.addEventListener("click", () => { state.files.splice(i, 1); renderThumbs(); });
+    x.addEventListener("click", () => { state.files.splice(i, 1); renderPreviews(); });
     d.append(img, x);
-    thumbs.appendChild(d);
+    attachPreviews.appendChild(d);
   });
-  document.getElementById("btnRecognize").disabled = state.files.length === 0;
 }
 
-document.getElementById("btnRecognize").addEventListener("click", async () => {
-  if (!token()) { toast("请先到「我的」登录"); goto("me"); return; }
-  const btn = document.getElementById("btnRecognize");
+async function recognize(followupText) {
+  const send = document.getElementById("qaSend");
   const status = document.getElementById("recognizeStatus");
-  btn.disabled = true; status.style.color = ""; status.textContent = "识别中…";
+  send.disabled = true;
+  status.style.display = "";
+  status.textContent = "识别中…";
+
+  const files = state.files.slice();
+  const urls = files.map(f => URL.createObjectURL(f));
+  if (urls.length) state.thumbUrl = urls[0];
 
   const fd = new FormData();
-  for (const f of state.files) fd.append("files", f, f.name);
-  fd.append("top_k", document.getElementById("topK").value);
+  for (const f of files) fd.append("files", f, f.name);
+  fd.append("top_k", "3");
 
   try {
     const data = await call("/recognize", { method: "POST", form: fd });
-    status.textContent = "";
+    status.style.display = "none";
     renderRecognize(data);
+    if (urls.length) addMsg("", "user", { images: urls });
+    state.files = [];
+    renderPreviews();
+    if (followupText) askQuestion(followupText);
   } catch (e) {
     status.textContent = "识别失败：" + e.message;
   } finally {
-    btn.disabled = state.files.length === 0;
+    send.disabled = false;
   }
-});
+}
 
 function chips(arr) {
   if (!arr || !arr.length) return '<span class="muted">暂无</span>';
   return '<div class="chips">' + arr.map(x => `<span class="chip">${esc(x)}</span>`).join("") + "</div>";
 }
 
-function renderRecognize(d) {
-  const box = document.getElementById("recognizeResult");
+// 置信度达标（Top1 ≥ HIGH_CONF）或大模型兜底时自动单拿；否则让用户从候选中点选一个作追问对象
+const HIGH_CONF = 0.80;
 
-  if (d.refused) {
-    state.lastContext = null; state.lastHerb = null; state.lastConf = null; state.lastKg = null; state.thumbUrl = ""; state.recogHerb = null; state.recogConf = null; state.recogKg = null;
-    box.innerHTML = `<div class="notice">未能识别：${esc(d.reason || "置信度不足")}</div>`;
-    return;
-  }
+function recogName(r) { return r ? (r.herb_name || r.name) : ""; }
 
-  const results = d.results || [];
-  const card = d.card;
-  state.lastContext = d.context_id || null;
-  state.lastHerb = (results[0] && results[0].herb_name) || (card && card.name) || (results[0] && results[0].name) || null;
-  state.lastConf = results[0] && results[0].confidence != null ? results[0].confidence : null;
-  state.lastKg = !!card;
-  state.recogHerb = state.lastHerb; state.recogConf = state.lastConf; state.recogKg = state.lastKg; // 识别上下文固定展示
-  state.thumbUrl = state.files[0] ? URL.createObjectURL(state.files[0]) : "";
+function applyRecog(cand, ctxId, llm) {
+  const name = recogName(cand);
+  state.lastHerb = name || null;
+  state.lastConf = cand && cand.confidence != null ? cand.confidence : null;
+  state.lastKg = !!(cand && cand.herb_id);
+  state.lastContext = ctxId || null;
+  state.recogHerb = state.lastHerb;
+  state.recogConf = state.lastConf;
+  state.recogKg = state.lastKg;
+  state.recogLlm = !!llm;
   updateQaCtx();
+}
+function clearRecog() {
+  state.lastContext = null; state.lastHerb = null; state.lastConf = null; state.lastKg = null;
+  state.thumbUrl = ""; state.recogHerb = null; state.recogConf = null; state.recogKg = null; state.recogLlm = null;
+  updateQaCtx();
+}
 
-  const top = results[0];
-  box.innerHTML = `
-    ${top ? `<div class="top1"><div class="big">${esc(top.name)}</div>
-      <div class="sub">置信度 ${(top.confidence * 100).toFixed(1)}% · 用时 ${d.latency_ms || 0}ms${top.herb_name && top.herb_name !== top.name ? " · 对应药材：" + esc(top.herb_name) : ""}</div></div>` : ""}
-
-    ${results.length ? `<div class="card"><h3 style="margin:0 0 6px;">候选列表</h3>
-      ${results.map(r => `
-        <div class="cand">
-          <span class="nm">${esc(r.name)}${r.herb_name && r.herb_name !== r.name ? `<small class="muted" style="display:block;font-size:11px;">药材：${esc(r.herb_name)}</small>` : ""}</span>
-          <span class="pt">${esc(r.part || "")}</span>
-          <div class="bar"><div class="fill" style="width:${(r.confidence * 100).toFixed(0)}%"></div></div>
-          <span class="pct">${(r.confidence * 100).toFixed(1)}%</span>
-        </div>`).join("")}
-    </div>` : ""}
-
-    ${card ? `<div class="card">
-      ${(() => { const m = results.find(x => x.herb_id && card.herb_id && x.herb_id === card.herb_id); const pn = (m && m.name) || card.plant || ""; return (pn && pn !== card.name) ? `<div style="border:1px solid #f0c9a6;background:#fdf3e7;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;line-height:1.7;color:#7a3a12;">📌 <b>名实对应说明：</b>识别植物「${esc(pn)}」在图谱中对应药材「${esc(card.name)}」${card.part ? "（药用部位：" + esc(card.part) + "）" : ""}${card.plant ? "，基原植物：" + esc(card.plant) : ""}。植物名与药材名不同是正常对应关系，下方是该药材的图谱卡片，并非检索错误。</div>` : ""; })()}
+function renderCard(card, results) {
+  if (!card) return `<div class="card" style="border:1px dashed #e5b98a;background:#fdf6ee;">
+      <h3 style="margin:0 0 6px;color:#94401a;">未关联到知识图谱</h3>
+      <p class="muted" style="margin:0;">识别结果已展示在上方候选列表，并已进入问答上下文（问答页顶部会显示识别图片、药名与置信度）。该药材暂无图谱卡片，问答将按药名检索古籍条目；图谱类问题可能无法核实，请以古籍原文为准。</p>
+    </div>`;
+  const m = results.find(x => x.herb_id && card.herb_id && x.herb_id === card.herb_id);
+  const pn = (m && m.name) || card.plant || "";
+  return `<div class="card">
+      ${(pn && pn !== card.name) ? `<div style="border:1px solid #f0c9a6;background:#fdf3e7;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;line-height:1.7;color:#7a3a12;">📌 <b>名实对应说明：</b>识别植物「${esc(pn)}」在图谱中对应药材「${esc(card.name)}」${card.part ? "（药用部位：" + esc(card.part) + "）" : ""}${card.plant ? "，基原植物：" + esc(card.plant) : ""}。植物名与药材名不同是正常对应关系，下方是该药材的图谱卡片，并非检索错误。</div>` : ""}
       <h3 style="margin:0 0 6px;">${esc(card.name)}${card.latin_name ? ` <span class="muted" style="font-size:13px">${esc(card.latin_name)}</span>` : ""}</h3>
       ${card.plant && card.plant !== card.name ? `<div class="field"><span class="k">基原植物</span><span class="v">${esc(card.plant)}</span></div>` : ""}
       ${card.toxic ? `<div class="chips" style="margin-bottom:8px;"><span class="chip warn">${esc(card.toxicity || "有毒")}</span></div>` : ""}
@@ -355,15 +703,98 @@ function renderRecognize(d) {
       ${card.harvest ? `<div class="field"><span class="k">采收</span><span class="v">${esc(card.harvest)}</span></div>` : ""}
       ${card.identification ? `<div class="field" style="margin-top:8px;"><span class="k">鉴别 / 性状</span></div><p class="muted" style="font-size:13px;line-height:1.7;margin:4px 0;">${esc(card.identification)}</p>` : ""}
       ${card.source ? `<div class="field"><span class="k">来源</span><span class="v">${esc(card.source)}</span></div>` : ""}
-    </div>` : `<div class="card" style="border:1px dashed #e5b98a;background:#fdf6ee;">
-      <h3 style="margin:0 0 6px;color:#94401a;">未关联到知识图谱</h3>
-      <p class="muted" style="margin:0;">识别结果已展示在上方候选列表，并已进入问答上下文（问答页顶部会显示识别图片、药名与置信度）。该药材暂无图谱卡片，问答将按药名检索古籍条目；图谱类问题可能无法核实，请以古籍原文为准。</p>
-    </div>`}
-    ${d.context_id ? `<button class="btn ghost" style="margin-top:12px;" id="btnFollow">去追问这味药 →</button>` : ""}
+    </div>`;
+}
+
+function renderFollowups() {
+  const qs = ["它和谁易混？", "有哪些含它的经典方剂？", "古籍怎么记载它？", "它有什么禁忌？"];
+  return `<div class="followups"><span class="lbl">接着问：</span>${qs.map(q => `<button type="button" class="fq" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`;
+}
+
+function renderRecognize(d, reselect) {
+  const box = document.getElementById("recognizeResult");
+
+  if (d.refused) {
+    clearRecog();
+    const reasonText = {
+      LOW_CONFIDENCE: "置信度不足，无法可靠判断药材种类，请重新拍摄清晰照片或补充叶、茎、花、果等部位",
+      NOT_IN_VOCAB: "识别出的植物不在已收录的药典药材范围内，无法给出确定结论",
+      NOT_A_HERB: "图中可能不是药材，无法识别",
+    }[d.reason] || "无法可靠识别，请换一张清晰的药材照片";
+    box.innerHTML = `<div class="notice">未能识别：${esc(reasonText)}</div>`;
+    return;
+  }
+
+  const results = (d.results || []).slice(0, 3);
+  const card = d.card;
+  const llm = !!d.llm_fallback;
+  const top = results[0];
+  const awaiting = !!top && !llm && top.confidence < HIGH_CONF;
+
+  // 先记录缩略图，避免 applyRecog/updateQaCtx 时读不到
+  if (!state.thumbUrl && state.files[0]) state.thumbUrl = URL.createObjectURL(state.files[0]);
+
+  // 首次进入：高置信/大模型自动拿 Top1，低置信等待点选；点选后重渲染时跳过此分流
+  if (!reselect) {
+    if (awaiting) clearRecog();
+    else applyRecog(top, d.context_id || null, llm);
+  }
+  // clearRecog 会清掉缩略图；识别场景下照片仍有效，恢复后再同步上下文条
+  if (!state.thumbUrl && state.files[0]) state.thumbUrl = URL.createObjectURL(state.files[0]);
+  updateQaCtx();
+
+  const selName = state.lastHerb;
+  const sel = results.find(r => recogName(r) === selName) || (!awaiting ? top : null);
+  const selIsTop = !!sel && !!top && recogName(sel) === recogName(top);
+
+  const cands = results.map(r => {
+    const name = recogName(r);
+    const isSel = !!sel && name === recogName(sel);
+    const sub = r.name && r.herb_name && r.name !== r.herb_name ? `<small class="muted" style="display:block;font-size:11px;">基原植物：${esc(r.name)}</small>` : "";
+    const pct = llm ? "大模型" : (r.confidence != null ? (r.confidence * 100).toFixed(1) + "%" : "");
+    return `<div class="cand clickable${isSel ? " sel" : ""}" data-name="${esc(name)}">
+      <span class="nm">${esc(name)}${sub}</span>
+      <span class="pt">${esc(r.part || "")}</span>
+      <div class="bar"><div class="fill" style="width:${(r.confidence != null ? r.confidence * 100 : 0).toFixed(0)}%"></div></div>
+      <span class="pct">${pct}</span>
+    </div>`;
+  }).join("");
+
+  const cardBlock = (selIsTop && card) ? renderCard(card, results)
+    : (sel ? `<div class="card" style="border:1px dashed #e5b98a;background:#fdf6ee;">
+      <h3 style="margin:0 0 6px;color:#94401a;">已选「${esc(recogName(sel))}」为追问对象</h3>
+      <p class="muted" style="margin:0;">该候选不是首选识别结果，暂无对应图谱卡片。可到问答页追问它的性味、主治、禁忌等。</p>
+    </div>` : "");
+
+  box.innerHTML = `
+    ${llm ? `<div class="llm-note">本次由大模型兜底识别，无确定性置信度，结果仅供参考。</div>` : ""}
+    ${awaiting && !sel ? `<div class="recog-warn">识别不够确定：请点选更相符的候选，或补充叶形、茎、花色、气味等特征再问。</div>` : ""}
+    ${sel ? `<div class="top1"><div class="big">${esc(recogName(sel))}</div>
+      <div class="sub">${llm ? "大模型识别" : (sel.confidence != null ? "置信度 " + (sel.confidence * 100).toFixed(1) + "%" : "")} · 用时 ${d.latency_ms || 0}ms${!selIsTop ? " · 首选：" + esc(recogName(top)) : ""}</div></div>` : ""}
+    ${results.length ? `<div class="card"><h3 style="margin:0 0 6px;">候选列表${awaiting && !sel ? "（请点选一个）" : ""}</h3>${cands}</div>` : ""}
+    ${cardBlock}
+    ${sel ? renderFollowups() : ""}
+    ${sel ? `<button class="btn ghost" style="margin-top:12px;" id="btnFollow">去追问这味药 →</button>` : ""}
   `;
 
+  box.querySelectorAll(".cand.clickable").forEach(el => {
+    el.addEventListener("click", () => {
+      const cand = results.find(r => recogName(r) === el.dataset.name);
+      if (!cand) return;
+      applyRecog(cand, cand === top ? (d.context_id || null) : null, llm);
+      renderRecognize(d, true);
+    });
+  });
+
   const follow = document.getElementById("btnFollow");
-  if (follow) follow.addEventListener("click", () => goto("qa"));
+  if (follow) follow.addEventListener("click", () => document.getElementById("qaInput").focus());
+
+  box.querySelectorAll(".fq").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.getElementById("qaInput").value = btn.dataset.q;
+      askQuestion();
+    });
+  });
 }
 
 /* ================= 问答 ================= */
@@ -371,14 +802,13 @@ function updateQaCtx() {
   // 固定展示识别上下文，不随每轮提问命中的药材改变
   document.getElementById("qaCtxLabel").textContent = "识别上下文";
   document.getElementById("qaHerb").textContent = state.recogHerb || "未识别";
-  document.getElementById("qaCtxId").textContent = state.recogHerb ? ((state.recogConf != null ? "置信度 " + (state.recogConf * 100).toFixed(1) + "%" : "上下文已就绪") + (state.recogKg === false ? " · 未关联图谱" : "")) : "";
+  document.getElementById("qaCtxId").textContent = state.recogHerb ? ((state.recogLlm ? "大模型识别" : (state.recogConf != null ? "置信度 " + (state.recogConf * 100).toFixed(1) + "%" : "上下文已就绪")) + (state.recogKg === false ? " · 未关联图谱" : "")) : "";
   const thumb = document.getElementById("qaThumb");
   if (state.thumbUrl && state.recogHerb) { thumb.src = state.thumbUrl; thumb.style.display = ""; } else thumb.style.display = "none";
   document.getElementById("btnClearCtx").style.display = state.recogHerb ? "" : "none";
 }
 document.getElementById("btnClearCtx")?.addEventListener("click", () => {
-  state.lastContext = null; state.lastHerb = null; state.lastConf = null; state.lastKg = null; state.thumbUrl = ""; state.recogHerb = null; state.recogConf = null; state.recogKg = null;
-  updateQaCtx();
+  clearRecog();
   document.getElementById("qaInput").focus();
 });
 
@@ -389,13 +819,14 @@ function addMsg(text, who, opts) {
 function renderChat() {
   const box = document.getElementById("chat");
   if (!state.chat.length) {
-    box.innerHTML = `<div class="msg bot">可以直接提问，如“甘草有哪些别名？”，也可以识别药材后追问它的性味、主治、禁忌等。</div>`;
+    box.innerHTML = `<div class="msg bot">上传药材图片即可识别，也可以直接提问，如“甘草有哪些别名？”。</div>`;
     return;
   }
   box.innerHTML = state.chat.map(m => {
     const cls = m.refused ? " refused" : "";
     const cite = m.citeHtml || "";
-    return `<div class="msg ${m.who}${cls}">${esc(m.text)}${cite}</div>`;
+    const imgs = (m.images || []).map(u => `<img src="${esc(u)}" class="msg-img">`).join("");
+    return `<div class="msg ${m.who}${cls}">${imgs}${esc(m.text)}${cite}</div>`;
   }).join("");
   box.scrollTop = box.scrollHeight;
 }
@@ -403,26 +834,32 @@ function renderChat() {
 document.getElementById("btnNewChat")?.addEventListener("click", () => {
   if (document.getElementById("qaSend").disabled) return;
   state.chat = [];
-  state.lastContext = null;
-  state.lastHerb = null;
-  state.lastConf = null;
-  state.lastKg = null;
-  state.thumbUrl = "";
-  state.recogHerb = null;
-  state.recogConf = null;
-  state.recogKg = null;
+  state.files = [];
+  renderPreviews();
+  clearRecog();
   document.getElementById("qaInput").value = "";
   renderChat();
-  updateQaCtx();
   document.getElementById("qaInput").focus();
 });
 
-async function askQuestion() {
+async function handleSend() {
   const input = document.getElementById("qaInput");
+  const send = document.getElementById("qaSend");
+  if (send.disabled) return;
   const q = input.value.trim();
+  if (state.files.length) {
+    input.value = "";
+    await recognize(q);
+  } else if (q) {
+    await askQuestion();
+  }
+}
+
+async function askQuestion(prefilled) {
+  const input = document.getElementById("qaInput");
+  const q = (prefilled == null ? input.value : prefilled).trim();
   const send = document.getElementById("qaSend");
   if (!q || send.disabled) return;
-  if (!token()) { toast("请先到「我的」登录"); goto("me"); return; }
 
   addMsg(q, "user");
   input.value = ""; send.disabled = true;
@@ -460,8 +897,8 @@ async function askQuestion() {
   }
 }
 
-document.getElementById("qaSend").addEventListener("click", askQuestion);
-document.getElementById("qaInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) askQuestion(); });
+document.getElementById("qaSend").addEventListener("click", handleSend);
+document.getElementById("qaInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) handleSend(); });
 
 /* ================= 我的 / 登录 ================= */
 function renderMe() {
@@ -480,7 +917,7 @@ function renderMe() {
   } else {
     area.innerHTML = `
       <div class="card">
-        <p class="hint">登录后可拍照识别药材，并针对识别结果追问。</p>
+        <p class="hint">未登录也能以游客身份识药、问答；登录后身份与记录更完整。</p>
         <div class="row">
           <button class="btn" id="btnLogin">登录</button>
           <button class="btn secondary" id="btnRegister">注册</button>
@@ -536,6 +973,495 @@ async function doLogout() {
 renderMe();
 updateQaCtx();
 renderChat();
+
+/* ================= GET 请求 ================= */
+async function getJSON(path) {
+  const opt = { method: "GET", headers: {} };
+  if (token()) opt.headers["Authorization"] = "Bearer " + token();
+  let res, data;
+  try { res = await fetch(API + path, opt); data = await res.json(); }
+  catch { throw new Error("网络或服务不可用"); }
+  if (!res.ok || !data || data.code !== 0) throw new Error((data && (data.message || data.error)) || ("HTTP " + res.status));
+  return data.data;
+}
+
+/* ================= 图谱类型/谓词元数据 ================= */
+const TYPE_META = {
+  herb: { label: "药材", color: "#5b7d63" }, formula: { label: "方剂", color: "#b3764a" },
+  symptom: { label: "症状", color: "#a9524a" }, efficacy: { label: "功效", color: "#8377a3" },
+  plant: { label: "植物", color: "#4b7f7d" }, part: { label: "部位", color: "#9a8358" },
+  season: { label: "季节", color: "#8a9099" },
+};
+const PRED_LABEL = {
+  TREATS: "治疗", HAS_EFFICACY: "功效", CONTAINS: "含有", FROM_PLANT: "基原",
+  HAS_PART: "部位", HARVEST_SEASON: "采收季", INCOMPATIBLE_WITH: "配伍禁忌",
+  SAME_ORIGIN: "同源", CONFUSABLE_WITH: "易混",
+};
+function nodeColor(type) { return (TYPE_META[type] || { color: "#999" }).color; }
+function typeLabel(type) { return (TYPE_META[type] || { label: type || "节点" }).label; }
+const typeCache = new Map();
+function typeOf(id) {
+  if (typeCache.has(id)) return Promise.resolve(typeCache.get(id));
+  return getJSON("/kg/nodes/" + encodeURIComponent(id)).then(n => { typeCache.set(id, n.type); return n.type; }).catch(() => "");
+}
+
+/* ================= 详情弹层 ================= */
+const detailMask = document.getElementById("detailMask");
+const detailTitle = document.getElementById("detailTitle");
+const detailBody = document.getElementById("detailBody");
+document.getElementById("detailClose").addEventListener("click", closeDetail);
+detailMask.addEventListener("click", e => { if (e.target === detailMask) closeDetail(); });
+function closeDetail() { detailMask.classList.remove("show"); }
+function openDetail(title) { detailTitle.textContent = title; detailMask.classList.add("show"); detailBody.scrollTop = 0; }
+function fieldRow(k, v) {
+  if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "";
+  return `<div class="field"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`;
+}
+function chipList(arr) {
+  if (!arr || !arr.length) return '<span class="muted">暂无数据</span>';
+  return `<div class="chips">${arr.map(x => `<span class="chip">${esc(x)}</span>`).join("")}</div>`;
+}
+function toxRow(c) {
+  const level = String(c.toxicity || "").trim();
+  if (!c.toxic) return `<div class="tox-row safe">✔ 毒性：无毒</div>`;
+  const isHigh = level.includes("大毒"), isLow = level.includes("小毒");
+  const cls = isHigh ? "danger-high" : isLow ? "danger-low" : "danger-mid";
+  const hint = isHigh ? "大毒，内服须严格炮制并遵医嘱" : isLow ? "小毒，不宜过量或长期服用" : "有毒，内服须炮制并遵医嘱";
+  return `<div class="tox-row ${cls}">⚠ 毒性：${esc(level || "有毒")} · ${esc(hint)}</div>`;
+}
+
+/* ================= 药材库 ================= */
+const PAGE_SIZE = 24;
+const herbState = { page: 0, q: "", tox: "" };
+async function loadHerbs() {
+  const { page, q, tox } = herbState;
+  const params = new URLSearchParams({ q, page: String(page), size: String(PAGE_SIZE), tox });
+  try {
+    const data = await getJSON("/herbs?" + params.toString());
+    renderHerbGrid(data.items || []);
+    const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+    document.getElementById("pageInfo").textContent = `第 ${page + 1} / ${totalPages} 页 · 共 ${data.total} 味`;
+    document.getElementById("prevPage").disabled = page <= 0;
+    document.getElementById("nextPage").disabled = page + 1 >= totalPages;
+  } catch (e) {
+    document.getElementById("herbGrid").innerHTML = `<p class="muted">加载失败：${esc(e.message)}</p>`;
+  }
+}
+function renderHerbGrid(items) {
+  const grid = document.getElementById("herbGrid");
+  if (!items.length) { grid.innerHTML = '<p class="muted">没有匹配的药材</p>'; return; }
+  grid.innerHTML = items.map(h => `
+    <div class="herb-card" data-id="${esc(h.herb_id)}">
+      <div class="img">${h.image ? `<img src="${esc(h.image)}" loading="lazy" onerror="this.remove()">` : "无图"}</div>
+      <div class="nm">${esc(h.name)}</div>
+      <div class="lt">${esc(h.latin_name || "")}</div>
+      <div class="tag">${h.toxic ? (esc(h.toxicity) || "有毒") : "无毒"}${h.part ? " · " + esc(h.part) : ""}</div>
+    </div>`).join("");
+  grid.querySelectorAll(".herb-card").forEach(el => el.addEventListener("click", () => openHerb(el.dataset.id)));
+}
+async function openHerb(herbId) {
+  try { renderHerbDetail(await getJSON("/herb/" + encodeURIComponent(herbId))); }
+  catch (e) { toast("加载药材失败：" + e.message); }
+}
+function renderHerbDetail(h) {
+  openDetail(h.name);
+  detailBody.innerHTML = `
+    ${h.image ? `<div style="text-align:center;margin-bottom:10px;"><img src="${esc(h.image)}" style="max-width:100%;max-height:180px;border-radius:10px;" onerror="this.remove()"></div>` : ""}
+    <div class="detail-title">${esc(h.name)}</div>
+    <div class="detail-latin">${esc(h.latin_name || "")} ${h.plant ? "· 基原：" + esc(h.plant) : ""}</div>
+    ${toxRow(h)}
+    <div class="chips" style="margin-bottom:12px;">${h.part ? `<span class="chip">${esc(h.part)}</span>` : ""}${(h.seasons || []).map(s => `<span class="chip">${esc(s)}采</span>`).join("")}</div>
+    <div class="detail-section"><h3>性味归经</h3>${fieldRow("性味", h.nature)}${fieldRow("归经", (h.meridian || []).join("、"))}</div>
+    <div class="detail-section"><h3>功效</h3>${chipList(h.effects)}</div>
+    <div class="detail-section"><h3>主治</h3>${chipList(h.indications)}</div>
+    ${(h.contraindications || []).length ? `<div class="detail-section"><h3>禁忌</h3>${chipList(h.contraindications)}</div>` : ""}
+    <div class="detail-section"><h3>加工与贮存</h3>${fieldRow("炮制", h.processing)}${fieldRow("贮藏", h.storage)}${fieldRow("采收", h.harvest)}</div>
+    ${h.identification ? `<div class="detail-section"><h3>鉴别</h3><p style="font-size:13px;line-height:1.8;">${esc(h.identification)}</p></div>` : ""}
+    <div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999;">${esc(h.source || "—")}</p></div>
+  `;
+}
+document.getElementById("libSearch").addEventListener("input", e => { herbState.q = e.target.value.trim(); herbState.page = 0; loadHerbs(); });
+document.getElementById("toxFilter").addEventListener("change", e => { herbState.tox = e.target.value; herbState.page = 0; loadHerbs(); });
+document.getElementById("prevPage").addEventListener("click", () => { if (herbState.page > 0) { herbState.page--; loadHerbs(); } });
+document.getElementById("nextPage").addEventListener("click", () => { herbState.page++; loadHerbs(); });
+
+/* ================= 方剂 ================= */
+const formulaState = { page: 0, q: "" };
+async function loadFormulas() {
+  const { page, q } = formulaState;
+  const params = new URLSearchParams({ q, page: String(page), size: String(PAGE_SIZE) });
+  try {
+    const data = await getJSON("/formulas?" + params.toString());
+    const grid = document.getElementById("formulaGrid");
+    if (!data.items.length) { grid.innerHTML = '<p class="muted">没有匹配的方剂</p>'; }
+    else {
+      grid.innerHTML = data.items.map(f => `
+        <div class="formula-card" data-id="${esc(f.formula_id)}">
+          <div class="nm">${esc(f.name)}</div>
+          <div class="cp">${esc((f.composition || []).slice(0, 6).join("、"))}${(f.composition || []).length > 6 ? "…" : ""}</div>
+          ${f.has_taboo ? `<div class="tag">⚠ ${esc(f.contraindications || "")}</div>` : ""}
+        </div>`).join("");
+      grid.querySelectorAll(".formula-card").forEach(el => el.addEventListener("click", () => openFormula(el.dataset.id)));
+    }
+    const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+    document.getElementById("fPageInfo").textContent = `第 ${page + 1} / ${totalPages} 页 · 共 ${data.total} 首`;
+    document.getElementById("fPrevPage").disabled = page <= 0;
+    document.getElementById("fNextPage").disabled = page + 1 >= totalPages;
+  } catch (e) {
+    document.getElementById("formulaGrid").innerHTML = `<p class="muted">加载失败：${esc(e.message)}</p>`;
+  }
+}
+async function openFormula(formulaId) {
+  try {
+    const f = await getJSON("/formula/" + encodeURIComponent(formulaId));
+    openDetail(f.name);
+    detailBody.innerHTML = `
+      <div class="detail-title">${esc(f.name)}</div>
+      <div class="detail-latin">出处：${esc(f.source || "—")}</div>
+      <div class="detail-section"><h3>组成（${f.herb_count} 味）</h3>${chipList((f.herb_list || []).map(x => x.name))}</div>
+      <div class="detail-section"><h3>功能与主治</h3><p style="font-size:14px;line-height:1.8;">${esc(f.indications || "暂无")}</p></div>
+      ${f.contraindications ? `<div class="detail-section"><h3>注意</h3><p style="color:var(--red);font-size:14px;">${esc(f.contraindications)}</p></div>` : ""}
+      <div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999;">${esc(f.source || "—")}</p></div>
+    `;
+  } catch (e) { toast("加载方剂失败：" + e.message); }
+}
+document.getElementById("formulaSearch").addEventListener("input", e => { formulaState.q = e.target.value.trim(); formulaState.page = 0; loadFormulas(); });
+document.getElementById("fPrevPage").addEventListener("click", () => { if (formulaState.page > 0) { formulaState.page--; loadFormulas(); } });
+document.getElementById("fNextPage").addEventListener("click", () => { formulaState.page++; loadFormulas(); });
+
+/* ================= 辨证 ================= */
+async function searchSymptoms() {
+  const q = document.getElementById("synQuery").value.trim();
+  const box = document.getElementById("synSymptoms");
+  box.innerHTML = '<span class="muted">正在查找…</span>';
+  document.getElementById("synFormulas").innerHTML = "";
+  document.getElementById("synHerbs").innerHTML = "";
+  document.getElementById("synClassics").innerHTML = "";
+  try {
+    const d = await getJSON("/kg/nodes?type=symptom&q=" + encodeURIComponent(q) + "&size=30");
+    const items = d.items || [];
+    if (!items.length) { box.innerHTML = '<span class="muted">没有找到相关症状，换个说法试试。</span>'; return; }
+    box.innerHTML = items.map(it => `<button type="button" class="syn-chip" data-id="${esc(it.id)}" data-name="${esc(it.name)}">${esc(it.name)}</button>`).join("");
+    box.querySelectorAll(".syn-chip").forEach(b => b.addEventListener("click", () => selectSymptom({ id: b.dataset.id, name: b.dataset.name })));
+  } catch (e) { box.innerHTML = '<span class="muted">查找失败：' + esc(e.message) + '</span>'; }
+}
+async function selectSymptom(node) {
+  document.querySelectorAll("#synSymptoms .syn-chip").forEach(c => c.classList.toggle("sel", c.dataset.name === node.name));
+  const fBox = document.getElementById("synFormulas");
+  document.getElementById("synHerbs").innerHTML = "";
+  document.getElementById("synClassics").innerHTML = "";
+  fBox.innerHTML = '<div class="card"><span class="muted">正在查找相关方剂…</span></div>';
+  try {
+    const nb = await getJSON("/kg/nodes/" + encodeURIComponent(node.id) + "/neighbors");
+    const treaters = (nb.in || []).filter(e => e.predicate === "TREATS" && e.peer);
+    const uniq = []; const seen = new Set();
+    treaters.forEach(e => { if (!seen.has(e.peer)) { seen.add(e.peer); uniq.push({ id: e.peer, name: e.peer_name || e.peer }); } });
+    if (!uniq.length) { fBox.innerHTML = '<div class="card"><span class="muted">图谱里暂未找到治疗该症状的方剂。</span></div>'; return; }
+    const withTypes = await Promise.all(uniq.slice(0, 80).map(async x => ({ ...x, type: await typeOf(x.id) })));
+    const formulas = withTypes.filter(x => x.type === "formula");
+    const herbs = withTypes.filter(x => x.type === "herb");
+    fBox.innerHTML = '<div class="card"><h3 style="margin:0 0 8px;">「' + esc(node.name) + '」关联方剂 ' + formulas.length + ' 首</h3>' +
+      (formulas.length ? formulas.slice(0, 24).map(f => `<button type="button" class="syn-chip" data-id="${esc(f.id)}" data-name="${esc(f.name)}">${esc(f.name)}</button>`).join("") : '<span class="muted">图谱中没有方剂与此症状相连。</span>') +
+      (herbs.length ? `<p class="muted" style="font-size:13px;margin:8px 0 0;">亦见于药材：${herbs.slice(0, 8).map(x => esc(x.name)).join("、")}</p>` : "") + '</div>';
+    fBox.querySelectorAll(".syn-chip").forEach(b => b.addEventListener("click", () => selectFormula({ id: b.dataset.id, name: b.dataset.name })));
+  } catch (e) { fBox.innerHTML = '<div class="card"><span class="muted">加载失败：' + esc(e.message) + '</span></div>'; }
+}
+async function selectFormula(f) {
+  document.querySelectorAll("#synFormulas .syn-chip").forEach(c => c.classList.toggle("sel", c.dataset.name === f.name));
+  const hBox = document.getElementById("synHerbs");
+  document.getElementById("synClassics").innerHTML = "";
+  hBox.innerHTML = '<div class="card"><span class="muted">正在读取组成…</span></div>';
+  try {
+    const nb = await getJSON("/kg/nodes/" + encodeURIComponent(f.id) + "/neighbors");
+    const out = nb.out || [];
+    const herbs = []; const seen = new Set();
+    out.filter(e => e.predicate === "CONTAINS" && e.peer).forEach(e => { if (!seen.has(e.peer)) { seen.add(e.peer); herbs.push({ id: e.peer, name: e.peer_name || e.peer }); } });
+    const syms = out.filter(e => e.predicate === "TREATS" && e.peer_name).map(e => e.peer_name);
+    const attrs = (nb.node && nb.node.attrs) || {};
+    let note = "";
+    if (attrs.indications) note += "主治：" + String(attrs.indications).slice(0, 120) + " · ";
+    if (syms.length) note += "关联症状：" + syms.slice(0, 8).join("、");
+    hBox.innerHTML = '<div class="card"><h3 style="margin:0 0 8px;">「' + esc(f.name) + '」含 ' + herbs.length + ' 味药材</h3>' +
+      (herbs.length ? herbs.slice(0, 30).map(h => `<button type="button" class="syn-chip" data-id="${esc(h.id)}" data-name="${esc(h.name)}">${esc(h.name)}</button>`).join("") : '<span class="muted">该方剂在图中暂无组成药材记录。</span>') +
+      (note ? `<p class="muted" style="font-size:13px;margin:8px 0 0;">${esc(note)}</p>` : "") + '</div>';
+    hBox.querySelectorAll(".syn-chip").forEach(b => b.addEventListener("click", () => selectHerb({ id: b.dataset.id, name: b.dataset.name })));
+  } catch (e) { hBox.innerHTML = '<div class="card"><span class="muted">加载失败：' + esc(e.message) + '</span></div>'; }
+}
+async function selectHerb(h) {
+  document.querySelectorAll("#synHerbs .syn-chip").forEach(c => c.classList.toggle("sel", c.dataset.name === h.name));
+  const cBox = document.getElementById("synClassics");
+  cBox.innerHTML = '<div class="card"><h3 style="margin:0 0 8px;">「' + esc(h.name) + '」古籍记载</h3>' +
+    '<span class="muted">古籍原文检索接口尚未开放，可先查看知识卡片。</span>' +
+    `<button type="button" class="btn secondary" style="margin-top:10px;" id="synOpenHerb">查看「${esc(h.name)}」知识卡片</button></div>`;
+  document.getElementById("synOpenHerb").addEventListener("click", () => openHerb(h.id));
+}
+document.getElementById("synSearchBtn").addEventListener("click", searchSymptoms);
+document.getElementById("synQuery").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); searchSymptoms(); } });
+
+/* ================= 知识图谱（2D 力导向） ================= */
+let kgChart = null, kgInited = false;
+function initGraph() {
+  if (kgInited) return;
+  kgInited = true;
+  if (!window.echarts) {
+    document.getElementById("graphDetail").textContent = "图谱组件（echarts）未加载，请联网后重试。";
+    return;
+  }
+  kgChart = echarts.init(document.getElementById("graphCanvas"));
+  kgChart.on("click", p => { if (p.dataType === "node" && p.data && p.data.id) focusNode(p.data.id); });
+  window.addEventListener("resize", () => { if (kgChart) kgChart.resize(); });
+}
+async function graphSearch() {
+  const q = document.getElementById("graphSearchInput").value.trim();
+  const detail = document.getElementById("graphDetail");
+  if (!q) { detail.textContent = "请输入节点名称，如「人参」「头痛」。"; return; }
+  detail.textContent = "正在搜索…";
+  try {
+    const d = await getJSON("/kg/nodes?q=" + encodeURIComponent(q) + "&size=20");
+    const items = await Promise.all((d.items || []).map(async n => {
+      if (n.name) return n;
+      try { const full = await getJSON("/kg/nodes/" + encodeURIComponent(n.id)); const a = full.attrs || {}; return { ...n, name: a.name_zh || a.name_latin || full.name || n.id }; }
+      catch { return n; }
+    }));
+    if (!items.length) { detail.textContent = "没有找到相关节点，换个词试试。"; return; }
+    detail.innerHTML = items.map(n => `<div class="kg-hit" data-id="${esc(n.id)}"><span class="dot" style="background:${nodeColor(n.type)}"></span><b>${esc(n.name || n.id)}</b><span>${typeLabel(n.type)}</span></div>`).join("");
+    detail.querySelectorAll(".kg-hit").forEach(el => el.addEventListener("click", () => focusNode(el.dataset.id)));
+  } catch (e) { detail.textContent = "搜索失败：" + e.message; }
+}
+async function focusNode(id) {
+  if (!kgChart) return;
+  const detail = document.getElementById("graphDetail");
+  detail.textContent = "正在加载图谱…";
+  try {
+    const nb = await getJSON("/kg/nodes/" + encodeURIComponent(id) + "/neighbors");
+    const center = nb.node || { id, type: "", name: id };
+    const nodeMap = new Map([[center.id, { id: center.id, name: center.name || center.id, type: center.type }]]);
+    const edges = [];
+    (nb.out || []).forEach(e => { if (e.peer && !nodeMap.has(e.peer)) nodeMap.set(e.peer, { id: e.peer, name: e.peer_name || e.peer, type: "" }); edges.push({ source: center.id, target: e.peer, predicate: e.predicate }); });
+    (nb.in || []).forEach(e => { if (e.peer && !nodeMap.has(e.peer)) nodeMap.set(e.peer, { id: e.peer, name: e.peer_name || e.peer, type: "" }); edges.push({ source: e.peer, target: center.id, predicate: e.predicate }); });
+    await Promise.all([...nodeMap.values()].filter(n => !n.type).map(async n => { try { n.type = await typeOf(n.id); } catch {} }));
+    renderGraph(nodeMap, edges, center);
+  } catch (e) { detail.textContent = "图谱加载失败：" + e.message; }
+}
+function renderGraph(nodeMap, edges, center) {
+  const data = [...nodeMap.values()].map(n => ({
+    id: n.id, name: n.name || n.id, type: n.type,
+    symbolSize: n.id === center.id ? 30 : 20,
+    itemStyle: { color: nodeColor(n.type), borderColor: "#fff", borderWidth: 1 },
+  }));
+  const links = edges.map(e => ({
+    source: e.source, target: e.target, predicate: e.predicate,
+    lineStyle: { color: "#c6d2cc", curveness: 0.08 },
+    label: { show: true, formatter: PRED_LABEL[e.predicate] || e.predicate, fontSize: 9, color: "#9aa7a1" },
+  }));
+  kgChart.setOption({
+    tooltip: { trigger: "item", formatter: p => p.dataType === "edge" ? (PRED_LABEL[p.data.predicate] || p.data.predicate) : `<b>${esc(p.data.name)}</b><br>${typeLabel(p.data.type)}` },
+    series: [{
+      type: "graph", layout: "force", roam: true, draggable: true,
+      force: { repulsion: 280, edgeLength: [70, 150], gravity: 0.06 },
+      label: { show: true, position: "right", fontSize: 11, color: "#22302a" },
+      emphasis: { focus: "adjacency", lineStyle: { width: 2 } },
+      data, links,
+    }],
+  });
+  const byRel = {};
+  edges.forEach(e => {
+    const other = e.target === center.id ? e.source : e.target;
+    const nm = nodeMap.get(other);
+    (byRel[e.predicate] = byRel[e.predicate] || []).push(nm ? nm.name : other);
+  });
+  const parts = Object.keys(byRel).map(p => (PRED_LABEL[p] || p) + "：" + byRel[p].slice(0, 4).join("、")).join(" · ");
+  document.getElementById("graphDetail").innerHTML = `<b>${esc(center.name || center.id)}</b>（${typeLabel(center.type)}）<br><span class="muted" style="font-size:12px;">${esc(parts || "暂无关联")}</span>`;
+}
+document.getElementById("graphSearchBtn").addEventListener("click", graphSearch);
+document.getElementById("graphSearchInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); graphSearch(); } });
+document.getElementById("kgPathGo").addEventListener("click", () => {
+  document.getElementById("graphDetail").innerHTML = '<span class="muted">路径探索需全库数据，移动端暂未开放；可用上方搜索聚焦节点逐层展开图谱。</span>';
+});
+
+/* ================= 图谱管理（只读浏览） ================= */
+const adminState = { triples: 0, nodes: 0, log: 0, size: 30, ntype: "", nq: "", tSubject: "", tPredicate: "", tObject: "", loaded: false };
+async function loadAdminStats() {
+  try {
+    const s = await getJSON("/kg/stats");
+    const cards = [{ k: "实体", v: s.nodes }, { k: "三元组", v: s.triples }, ...(s.node_types || []).slice(0, 4).map(x => ({ k: x.type, v: x.count }))];
+    document.getElementById("adminStats").innerHTML = cards.map(c => `<div class="sc"><b>${Number(c.v).toLocaleString()}</b><span>${esc(c.k)}</span></div>`).join("");
+  } catch (e) { document.getElementById("adminStats").innerHTML = `<span class="muted">统计加载失败：${esc(e.message)}</span>`; }
+}
+async function loadAdminTriples() {
+  const q = new URLSearchParams({ subject: adminState.tSubject, predicate: adminState.tPredicate, object: adminState.tObject, page: String(adminState.triples), size: String(adminState.size) });
+  try {
+    const d = await getJSON("/kg/triples?" + q.toString());
+    document.getElementById("tBody").innerHTML = (d.items || []).length
+      ? d.items.map(t => `<div class="kg-hit"><div><b>${esc(t.subject_name || t.subject)}</b> <span class="muted">${esc(t.predicate)}</span> <b>${esc(t.object_name || t.object)}</b></div><div class="muted" style="font-size:12px;">${esc(t.subject)} → ${esc(t.object)}${t.source ? " · " + esc(t.source) : ""}</div></div>`).join("")
+      : '<span class="muted">没有匹配的三元组</span>';
+    const pages = Math.max(1, Math.ceil(d.total / adminState.size));
+    document.getElementById("tPageInfo").textContent = `第 ${adminState.triples + 1} / ${pages} 页 · 共 ${d.total}`;
+    document.getElementById("tPrev").disabled = adminState.triples <= 0;
+    document.getElementById("tNext").disabled = adminState.triples + 1 >= pages;
+  } catch (e) { document.getElementById("tBody").innerHTML = `<span class="muted">加载失败：${esc(e.message)}</span>`; }
+}
+async function loadAdminNodes() {
+  const q = new URLSearchParams({ type: adminState.ntype, q: adminState.nq, page: String(adminState.nodes), size: String(adminState.size) });
+  try {
+    const d = await getJSON("/kg/nodes?" + q.toString());
+    document.getElementById("nBody").innerHTML = (d.items || []).length
+      ? d.items.map(n => `<div class="kg-hit"><span class="dot" style="background:${nodeColor(n.type)}"></span><b>${esc(n.name || n.id)}</b><span>${esc(n.type)} · ${esc(n.id)}</span></div>`).join("")
+      : '<span class="muted">没有匹配的实体</span>';
+    const pages = Math.max(1, Math.ceil(d.total / adminState.size));
+    document.getElementById("nPageInfo").textContent = `第 ${adminState.nodes + 1} / ${pages} 页 · 共 ${d.total}`;
+    document.getElementById("nPrev").disabled = adminState.nodes <= 0;
+    document.getElementById("nNext").disabled = adminState.nodes + 1 >= pages;
+  } catch (e) { document.getElementById("nBody").innerHTML = `<span class="muted">加载失败：${esc(e.message)}</span>`; }
+}
+async function loadAdminLog() {
+  const q = new URLSearchParams({ page: String(adminState.log), size: String(adminState.size) });
+  try {
+    const d = await getJSON("/kg/changelog?" + q.toString());
+    document.getElementById("logBody").innerHTML = (d.items || []).length
+      ? d.items.map(x => `<div class="kg-hit"><span class="dot" style="background:${x.action === "DELETE" ? "#c0392b" : "#2f7d5d"}"></span><div><b>${esc(x.action)}</b> <span>${esc(x.target || "")}</span></div><div class="muted" style="font-size:12px;">${esc((x.ts || "").slice(0, 19).replace("T", " "))}${x.actor ? " · " + esc(x.actor) : ""}</div></div>`).join("")
+      : '<span class="muted">暂无变更记录</span>';
+    const pages = Math.max(1, Math.ceil(d.total / adminState.size));
+    document.getElementById("logPageInfo").textContent = `第 ${adminState.log + 1} / ${pages} 页 · 共 ${d.total}`;
+    document.getElementById("logPrev").disabled = adminState.log <= 0;
+    document.getElementById("logNext").disabled = adminState.log + 1 >= pages;
+  } catch (e) { document.getElementById("logBody").innerHTML = `<span class="muted">加载失败：${esc(e.message)}</span>`; }
+}
+document.querySelectorAll(".admin-tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".admin-tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const pane = btn.dataset.admin;
+    ["triples", "nodes", "log"].forEach(p => document.getElementById("pane-" + p).hidden = p !== pane);
+    if (pane === "triples") loadAdminTriples();
+    else if (pane === "nodes") loadAdminNodes();
+    else if (pane === "log") loadAdminLog();
+  });
+});
+document.getElementById("tSearch").addEventListener("click", () => { adminState.tSubject = document.getElementById("tFilterSubject").value.trim(); adminState.tPredicate = document.getElementById("tFilterPredicate").value.trim(); adminState.tObject = document.getElementById("tFilterObject").value.trim(); adminState.triples = 0; loadAdminTriples(); });
+document.getElementById("tPrev").addEventListener("click", () => { if (adminState.triples > 0) { adminState.triples--; loadAdminTriples(); } });
+document.getElementById("tNext").addEventListener("click", () => { adminState.triples++; loadAdminTriples(); });
+document.getElementById("nSearch").addEventListener("click", () => { adminState.ntype = document.getElementById("nType").value; adminState.nq = document.getElementById("nQuery").value.trim(); adminState.nodes = 0; loadAdminNodes(); });
+document.getElementById("nPrev").addEventListener("click", () => { if (adminState.nodes > 0) { adminState.nodes--; loadAdminNodes(); } });
+document.getElementById("nNext").addEventListener("click", () => { adminState.nodes++; loadAdminNodes(); });
+document.getElementById("logPrev").addEventListener("click", () => { if (adminState.log > 0) { adminState.log--; loadAdminLog(); } });
+document.getElementById("logNext").addEventListener("click", () => { adminState.log++; loadAdminLog(); });
+
+/* ================= 知识库：古籍（降级）+ 术语 ================= */
+const TERMS_LIBRARY = {
+  sources: {
+    bj: { title: "北京市药监局公开资料·中药用药禁忌", section: "附录Ⅲ·配伍禁忌", url: "https://yjj.beijing.gov.cn/yjj/resource/cms/article/yjj_722907/436201572/2023082812473662375.pdf#page=9" },
+    th: { title: "天河区中医医院·中药的性能", section: "药性与配伍", url: "https://zxyy.thnet.gov.cn/thqzyy/zyzs/201410/658b08da6935443795a92a3deac0c219.shtml" },
+    qs: { title: "沁水县·全国基层中医药示范县创建应知应会手册", section: "中药篇·中药的性能", url: "https://xxgk.qinshui.gov.cn/xzf/qswtj/fdzdgknr/gzdt/202312/t20231207_1899438.shtml" },
+    yt: { title: "烟台市政府公开资料·中医药健康讲座", section: "中药配伍", url: "https://www.yantai.gov.cn/art/2022/2/22/art_95351_3054789.html" },
+    lg: { title: "龙港街道社区卫生服务中心·中药的科普知识", section: "中药的配伍与炮制", url: "https://www.yantai.gov.cn/art/2025/5/23/art_95621_3297467.html" },
+    std: { title: "中医基础理论术语（征求意见稿）", section: "总论、阴阳类、五行类", url: "https://std.samr.gov.cn/dcpspTools/gbPlan/download?path=%2Fzxd%2F2018101248%2F20_%E6%A0%87%E5%87%86%E8%B5%B7%E8%8D%89%2F20_WD_2018101248_%E4%B8%AD%E5%8C%BB%E5%9F%BA%E7%A1%80%E7%90%86%E8%AE%BA%E6%9C%AF%E8%AF%AD.pdf" },
+  },
+  terms: [
+    { term: "十八反", aliases: ["18反"], category: "配伍禁忌", definition: "传统配伍禁忌中的一组药物关系，按乌头、甘草、藜芦三组归纳。例如甘草与甘遂被列为不宜同用。", source: "bj" },
+    { term: "十九畏", aliases: ["19畏"], category: "配伍禁忌", definition: "一组传统配伍禁忌，按药物之间不宜同用的关系成对记述，例如丁香与郁金、人参与五灵脂。", source: "bj" },
+    { term: "配伍禁忌", aliases: ["中药配伍禁忌"], category: "配伍禁忌", definition: "指某些药物不宜合用的情形。传统中药学常用“十八反”和“十九畏”来归纳。", source: "bj" },
+    { term: "四气", aliases: ["四性", "寒热温凉"], category: "药性理论", definition: "中药学用寒、热、温、凉概括药性的差别，描述的是传统药性，不是药物的实际温度。", source: "th" },
+    { term: "五味", aliases: ["辛甘酸苦咸"], category: "药性理论", definition: "中药学把药味概括为辛、甘、酸、苦、咸五类，并借此描述作用特点。", source: "th" },
+    { term: "性味", aliases: ["四气五味", "四性五味"], category: "药性理论", definition: "“性”通常指寒、热、温、凉等药性，“味”指辛、甘、酸、苦、咸等药味。两者从不同角度描述中药。", source: "th" },
+    { term: "归经", aliases: ["药物归经"], category: "药性理论", definition: "在中医理论中，指药物作用偏向哪些脏腑或经络。它回答的是“作用主要体现在哪里”。", source: "th" },
+    { term: "升降浮沉", aliases: [], category: "药性理论", definition: "概括中药作用的方向。升、浮偏向上和向外，降、沉偏向下和向内。", source: "th" },
+    { term: "配伍", aliases: ["中药配伍", "药物配伍"], category: "配伍理论", definition: "指根据药物特性与使用目的，选择两味或更多药物组合使用。", source: "th" },
+    { term: "辛味", aliases: [], category: "药性理论", definition: "传统药性理论用辛味概括发散、推动气血运行等特点。", source: "qs" },
+    { term: "甘味", aliases: [], category: "药性理论", definition: "传统药性理论常把甘味与补益、调和及缓急等作用联系起来。", source: "qs" },
+    { term: "酸味", aliases: [], category: "药性理论", definition: "传统药性理论常以酸味概括收敛、固涩的特点。", source: "qs" },
+    { term: "苦味", aliases: [], category: "药性理论", definition: "在传统药性理论里，苦味常与清泄、燥湿等特点相关。", source: "qs" },
+    { term: "咸味", aliases: [], category: "药性理论", definition: "传统药性理论常把咸味与软坚、泻下等作用联系起来。", source: "qs" },
+    { term: "寒凉药", aliases: [], category: "药性理论", definition: "药性偏寒或凉的一类中药，在传统分类中常与清热等作用相关。", source: "qs" },
+    { term: "温热药", aliases: [], category: "药性理论", definition: "药性偏温或热的一类中药，在传统分类中常与温里散寒等作用相关。", source: "qs" },
+    { term: "补泻", aliases: [], category: "药性理论", definition: "中医以补、泻区分作用方向。补侧重弥补不足，泻侧重祛除病邪。", source: "qs" },
+    { term: "补性药物", aliases: ["补药"], category: "药性理论", definition: "中医把以补益不足为主要作用的药物归为这一类，如益气类和补血类。", source: "qs" },
+    { term: "泻性药物", aliases: [], category: "药性理论", definition: "以祛除病邪为主要作用的一类药物，涵盖解表、祛痰等多种作用，不限于泻下。", source: "qs" },
+    { term: "七情配伍", aliases: ["配伍七情", "中药七情", "药物七情"], category: "配伍理论", definition: "传统中药学把单味使用及药物间的作用关系归为七类，即单行、相须、相使、相畏、相杀、相恶、相反。", source: "yt" },
+    { term: "单行", aliases: [], category: "配伍理论", definition: "单独使用一味药，区别于多味药配伍。", source: "yt" },
+    { term: "相须", aliases: [], category: "配伍理论", definition: "两味药作用相近，合用时原有作用得到增强。", source: "yt" },
+    { term: "相使", aliases: [], category: "配伍理论", definition: "两药有主辅之分，辅药增强主药的作用。", source: "yt" },
+    { term: "相畏", aliases: [], category: "配伍理论", definition: "从被减弱的一方看，一味药的毒性或副作用受到另一味药的抑制。", source: "yt" },
+    { term: "相杀", aliases: [], category: "配伍理论", definition: "从起抑制作用的一方看，一味药能减轻另一味药的毒性或副作用。与“相畏”观察角度相反。", source: "yt" },
+    { term: "相恶", aliases: [], category: "配伍理论", definition: "一味药使另一味药的原有功效减弱。", source: "yt" },
+    { term: "相反", aliases: [], category: "配伍理论", definition: "在中药配伍中，指合用可能引发或加重毒副反应的关系。", source: "yt" },
+    { term: "方剂", aliases: [], category: "方剂理论", definition: "按一定原则选择药物、确定用量比例并制成相应剂型的组合。", source: "yt" },
+    { term: "君臣佐使", aliases: ["君药臣药佐药使药"], category: "方剂理论", definition: "方剂中各味药的分工。君药针对主证，臣药协助君药或兼顾其他证候，佐药辅助或制约，使药引导或调和。", source: "lg" },
+    { term: "君药", aliases: [], category: "方剂理论", definition: "在方剂中担负主要作用、针对主病或主证的药物。", source: "lg" },
+    { term: "臣药", aliases: [], category: "方剂理论", definition: "辅助君药，或兼顾伴随病证的药物。", source: "lg" },
+    { term: "佐药", aliases: [], category: "方剂理论", definition: "在方中起辅助、制约或反佐作用的药物。", source: "lg" },
+    { term: "使药", aliases: [], category: "方剂理论", definition: "在方中负责引经或协调各药作用的药物。", source: "lg" },
+    { term: "佐助药", aliases: [], category: "方剂理论", definition: "协助君臣药或兼顾次要证候的佐药。", source: "lg" },
+    { term: "佐制药", aliases: [], category: "方剂理论", definition: "用于缓和方中其他药物烈性或毒性的佐药。", source: "lg" },
+    { term: "反佐药", aliases: [], category: "方剂理论", definition: "性味与君药相反，却能配合全方发挥作用的佐药。", source: "lg" },
+    { term: "引经药", aliases: [], category: "方剂理论", definition: "按传统方剂理论，指引导其他药物作用于特定部位的使药。", source: "lg" },
+    { term: "调和药", aliases: [], category: "方剂理论", definition: "承担协调方中各味药作用的使药。", source: "lg" },
+    { term: "炮制", aliases: ["中药炮制"], category: "中药炮制", definition: "对药材进行加工处理，可用于调整药性、降低部分毒副作用或方便制剂。", source: "lg" },
+    { term: "修治", aliases: [], category: "中药炮制", definition: "炮制中的基础整理工序，包括挑拣、清洗、切制等。", source: "lg" },
+    { term: "水制", aliases: [], category: "中药炮制", definition: "借助水处理药材的一类炮制方法，如漂洗、浸泡。", source: "lg" },
+    { term: "火制", aliases: [], category: "中药炮制", definition: "以加热处理药材的一类炮制方法，如炒、炙、煅、煨。", source: "lg" },
+    { term: "水火共制", aliases: [], category: "中药炮制", definition: "同时利用水与热处理药材，如蒸、煮、炖。", source: "lg" },
+    { term: "整体观念", aliases: [], category: "基础理论", definition: "中医从整体理解人体各部分的联系，也关注人与环境的关系。", source: "std" },
+    { term: "辨证论治", aliases: [], category: "基础理论", definition: "中医分析四诊资料，判断证候，再据此确定治疗原则和方法的思路。", source: "std" },
+    { term: "阴阳", aliases: [], category: "基础理论", definition: "用来描述相互对立又彼此关联的两种属性。", source: "std" },
+    { term: "阴阳对立", aliases: ["阴阳对待"], category: "基础理论", definition: "强调阴与阳之间存在相互制约的关系。", source: "std" },
+    { term: "阴阳互根", aliases: [], category: "基础理论", definition: "阴阳双方相互依赖，一方的存在以另一方为条件。", source: "std" },
+    { term: "阴阳消长", aliases: [], category: "基础理论", definition: "指阴与阳的相对强弱随时间发生增减变化。", source: "std" },
+    { term: "阴阳转化", aliases: [], category: "基础理论", definition: "指在一定条件下，事物的属性从阴转为阳，或从阳转为阴。", source: "std" },
+    { term: "阴阳平衡", aliases: [], category: "基础理论", definition: "阴阳之间保持相对稳定、协调的状态。", source: "std" },
+    { term: "五行", aliases: [], category: "基础理论", definition: "用木、火、土、金、水五类属性和它们之间的关系描述事物。", source: "std" },
+    { term: "五行相生", aliases: [], category: "基础理论", definition: "五行中一行促进另一行的关系，按木、火、土、金、水、木循环。", source: "std" },
+    { term: "五行相克", aliases: [], category: "基础理论", definition: "五行中一行制约另一行的关系，按木、土、水、火、金、木循环。", source: "std" },
+  ],
+};
+const termState = { page: 0, q: "" };
+const TERM_PAGE = 9;
+function renderTerms() {
+  const keys = termState.q.normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = TERMS_LIBRARY.terms.filter(t => {
+    const text = [t.term, ...t.aliases, t.definition, t.category].join(" ").normalize("NFKC").toLowerCase();
+    return keys.every(k => text.includes(k));
+  });
+  const box = document.getElementById("termCards");
+  const slice = hits.slice(termState.page * TERM_PAGE, (termState.page + 1) * TERM_PAGE);
+  if (!slice.length) { box.innerHTML = '<span class="muted">没有匹配的术语，试试更短的关键词。</span>'; }
+  else {
+    box.innerHTML = slice.map(t => {
+      const src = TERMS_LIBRARY.sources[t.source] || {};
+      return `<div class="card" style="margin-bottom:10px;">
+        <b>${esc(t.term)}</b> <span class="chip">${esc(t.category)}</span>
+        ${t.aliases.length ? `<div class="muted" style="font-size:12px;">也可搜 · ${esc(t.aliases.join("、"))}</div>` : ""}
+        <p style="font-size:14px;margin:8px 0 4px;">${esc(t.definition)}</p>
+        <div class="muted" style="font-size:12px;">${esc(src.title || "")}${src.section ? " · " + esc(src.section) : ""}</div>
+      </div>`;
+    }).join("");
+  }
+  const pages = Math.max(1, Math.ceil(hits.length / TERM_PAGE));
+  document.getElementById("termPage").textContent = `第 ${termState.page + 1} / ${pages} 页 · 共 ${hits.length} 条`;
+  document.getElementById("termPrev").disabled = termState.page <= 0;
+  document.getElementById("termNext").disabled = termState.page + 1 >= pages;
+}
+function showKnowledgePane(pane) {
+  document.getElementById("showBooks").classList.toggle("active", pane === "books");
+  document.getElementById("showTerms").classList.toggle("active", pane === "terms");
+  document.getElementById("bookView").hidden = pane !== "books";
+  document.getElementById("termView").hidden = pane !== "terms";
+  if (pane === "books" && !document.getElementById("bookHits").children.length) renderBooks();
+  if (pane === "terms") renderTerms();
+}
+function renderBooks() {
+  document.getElementById("bookHits").innerHTML = '<div class="card"><span class="muted">古籍文献检索需后端 /v1/classics 接口，当前尚未提供；已接通的中医药术语请在「中医药术语」中查看。</span></div>';
+  document.getElementById("bookPage").textContent = "";
+  document.getElementById("bookPrev").disabled = true;
+  document.getElementById("bookNext").disabled = true;
+}
+document.getElementById("showBooks").addEventListener("click", () => showKnowledgePane("books"));
+document.getElementById("showTerms").addEventListener("click", () => showKnowledgePane("terms"));
+document.getElementById("termQuery").addEventListener("input", e => { termState.q = e.target.value; termState.page = 0; renderTerms(); });
+document.getElementById("termPrev").addEventListener("click", () => { if (termState.page > 0) { termState.page--; renderTerms(); } });
+document.getElementById("termNext").addEventListener("click", () => { termState.page++; renderTerms(); });
+document.getElementById("bookQuery").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); renderBooks(); } });
+showKnowledgePane("books");
 </script>
 </body>
 </html>

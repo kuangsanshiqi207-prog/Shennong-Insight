@@ -701,7 +701,14 @@ async function identifyPhotos(files) {
   const data = packet.data;
   const best = data?.results?.[0];
   const name = best?.herb_name || data?.card?.name || best?.name;
-  if (data?.refused || !name) throw new Error("未能可靠识别，请换一张清晰的药材照片或直接输入药名。");
+  if (data?.refused || !name) {
+    const reasonText = {
+      LOW_CONFIDENCE: "置信度不足，无法可靠判断药材种类，请重新拍摄清晰照片或补充叶、茎、花、果等部位",
+      NOT_IN_VOCAB: "识别出的植物不在已收录的药典药材范围内，无法给出确定结论",
+      NOT_A_HERB: "图中可能不是药材，无法识别",
+    }[data?.reason] || "无法可靠识别，请换一张清晰的药材照片或直接输入药名";
+    throw new Error(reasonText);
+  }
   return {...data, results: data.results.slice(0, 3).map((item, index) => ({
     ...item, name: item.herb_name || (index === 0 && data.card?.name) || item.name,
   })).filter(item => item.name)};
