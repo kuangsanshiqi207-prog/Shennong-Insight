@@ -37,6 +37,41 @@ TOPICS = {
 }
 
 
+def entry_context(rows, pool, ranked, topics, limit):
+    """Keep the strongest hit, then fill gaps within eligible entries, never splice quotes."""
+    if not ranked or limit < 2:
+        return ranked[:limit]
+    grouped = {}
+    for i in pool:
+        grouped.setdefault(rows[i]["doc_id"], []).append(i)
+    chosen = []
+    anchors = {}
+    for i in ranked:
+        doc = rows[i]["doc_id"]
+        if doc not in anchors:
+            anchors[doc] = i
+            chosen.append(i)
+        if len(chosen) == limit:
+            return chosen
+    for doc, anchor in anchors.items():
+        chunks = sorted(grouped[doc], key=lambda i: rows[i]["start"])
+        if len(chunks) < 2:
+            continue
+        focus = topics or {"【气味】", "【主治】", "【集解】", "【释名】"}
+        covered = set(rows[anchor]["topics"])
+        for i in chunks:
+            if (focus - covered).intersection(rows[i]["topics"]):
+                chosen.append(i)
+                covered.update(rows[i]["topics"])
+        # Only true neighbors with matching offsets, even when the license filter removed a chunk.
+        pos = chunks.index(anchor)
+        for i in chunks[max(0, pos-1):pos+2]:
+            if (i not in chosen and rows[i]["start"] <= rows[anchor]["end"]
+                    and rows[i]["end"] >= rows[anchor]["start"]):
+                chosen.append(i)
+    return list(dict.fromkeys(chosen + ranked))[:limit]
+
+
 def local_retriever(*, include_pending=False):
     # BGE is optional: any failure (missing model/deps, bad matrix) degrades to BM25,
     # unless SN_BGE_STRICT=1 explicitly demands the model.
@@ -110,10 +145,13 @@ class HybridRetriever:
                 scores[i] += weight / 30
                 if topics.intersection(self.rows[i].get("topics", [])):
                     scores[i] += 1 / 40
+        ranked = [i for i, _ in scores.most_common(top_k)]
+        if entries and (topics or re.search("古籍|记载|原文|古人|古书|历代", query)):
+            ranked = entry_context(self.rows, pool, ranked, topics, top_k)
         if timings is not None:
             timings.update(vector=encoded-start, bm25=lexical-encoded, fusion=perf_counter()-lexical)
-        return [dict(self.rows[i], score=score, cosine=float(dense[i]) if dense is not None else None,
-                     bm25=float(sparse[i])) for i, score in scores.most_common(top_k)]
+        return [dict(self.rows[i], score=scores[i], cosine=float(dense[i]) if dense is not None else None,
+                     bm25=float(sparse[i])) for i in ranked]
 
     async def search(self, query, top_k=5, **filters):
         return await asyncio.to_thread(self.retrieve, query, top_k, **filters)
