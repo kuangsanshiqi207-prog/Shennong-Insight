@@ -75,6 +75,47 @@ function escapeHtml(s) {
   }[c]));
 }
 
+/* ---------- 统一反馈：Toast / 状态占位 / 骨架屏 ---------- */
+function showToast(message, type) {
+  let host = document.getElementById("toastHost");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "toastHost";
+    host.className = "toast-host";
+    host.setAttribute("aria-live", "polite");
+    document.body.appendChild(host);
+  }
+  const el = document.createElement("div");
+  el.className = "toast toast-" + (type || "info");
+  el.setAttribute("role", type === "error" ? "alert" : "status");
+  el.textContent = String(message == null ? "" : message);
+  host.appendChild(el);
+  requestAnimationFrame(function () { el.classList.add("is-show"); });
+  setTimeout(function () {
+    el.classList.remove("is-show");
+    setTimeout(function () { el.remove(); }, 240);
+  }, type === "error" ? 4200 : 2800);
+}
+function stateBoxHtml(kind, text, opts) {
+  opts = opts || {};
+  const cls = "state-box state-" + kind + (opts.compact ? " is-compact" : "") + (opts.fill ? " is-fill" : "");
+  const icon = kind === "loading"
+    ? '<span class="state-spinner" aria-hidden="true"></span>'
+    : (opts.icon ? '<span class="state-icon" aria-hidden="true">' + escapeHtml(opts.icon) + "</span>" : "");
+  return '<div class="' + cls + '">' + icon + '<span class="state-text">' + escapeHtml(text || "") + "</span>" +
+    (opts.retry ? '<button type="button" class="state-retry">重试</button>' : "") + "</div>";
+}
+function skeletonCards(count) {
+  let h = "";
+  for (let i = 0; i < count; i++) {
+    h += '<div class="skeleton-card" aria-hidden="true">' +
+      '<span class="sk sk-title"></span><span class="sk sk-sub"></span>' +
+      '<span class="sk-tags"><i class="sk sk-tag"></i><i class="sk sk-tag"></i></span>' +
+      '<span class="sk sk-desc"></span></div>';
+  }
+  return h;
+}
+
 /* ---------- 请求封装 ---------- */
 function authHeaders(extra) {
   const h = Object.assign({}, extra || {});
@@ -126,9 +167,31 @@ document.querySelectorAll(".tab").forEach((el) => {
     document.querySelectorAll(".tab-panel").forEach((x) => x.classList.remove("active"));
     el.classList.add("active");
     document.getElementById("tab-" + el.dataset.tab).classList.add("active");
+    updateTopbarContext(el.dataset.tab);
     if (el.dataset.tab === "recognize") qaHistory.scrollTop = qaHistory.scrollHeight;
   });
 });
+
+/* 顶栏左侧：当前页印章 + 标题 + 说明（装饰性标题区） */
+const TOPBAR_TITLES = {
+  recognize: { seal: "识", title: "拍照识药", sub: "神农智鉴 · 中草药识别与知识科普" },
+  syndrome: { seal: "证", title: "辨证寻方", sub: "由症寻方 · 症状 → 方剂 → 药材 → 古籍" },
+  library: { seal: "药", title: "药材图鉴", sub: "《中国药典》2020 年版一部" },
+  formula: { seal: "方", title: "经典方剂", sub: "方剂组成 · 功能主治 · 注意事项" },
+  classics: { seal: "典", title: "古籍知识", sub: "本草典籍 · 中医药术语" },
+  graph: { seal: "谱", title: "知识图谱", sub: "药材 · 方剂 · 症状 · 功效关系" },
+  admin: { seal: "理", title: "图谱管理", sub: "三元组 / 实体 / 变更日志" },
+};
+function updateTopbarContext(tab) {
+  const meta = TOPBAR_TITLES[tab] || TOPBAR_TITLES.recognize;
+  const seal = document.getElementById("topbarSeal");
+  const title = document.getElementById("topbarTitle");
+  const sub = document.getElementById("topbarSub");
+  if (seal) seal.textContent = meta.seal;
+  if (title) title.textContent = meta.title;
+  if (sub) sub.textContent = meta.sub;
+}
+updateTopbarContext((document.querySelector(".tab.active") || {}).dataset ? document.querySelector(".tab.active").dataset.tab : "recognize");
 
 /* ---------- 药材库搜索 ---------- */
 document.getElementById("libSearch").addEventListener("input", (e) => {
@@ -144,24 +207,34 @@ async function loadHerbs() {
   const params = new URLSearchParams({
     q, page: String(page), size: String(PAGE_SIZE), tox,
   });
+  const grid = document.getElementById("herbGrid");
+  if (grid && grid.dataset.loaded !== "1") grid.innerHTML = skeletonCards(8);
   try {
     const data = await apiGet("/herbs?" + params.toString());
     state.herbs.total = data.total;
     document.getElementById("herbCount").textContent = `共 ${data.total} 味药材`;
     renderHerbGrid(data.items);
+    if (grid) grid.dataset.loaded = "1";
     const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
     document.getElementById("pageInfo").textContent = `${page + 1} / ${totalPages}`;
     document.getElementById("prevPage").disabled = page <= 0;
     document.getElementById("nextPage").disabled = page + 1 >= totalPages;
   } catch (e) {
-    document.getElementById("herbGrid").innerHTML = `<p class="muted">加载失败：${e.message}</p>`;
+    if (grid) {
+      grid.dataset.loaded = "";
+      grid.innerHTML = stateBoxHtml("error", "加载药材失败：" + e.message, { retry: true, icon: "!" });
+      const retry = grid.querySelector(".state-retry");
+      if (retry) retry.addEventListener("click", loadHerbs);
+    } else {
+      showToast("加载药材失败：" + e.message, "error");
+    }
   }
 }
 
 function renderHerbGrid(items) {
   const grid = document.getElementById("herbGrid");
   if (!items.length) {
-    grid.innerHTML = '<p class="muted">没有匹配的药材</p>';
+    grid.innerHTML = stateBoxHtml("empty", "没有匹配的药材，换个关键词试试", { icon: "药" });
     return;
   }
   grid.innerHTML = items.map((h) => `
@@ -198,13 +271,14 @@ document.getElementById("toxFilter").addEventListener("change", (e) => {
 async function loadFormulas() {
   const { page, q } = state.formulas;
   const params = new URLSearchParams({ q, page: String(page), size: String(PAGE_SIZE) });
+  const grid = document.getElementById("formulaGrid");
+  if (grid && grid.dataset.loaded !== "1") grid.innerHTML = skeletonCards(8);
   try {
     const data = await apiGet("/formulas?" + params.toString());
     state.formulas.total = data.total;
     document.getElementById("formulaCount").textContent = `共 ${data.total} 个方剂`;
-    const grid = document.getElementById("formulaGrid");
     if (!data.items.length) {
-      grid.innerHTML = '<p class="muted">没有匹配的方剂</p>';
+      grid.innerHTML = stateBoxHtml("empty", "没有匹配的方剂，换个关键词试试", { icon: "方" });
     } else {
       grid.innerHTML = data.items.map((f) => `
         <div class="formula-card" data-id="${escapeHtml(f.formula_id)}">
@@ -217,12 +291,20 @@ async function loadFormulas() {
         el.addEventListener("click", () => openFormula(el.dataset.id));
       });
     }
+    if (grid) grid.dataset.loaded = "1";
     const totalPages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
     document.getElementById("fPageInfo").textContent = `${page + 1} / ${totalPages}`;
     document.getElementById("fPrevPage").disabled = page <= 0;
     document.getElementById("fNextPage").disabled = page + 1 >= totalPages;
   } catch (e) {
-    document.getElementById("formulaGrid").innerHTML = `<p class="muted">加载失败：${e.message}</p>`;
+    if (grid) {
+      grid.dataset.loaded = "";
+      grid.innerHTML = stateBoxHtml("error", "加载方剂失败：" + e.message, { retry: true, icon: "!" });
+      const retry = grid.querySelector(".state-retry");
+      if (retry) retry.addEventListener("click", loadFormulas);
+    } else {
+      showToast("加载方剂失败：" + e.message, "error");
+    }
   }
 }
 
@@ -265,7 +347,7 @@ async function openHerb(herbId) {
       render: (root) => renderHerbDetail(data, root),
     });
   } catch (e) {
-    alert("加载药材失败：" + e.message);
+    showToast("加载药材失败：" + e.message, "error");
   }
 }
 
@@ -545,7 +627,7 @@ async function openFormula(formulaId) {
       render: (root) => { root.innerHTML = formulaDetailHtml(f); },
     });
   } catch (e) {
-    alert("加载方剂失败：" + e.message);
+    showToast("加载方剂失败：" + e.message, "error");
   }
 }
 
@@ -962,8 +1044,8 @@ function resolveEntityCard(subject, name) {
   if (subject && subject.kind === "herb" && subject.id) { openHerb(subject.id); return; }
   apiGet("/herbs?q=" + encodeURIComponent(name) + "&size=5").then((d) => {
     const hit = (d.items || []).find((x) => x.name === name) || (d.items || [])[0];
-    if (hit) openHerb(hit.herb_id); else alert("未找到药材：" + name);
-  }).catch((e) => alert("加载失败：" + e.message));
+    if (hit) openHerb(hit.herb_id); else showToast("未找到药材：" + name, "error");
+  }).catch((e) => showToast("加载失败：" + e.message, "error"));
 }
 function renderEvidenceAnswer(div, text, evidence) {
   const {refs, count, fallback} = evidence;
@@ -1336,6 +1418,20 @@ function renderQaRecogMsg(turn, thread) {
       });
     }
     box.append(basis);
+    /* 按药名查看知识卡片：已关联药典卡片直接打开；未关联则按药名查询 */
+    const cardActions = document.createElement("div");
+    cardActions.className = "recog-card-actions";
+    const openCardBtn = document.createElement("button");
+    openCardBtn.type = "button";
+    openCardBtn.className = "recog-open-card";
+    openCardBtn.textContent = "查看「" + (sel.name || "药材") + "」知识卡片 →";
+    openCardBtn.title = sel.herb_id ? "打开该药材的知识卡片" : "按药名查询并打开知识卡片";
+    openCardBtn.addEventListener("click", () => {
+      if (sel.herb_id) openHerb(sel.herb_id);
+      else resolveEntityCard(null, sel.name);
+    });
+    cardActions.append(openCardBtn);
+    box.append(cardActions);
     /* 接着问只在“当前最后一条且没有新提问在途”时显示：用户继续对话后旧识别结果的接着问不再显示 */
     const isLastTurn = thread.turns[thread.turns.length - 1] === turn;
     if (isLastTurn && !pending.has(active)) {

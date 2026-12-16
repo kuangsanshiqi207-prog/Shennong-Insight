@@ -300,9 +300,15 @@
     const list = order.filter(function (t) { return counts[t]; }).map(function (t) { return { type: t, count: counts[t] }; });
     box.innerHTML = list.map(function (x) {
       const m = TYPE_META[x.type] || { label: x.type, color: "#999" };
-      return '<span class="kg-legend-item"><i style="background:' + m.color + '"></i>' + esc(m.label) + "<em>" + x.count + "</em></span>";
+      const off = cardTypeHidden.has(x.type);
+      return '<button type="button" class="kg-legend-item' + (off ? " is-off" : "") + '" data-legend-type="' + esc(x.type) +
+        '" aria-pressed="' + (off ? "false" : "true") + '" title="点击显示 / 隐藏该类型"><i style="background:' + m.color + '"></i>' +
+        esc(m.label) + "<em>" + x.count + "</em></button>";
     }).join("");
     box.hidden = !list.length;
+    box.querySelectorAll("[data-legend-type]").forEach(function (b) {
+      b.addEventListener("click", function () { toggleCardType(b.dataset.legendType); });
+    });
   }
 
   /* ---------- 搜索 ---------- */
@@ -451,7 +457,7 @@
     if (fullMode) exitFull();
     stopEgoGraph();
     stopEgo2d();
-    slot.innerHTML = '<p class="muted">正在加载节点…</p>';
+    slot.innerHTML = stateBoxHtml("loading", "正在加载节点…", { fill: true });
     const alive = function () { return my === seq; };
     collectEgo(id, alive).then(function (res) {
       if (!res || !alive()) return;
@@ -465,7 +471,10 @@
         draw(res.center, res.nodes, res.edges);
       }
     }).catch(function (e) {
-      if (alive() && slot) slot.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+      if (!alive() || !slot) return;
+      slot.innerHTML = stateBoxHtml("error", "加载失败：" + e.message, { fill: true, retry: true, icon: "!" });
+      const retry = slot.querySelector(".state-retry");
+      if (retry) retry.addEventListener("click", function () { focusNode(id); });
     });
   }
 
@@ -962,6 +971,13 @@
             fontSize: n.depth === 0 ? 12 : 10,
             fontWeight: n.depth === 0 ? "bold" : "normal",
             color: "#3a3a3a",
+            width: n.depth === 0 ? 150 : ((opts && opts.hubInfo && opts.hubInfo.has(n.id)) ? 150 : 92),
+            overflow: "truncate",
+            ellipsis: "…",
+          },
+          emphasis: {
+            itemStyle: { borderColor: color, borderWidth: 3 },
+            label: { show: true, fontWeight: "bold", color: "#1a1a1a" },
           },
           category: cats.indexOf(n.type),
           _type: n.type,
@@ -1488,6 +1504,8 @@
 let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳转时中心可能不同）
   let cardMode = "lite";        // 卡片页图谱：lite 精简（默认）/ full 完整
   let cardHubCache = new Map(); // 属性枢纽（季节/部位/植物）→ 全部关联缓存
+  let cardView = null;          // 当前卡片图谱完整视图（供图例筛选 / 重置重绘）
+  let cardTypeHidden = new Set(); // 图例中已隐藏的节点类型
 
   function stopEgoGraph() {
     if (egoGraph) {
@@ -1521,6 +1539,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
     cardHistory = [];
     cardNodeId = nodeId;
     cardMode = "lite";
+    cardTypeHidden.clear();
     renderCardGraph(el, nodeId);
   }
   /* 卡片页内导航（点「查看完整知识卡片」等）：沿用历史，记录上一次的图谱中心与知识卡片 */
@@ -1738,7 +1757,9 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
           (pred ? '<span class="kg-list-pred">' + esc(pred) + '</span>' : "") +
           '<span class="kg-list-type">' + esc(m.label) + '</span>' +
           "</button>";
-      }).join("") || '<p class="muted">' + esc(kgListState.emptyText) + "</p>";
+      }).join("") || (typeof stateBoxHtml === "function"
+        ? stateBoxHtml("empty", kgListState.emptyText, { compact: true })
+        : '<p class="muted">' + esc(kgListState.emptyText) + "</p>");
       rows.querySelectorAll("[data-kg-node]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           const id = btn.dataset.kgNode;
@@ -1810,6 +1831,35 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
         if (cardCurrentId) renderCardGraph($("cardPageGraph"), cardCurrentId);
       });
     });
+    const resetBtn = $("cardGraphReset");
+    if (resetBtn) resetBtn.addEventListener("click", function () {
+      cardTypeHidden.clear();
+      if (cardView) redrawCardView();
+      else if (cardCurrentId) renderCardGraph($("cardPageGraph"), cardCurrentId);
+    });
+    const fullBtn = $("cardGraphFull");
+    if (fullBtn) {
+      const host = document.querySelector(".card-page-right");
+      fullBtn.addEventListener("click", function () {
+        if (document.fullscreenElement) {
+          if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
+          return;
+        }
+        if (host && host.requestFullscreen) {
+          host.requestFullscreen().catch(function () { showToast("当前环境无法进入全屏", "error"); });
+        } else {
+          showToast("当前浏览器不支持全屏", "error");
+        }
+      });
+      document.addEventListener("fullscreenchange", function () {
+        const on = !!document.fullscreenElement;
+        fullBtn.textContent = on ? "⛶ 退出" : "⛶ 全屏";
+        fullBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        setTimeout(function () {
+          if (card2d && typeof card2d.resize === "function" && !card2d.isDisposed()) card2d.resize();
+        }, 80);
+      });
+    }
     const modal = $("kgListNodeModal");
     if (!modal) return;
     const closeBtn = $("kgListClose");
@@ -1836,41 +1886,68 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
   }
 
   /* 在指定容器中渲染某节点的关系图（知识卡片页右侧用，默认 2D） */
+  function filteredCardGraph(view) {
+    const centerId = view.center.id;
+    const nodes = new Map();
+    view.nodes.forEach(function (depth, id) {
+      if (id === centerId) { nodes.set(id, depth); return; }
+      const t = (nodeMeta.get(id) || {}).type;
+      if (cardTypeHidden.has(t)) return;
+      nodes.set(id, depth);
+    });
+    const edges = (view.edges || []).filter(function (e) { return nodes.has(e.from) && nodes.has(e.to); });
+    return { nodes: nodes, edges: edges };
+  }
+  function redrawCardView() {
+    const el = $("cardPageGraph");
+    if (!el || !cardView) return;
+    const vis = filteredCardGraph(cardView);
+    renderCardLegend(cardView.nodes);
+    if (window.echarts) {
+      drawEgo2D(cardView.center, vis.nodes, vis.edges, el, null, "card", cardView.opts);
+    } else if (typeof window.ForceGraph3D === "function") {
+      drawEgo3D(cardView.center, vis.nodes, vis.edges, el, null, "card");
+    } else {
+      el.innerHTML = stateBoxHtml("error", "图谱组件未加载", { fill: true, icon: "!" });
+    }
+  }
+  function toggleCardType(type) {
+    if (!type) return;
+    if (cardTypeHidden.has(type)) cardTypeHidden.delete(type); else cardTypeHidden.add(type);
+    if (cardView) redrawCardView();
+  }
+
   function renderCardGraph(el, nodeId) {
     if (!el) return;
     const my = ++cardSeq;
     cardCurrentId = nodeId;
     updateCardBackUI();
     stopCardGraph();
-    el.innerHTML = '<p class="muted">正在加载知识图谱…</p>';
+    cardView = null;
+    el.innerHTML = stateBoxHtml("loading", "正在加载知识图谱…", { fill: true });
     const alive = function () { return my === cardSeq; };
     const fail = function (e) {
       if (!alive()) return;
+      cardView = null;
       renderCardLegend(null);
       updateCardGraphBar(cardMode, "");
-      el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
-    };
-    const draw = function (center, nodes, edges, opts) {
-      if (window.echarts) {
-        drawEgo2D(center, nodes, edges, el, null, "card", opts);
-      } else if (typeof window.ForceGraph3D === "function") {
-        drawEgo3D(center, nodes, edges, el, null, "card");
-      } else {
-        el.innerHTML = '<p class="muted">图谱组件未加载</p>';
-      }
+      el.innerHTML = stateBoxHtml("error", "加载失败：" + e.message, { fill: true, retry: true, icon: "!" });
+      const retry = el.querySelector(".state-retry");
+      if (retry) retry.addEventListener("click", function () { renderCardGraph(el, nodeId); });
     };
     if (cardMode === "full") {
       collectEgo(nodeId, alive).then(function (res) {
         if (!res || !alive()) return;
-        renderCardLegend(res.nodes);
-        updateCardGraphBar("full", "完整模式：显示全部关联（较拥挤时可切回精简）");
-        draw(res.center, res.nodes, res.edges, {
+        const opts = {
           onNodeClick: function (d) {
             const meta = nodeMeta.get(d.id) || {};
             if (CARD_ATTR_TYPES[meta.type]) { openCardHubDialog(d.id); return true; }
             return false;
           },
-        });
+        };
+        cardView = { center: res.center, nodes: res.nodes, edges: res.edges, opts: opts };
+        updateCardGraphBar("full", "完整模式：显示全部关联（较拥挤时可切回精简）");
+        redrawCardView();
       }).catch(fail);
       return;
     }
@@ -1878,9 +1955,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
       if (!raw || !alive()) return null;
       return buildCardLiteView(raw).then(function (view) {
         if (!alive()) return;
-        renderCardLegend(view.nodes);
-        updateCardGraphBar("lite", view.note);
-        draw(view.center, view.nodes, view.edges, {
+        const opts = {
           labelOf: view.labelOf,
           hubInfo: view.hubInfo,
           aggInfo: view.aggInfo,
@@ -1892,7 +1967,10 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
             if (view.hubInfo.has(d.id)) { openCardHubDialog(d.id); return true; }
             return false;
           },
-        });
+        };
+        cardView = { center: view.center, nodes: view.nodes, edges: view.edges, opts: opts };
+        updateCardGraphBar("lite", view.note);
+        redrawCardView();
       });
     }).catch(fail);
   }
@@ -2442,7 +2520,7 @@ function bindExploreTools() {
       })
       .catch(function (e) {
         if (!fullMode) return;
-        slot.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+        slot.innerHTML = stateBoxHtml("error", "加载失败：" + e.message, { fill: true, icon: "!" });
       });
   }
 
@@ -3481,7 +3559,8 @@ function bindExploreTools() {
     dispose: function () {
       cardSeq += 1; stopCardGraph(); cardHistory = [];
       cardCurrentId = null; cardNodeId = null;
-      cardMode = "lite"; cardHubCache.clear(); closeKgList();
+      cardMode = "lite"; cardView = null; cardTypeHidden.clear();
+      cardHubCache.clear(); closeKgList();
       renderCardLegend(null); updateCardBackUI();
     },
   };

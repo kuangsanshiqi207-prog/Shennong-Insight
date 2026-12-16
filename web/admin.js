@@ -27,6 +27,21 @@ function canManage() {
   } catch (e) { return false; }
 }
 
+  function stateRow(cols, kind, text, retry) {
+    const icon = kind === "loading"
+      ? '<span class="state-spinner" aria-hidden="true"></span>'
+      : '<span class="state-icon" aria-hidden="true">' + (kind === "error" ? "!" : "·") + "</span>";
+    return '<tr><td colspan="' + cols + '"><div class="state-box state-' + kind + ' is-compact">' + icon +
+      '<span class="state-text">' + escapeHtml(text || "") + "</span>" +
+      (retry ? ' <button type="button" class="state-retry">重试</button>' : "") + "</div></td></tr>";
+  }
+  function bindTableRetry(tbodyId, fn) {
+    const box = $(tbodyId);
+    if (!box) return;
+    const btn = box.querySelector(".state-retry");
+    if (btn) btn.addEventListener("click", fn);
+  }
+
   /* ---------- 请求 ---------- */
   async function api(method, path, body) {
     const opts = { method, headers: authHeaders() };
@@ -58,7 +73,9 @@ function canManage() {
           <div class="stat-label">${escapeHtml(c.k)}</div>
         </div>`).join("");
     } catch (e) {
-      $("adminStats").innerHTML = `<p class="muted">统计加载失败：${escapeHtml(e.message)}</p>`;
+      $("adminStats").innerHTML = stateBoxHtml("error", "统计加载失败：" + e.message, { retry: true, compact: true, icon: "!" });
+      const retry = $("adminStats").querySelector(".state-retry");
+      if (retry) retry.addEventListener("click", loadStats);
     }
   }
 
@@ -79,6 +96,7 @@ function canManage() {
       page: String(state.page.triples),
       size: String(state.size),
     });
+    $("tBody").innerHTML = stateRow(6, "loading", "正在加载三元组…");
     try {
       const d = await api("GET", "/kg/triples?" + q.toString());
       state.total.triples = d.total;
@@ -88,13 +106,14 @@ function canManage() {
       $("tPrev").disabled = state.page.triples <= 0;
       $("tNext").disabled = state.page.triples + 1 >= pages;
     } catch (e) {
-      $("tBody").innerHTML = `<tr><td colspan="6" class="muted">加载失败：${escapeHtml(e.message)}</td></tr>`;
+      $("tBody").innerHTML = stateRow(6, "error", "加载失败：" + e.message, true);
+      bindTableRetry("tBody", loadTriples);
     }
   }
 
   function renderTriples(items) {
     if (!items || !items.length) {
-      $("tBody").innerHTML = '<tr><td colspan="6" class="muted">没有匹配的三元组</td></tr>';
+      $("tBody").innerHTML = stateRow(6, "empty", "没有匹配的三元组");
       return;
     }
     $("tBody").innerHTML = items.map((t) => `
@@ -163,13 +182,20 @@ function canManage() {
   }
 
   async function removeTriple(id) {
-    if (!confirm(`确定删除三元组 #${id} 吗？此操作会记入变更日志。`)) return;
+    const ok = await askConfirm({
+      title: "删除三元组 #" + id,
+      message: "确定删除三元组 #" + id + " 吗？此操作会记入变更日志。",
+      okText: "删除",
+      cancelText: "取消",
+    });
+    if (!ok) return;
     try {
       await api("DELETE", "/kg/triples/" + id);
+      showToast("已删除三元组 #" + id + "（已记入变更日志）", "success");
       await loadTriples();
       await loadStats();
     } catch (e) {
-      alert("删除失败：" + e.message);
+      showToast("删除失败：" + e.message, "error");
     }
   }
 
@@ -181,6 +207,7 @@ function canManage() {
       page: String(state.page.nodes),
       size: String(state.size),
     });
+    $("nBody").innerHTML = stateRow(5, "loading", "正在加载实体…");
     try {
       const d = await api("GET", "/kg/nodes?" + q.toString());
       state.total.nodes = d.total;
@@ -191,7 +218,7 @@ function canManage() {
           <td>${escapeHtml(n.name)}</td>
           <td class="muted small">${escapeHtml((n.updated_at || "").slice(0, 19).replace("T", " "))}</td>
           <td class="ops"><button class="link-btn" data-node="${escapeHtml(n.id)}">编辑</button></td>
-        </tr>`).join("") || '<tr><td colspan="5" class="muted">没有匹配的实体</td></tr>';
+        </tr>`).join("") || stateRow(5, "empty", "没有匹配的实体");
       $("nBody").querySelectorAll("[data-node]").forEach((b) => {
         b.addEventListener("click", () => openNodeModal(b.dataset.node));
       });
@@ -200,7 +227,8 @@ function canManage() {
       $("nPrev").disabled = state.page.nodes <= 0;
       $("nNext").disabled = state.page.nodes + 1 >= pages;
     } catch (e) {
-      $("nBody").innerHTML = `<tr><td colspan="5" class="muted">加载失败：${escapeHtml(e.message)}</td></tr>`;
+      $("nBody").innerHTML = stateRow(5, "error", "加载失败：" + e.message, true);
+      bindTableRetry("nBody", loadNodes);
     }
   }
 
@@ -226,7 +254,7 @@ function canManage() {
       $("nodeModal").classList.remove("hidden");
       loadNeighbors(nodeId);
     } catch (e) {
-      alert("加载实体失败：" + e.message);
+      showToast("加载实体失败：" + e.message, "error");
     }
   }
 
@@ -277,6 +305,7 @@ function canManage() {
   /* ---------- 变更日志 ---------- */
   async function loadLog() {
     const q = new URLSearchParams({ page: String(state.page.log), size: String(state.size) });
+    $("logBody").innerHTML = stateRow(4, "loading", "正在加载变更日志…");
     try {
       const d = await api("GET", "/kg/changelog?" + q.toString());
       $("logBody").innerHTML = (d.items || []).map((x) => `
@@ -285,13 +314,14 @@ function canManage() {
           <td><span class="pred">${escapeHtml(x.action)}</span></td>
           <td class="mono">${escapeHtml(x.target)}</td>
           <td class="muted small">${escapeHtml((x.actor || "").slice(0, 12))}</td>
-        </tr>`).join("") || '<tr><td colspan="4" class="muted">暂无变更记录</td></tr>';
+        </tr>`).join("") || stateRow(4, "empty", "暂无变更记录");
       const pages = Math.max(1, Math.ceil(d.total / state.size));
       $("logPageInfo").textContent = `第 ${state.page.log + 1} / ${pages} 页 · 共 ${d.total}`;
       $("logPrev").disabled = state.page.log <= 0;
       $("logNext").disabled = state.page.log + 1 >= pages;
     } catch (e) {
-      $("logBody").innerHTML = `<tr><td colspan="4" class="muted">加载失败：${escapeHtml(e.message)}</td></tr>`;
+      $("logBody").innerHTML = stateRow(4, "error", "加载失败：" + e.message, true);
+      bindTableRetry("logBody", loadLog);
     }
   }
 

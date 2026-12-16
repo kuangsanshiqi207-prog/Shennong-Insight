@@ -106,6 +106,11 @@
     <p class="sidebar-quote-src" id="sidebarQuoteSrc">——《神农本草经·序录》</p>
   </section>
 
+  <div class="sidebar-deco" aria-hidden="true">
+    <div class="sidebar-deco-couplet"><span>问其性味</span><span>考其出处</span></div>
+    <span class="seal sidebar-deco-seal">本</span>
+  </div>
+
   <div class="sidebar-foot">仅供学习参考<br>不构成诊疗建议</div>
 </aside>
 <div class="app-main">
@@ -113,6 +118,13 @@
 <!-- ========== 顶部橙条 ========== -->
 <header class="topbar">
   <div class="topbar-inner">
+    <div class="topbar-context" id="topbarContext">
+      <span class="seal topbar-seal" id="topbarSeal" aria-hidden="true">识</span>
+      <span class="topbar-title-wrap">
+        <span class="topbar-title" id="topbarTitle">拍照识药</span>
+        <span class="topbar-sub" id="topbarSub">神农智鉴 · 中草药识别与知识科普</span>
+      </span>
+    </div>
     <div class="top-right">
       <div id="authArea" class="auth-area"></div>
     </div>
@@ -620,13 +632,19 @@
           <button type="button" class="card-graph-mode active" data-card-graph-mode="lite" aria-pressed="true">精简</button>
           <button type="button" class="card-graph-mode" data-card-graph-mode="full" aria-pressed="false">完整</button>
         </div>
+        <div class="card-graph-tools">
+          <button type="button" class="card-graph-tool-btn" id="cardGraphReset" title="重置视图并恢复全部类型">↺ 重置</button>
+          <button type="button" class="card-graph-tool-btn" id="cardGraphFull" title="全屏查看" aria-pressed="false">⛶ 全屏</button>
+        </div>
       </div>
       <div id="cardPageGraph" class="card-page-graph"></div>
         <div id="cardPageGraphLegend" class="kg-legend card-page-legend" aria-label="图例"></div>
-      <div class="card-page-hint">点击节点切换中心 · 可用「返回上一级」回看 · 滚动缩放</div>
+      <div class="card-page-hint">点击图例可筛选类型 · 点击节点切换中心 · 可用「返回上一级」回看 · 滚动缩放</div>
     </div>
   </div>
 </div>
+
+<div id="toastHost" class="toast-host" aria-live="polite" aria-atomic="false"></div>
 
 <script src="app.js"></script>
 <script src="classics.js"></script>
