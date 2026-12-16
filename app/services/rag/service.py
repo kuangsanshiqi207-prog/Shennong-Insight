@@ -28,6 +28,8 @@ from .search.planner import prepare
 from .search.router import CLASSIC_SOURCE
 from .search.web_search import herb_topic, supplement
 from .understanding.describe import graph_appearance
+from .generation.formatter import render_local
+from .evidence.classics import focus_keys
 from .validation.safety import restricted
 
 
@@ -137,6 +139,8 @@ class GroundedRagService(RagService):
             result = refusal("REFUSE", decision.reason)
         elif request.appearance_only:
             result = graph_appearance(self.coordinator, scope.name)
+            if result:
+                result["answer"] = render_local(request, result["answer"], result["citations"])
             if not result:
                 # 图谱无性状字段时回退古籍形态记载（叶如/茎赤/形如等原文）。
                 retriever = getattr(self.coordinator, "retriever", None)
@@ -149,7 +153,7 @@ class GroundedRagService(RagService):
                         request.exclude_chunks,
                         request.card,
                         request.card_error,
-                        ("appearance",),
+                        focus_keys(question, request.fields),
                     )
                     try:
                         result = await answer_local(

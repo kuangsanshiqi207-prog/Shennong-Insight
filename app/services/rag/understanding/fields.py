@@ -2,6 +2,8 @@
 
 import re
 
+from .traits import TRAIT, trait_key
+
 ALIAS = re.compile(
     r"别名|别称|俗名|异名|又名|又叫|又称|其他名字|其它名字|"
     r"(?:还|另)?有(?:哪些|什么|啥)(?:其他|其它|别的)?(?:叫法|名字|称呼)|还叫(?:什么|啥)"
@@ -40,7 +42,7 @@ FIELDS = {
     "harvest": ("采收", "采收|采挖|采摘|采集|采药|采季|什么时候采|收获"),
     "processing": ("炮制", "炮制|加工|修治"),
     "identification": ("鉴别", "鉴别|辨别|辨认|分辨|鉴定|辨真伪"),
-    "appearance": ("性状", "性状|外观|长什么样|长啥样"),
+    "appearance": ("性状", "性状|外观|长什么样|长啥样|" + TRAIT.pattern),
 }
 
 
@@ -62,7 +64,8 @@ def subqueries(question, name):
     fields = requested_fields(question)
     if "appearance" in fields:
         fields.remove("appearance")
-        parts.append(("性状", name + "的性状"))
+        trait = TRAIT.search(question)
+        parts.append(("性状", name + "的" + (trait[0] if trait else "性状")))
     if fields:
         label = "、".join(FIELDS[key][0] for key in fields)
         parts.append((label, name + "的" + label))
@@ -75,6 +78,8 @@ def subqueries(question, name):
 
 def field_labels(question):
     labels = [FIELDS[key][0] for key in requested_fields(question)]
+    if "性状" in labels and (key := trait_key(question)):
+        labels[labels.index("性状")] = "颜色" if key == "color" else "形状"
     if POPULATION.search(question):
         labels[labels.index("禁忌")] = "人群禁忌"
     if ALIAS.search(question):
@@ -86,6 +91,8 @@ def field_labels(question):
 
 # Only complete field requests can implicitly target every member of a comparison.
 _FIELD_NAMES = {label for label, _ in FIELDS.values()} | {
+    "颜色",
+    "形状",
     "药性",
     "别名",
     "方剂",
