@@ -2141,7 +2141,7 @@ h1, h2, h3, .detail-title, .section-head h2, .chat-head h2, .qa-heading strong,
 .sidebar-foot { color: #a79f8c; }
 
 /* 纸面卡片 + 细墨线 + 收敛圆角 */
-.qa-box, .qa-side, .welcome-card, .filter-bar, .upload-card, .admin-head, .stat-cards > * {
+.qa-box, .qa-side, .welcome-card, .upload-card, .admin-head, .stat-cards > * {
   background: var(--paper-2);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -2202,7 +2202,7 @@ h1, h2, h3, .detail-title, .section-head h2, .chat-head h2, .qa-heading strong,
 .recog-followup { border: 1px solid var(--line); background: var(--paper-2); color: var(--ink); border-radius: 999px; padding: 3px 12px; font-size: 12px; cursor: pointer; }
 .recog-followup:hover { background: var(--brand-light); border-color: #b9c5b0; }
 
-/* ========== 证据链：按来源分栏、可点回原文 ========== */
+/* ========== 证据链：按来源分栏 ========== */
 .ev-chain { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .ev-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ev-tip { font-size: 12px; color: var(--ink-soft); }
@@ -2558,3 +2558,116 @@ h1, h2, h3, .detail-title, .section-head h2, .chat-head h2, .qa-heading strong,
 .ev-body { margin-top: 2px; }
 .ev-body[hidden] { display: none; }
 
+/* ===== 药材库/方剂库 筛选条：去掉外层卡片，不再“大框套小框” ===== */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.filter-bar input,
+.filter-bar select {
+  height: 42px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  min-width: 180px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.filter-bar input { flex: 1 1 320px; max-width: 460px; }
+.filter-bar input::placeholder { color: #9a9384; }
+.filter-bar select { flex: 0 0 auto; min-width: 150px; cursor: pointer; }
+.filter-bar input:hover,
+.filter-bar select:hover { border-color: #b9b19c; }
+.filter-bar input:focus,
+.filter-bar select:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(79, 96, 71, .10);
+}
+
+/* ===== 知识图谱工具栏：两行分组 + 统一尺寸 ===== */
+.kg-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.kg-toolbar-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kg-toolbar-main #graphSearchInput {
+  flex: 1 1 280px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  outline: none;
+}
+.kg-toolbar-main #graphSearchInput:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(79, 96, 71, .10); }
+.kg-toolbar .btn-primary,
+.kg-toolbar .btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  margin-top: 0;
+  padding: 0 18px;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.kg-toolbar .btn-primary:hover:not(:disabled) { transform: none; box-shadow: none; }
+.kg-toolbar .kg-mode-switch { height: 38px; border-color: var(--line); border-radius: 10px; background: #fff; }
+.kg-toolbar .kg-mode-btn { height: 100%; padding: 0 14px; font-size: 13px; background: transparent; color: var(--ink-soft); }
+.kg-toolbar .kg-mode-btn.active { background: var(--brand); color: #fff; }
+.kg-toolbar .kg-example { height: 28px; padding: 0 12px; border-color: var(--line); color: var(--ink-soft); background: #fff; }
+.kg-toolbar .kg-example:hover { border-color: var(--brand); color: var(--brand); }
+.kg-toolbar-sub .kg-examples { margin-right: auto; }
+.kg-view-tools { display: flex; align-items: center; gap: 8px; }
+
+/* ===== 路径探索折叠 ===== */
+.kg-explore > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--serif);
+  font-size: 13px;
+  letter-spacing: .08em;
+  color: var(--ink);
+  padding: 2px 2px;
+  user-select: none;
+}
+.kg-explore > summary::-webkit-details-marker { display: none; }
+.kg-explore > summary::after { content: "▾"; font-size: 11px; color: var(--ink-soft); transition: transform .15s ease; }
+.kg-explore[open] > summary::after { transform: rotate(180deg); }
+.kg-explore[open] > summary { margin-bottom: 6px; }
+
+/* ===== 知识卡片页图谱图例（深色底，浅色字） ===== */
+.card-page-legend {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 4px 0;
+  gap: 12px;
+  color: #c9d5e1;
+  font-size: 12px;
+}
+.card-page-legend .kg-legend-item i { box-shadow: 0 0 0 1px rgba(255, 255, 255, .28); }
+.card-page-legend .kg-legend-item em { color: #8fa3b8; }
+.card-page-legend[hidden] { display: none; }

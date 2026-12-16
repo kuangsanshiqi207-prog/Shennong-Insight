@@ -991,7 +991,7 @@ function renderEvidenceAnswer(div, text, evidence) {
   const note = document.createElement("small");
   note.className = "qa-source-hint";
   note.textContent = refs.some(r => r.source_type === "WEB") ? "联网内容由 AI 整理，可点击编号核对网页。" :
-    fallback ? "以上为知识库摘录，可点击编号核对原文。" : "";
+    fallback ? "以上为知识库摘录，可点击编号查看对应证据摘录。" : "";
   if (note.textContent) div.append(note);
 
   /* 证据链：可折叠；按来源分栏（古籍原文 / 图谱关系 / 术语 / 药典 / 联网…） */
@@ -1004,7 +1004,7 @@ function renderEvidenceAnswer(div, text, evidence) {
   seal.textContent = "证据链";
   const tip = document.createElement("span");
   tip.className = "ev-tip";
-  tip.textContent = fallback ? "以下为知识库摘录，可点回原文核对" : "每条证据均可点回原文核对";
+  tip.textContent = fallback ? "以下为知识库摘录，供参考" : "以下为本次回答引用的证据摘录";
   const chipBox = document.createElement("span");
   chipBox.className = "ev-chips";
   for (const [type, list] of groups) {
@@ -1203,12 +1203,15 @@ function renderQaRecogMsg(turn, thread) {
       });
     }
     box.append(basis);
-    const asks = document.createElement("div");
-    asks.className = "recog-followups";
-    const label = document.createElement("span");
-    label.textContent = "接着问：";
-    asks.append(label);
-    ["它和谁易混？", "有哪些含它的经典方剂？", "古籍怎么记载它？", "它有什么禁忌？"].forEach((q) => {
+    /* 接着问只在“当前最后一条且没有新提问在途”时显示：用户继续对话后旧识别结果的接着问不再显示 */
+    const isLastTurn = thread.turns[thread.turns.length - 1] === turn;
+    if (isLastTurn && !pending.has(active)) {
+      const asks = document.createElement("div");
+      asks.className = "recog-followups";
+      const label = document.createElement("span");
+      label.textContent = "接着问：";
+      asks.append(label);
+      ["有哪些含它的经典方剂？", "古籍怎么记载它？", "它有什么禁忌？"].forEach((q) => {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "recog-followup";
@@ -1220,8 +1223,9 @@ function renderQaRecogMsg(turn, thread) {
         askQuestion();
       });
       asks.append(chip);
-    });
-    box.append(asks);
+      });
+      box.append(asks);
+    }
   }
   qaHistory.appendChild(box);
   qaHistory.scrollTop = qaHistory.scrollHeight;

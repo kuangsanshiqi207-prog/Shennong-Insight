@@ -225,8 +225,16 @@
       });
     }
 
+    /* 示例词条只填入搜索框，不自动跳转；按回车或点「搜索」再检索 */
     document.querySelectorAll(".kg-example").forEach(function (el) {
-      el.addEventListener("click", function () { focusNode(el.dataset.id); });
+      el.addEventListener("click", function () {
+        const box = $("graphSearchInput");
+        if (!box) return;
+        box.value = (el.textContent || "").trim();
+        box.focus();
+        /* 只把光标放到末尾，不选中文本（避免蓝色选中高亮） */
+        try { box.setSelectionRange(box.value.length, box.value.length); } catch (e) { /* ignore */ }
+      });
     });
 
     const results = $("graphResults");
@@ -273,6 +281,24 @@
         '<i style="background:' + m.color + '"></i>' +
         esc(m.label) + '<em>' + x.count + '</em></span>';
     }).join("");
+  }
+
+  /* 知识卡片页图谱图例：按当前图中实际出现的节点类型统计 */
+  function renderCardLegend(nodesMap) {
+    const box = $("cardPageGraphLegend");
+    if (!box) return;
+    const counts = {};
+    (nodesMap ? Array.from(nodesMap.keys()) : []).forEach(function (id) {
+      const t = (nodeMeta.get(id) || {}).type;
+      if (t) counts[t] = (counts[t] || 0) + 1;
+    });
+    const order = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
+    const list = order.filter(function (t) { return counts[t]; }).map(function (t) { return { type: t, count: counts[t] }; });
+    box.innerHTML = list.map(function (x) {
+      const m = TYPE_META[x.type] || { label: x.type, color: "#999" };
+      return '<span class="kg-legend-item"><i style="background:' + m.color + '"></i>' + esc(m.label) + "<em>" + x.count + "</em></span>";
+    }).join("");
+    box.hidden = !list.length;
   }
 
   /* ---------- 搜索 ---------- */
@@ -915,7 +941,7 @@
         const color = FULL_COLOR[n.type] || "#8fa3b8";
         const img = imgMap.get(n.id);
         const base = n.depth === 0 ? 34 : (n.depth === 1 ? 22 : 14);
-        return {
+        const item = {
           id: n.id,
           name: n.dispName || n.name,
           symbol: img ? ("image://" + img) : "circle",
@@ -933,7 +959,31 @@
           category: cats.indexOf(n.type),
           _type: n.type,
         };
+        return item;
       });
+
+      /* 中心节点放在原点，其余按深度分层环形排布（对称），保证中心节点视觉上在画布正中 */
+      (function () {
+        const layers = {};
+        list.forEach(function (n, i) {
+          if (n.depth > 0) {
+            if (!layers[n.depth]) layers[n.depth] = [];
+            layers[n.depth].push(i);
+          }
+        });
+        const keys = Object.keys(layers).sort(function (a, b) { return a - b; });
+        const maxR = Math.max(120, Math.min(box.clientWidth || 800, box.clientHeight || 600) * 0.36);
+        keys.forEach(function (k, ki) {
+          const idxs = layers[k];
+          const r = keys.length ? maxR * (ki + 1) / keys.length : maxR;
+          idxs.forEach(function (idx, j) {
+            const ang = (Math.PI * 2 * j) / idxs.length - Math.PI / 2;
+            data[idx].x = Math.cos(ang) * r;
+            data[idx].y = Math.sin(ang) * r;
+          });
+        });
+        if (data[0]) { data[0].x = 0; data[0].y = 0; }
+      })();
 
       const links = edges.map(function (e) {
         return {
@@ -963,7 +1013,7 @@
         },
         series: [{
           type: "graph",
-          layout: "force",
+          layout: "none",
           roam: true,
           draggable: true,
           categories: cats.map(function (t) { return { name: (TYPE_META[t] || { label: t }).label }; }),
@@ -1482,6 +1532,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
     const alive = function () { return my === cardSeq; };
     collectEgo(nodeId, alive).then(function (res) {
       if (!res || !alive()) return;
+      renderCardLegend(res.nodes);
       if (window.echarts) {
         drawEgo2D(res.center, res.nodes, res.edges, el, null, "card");
       } else if (typeof window.ForceGraph3D === "function") {
@@ -1490,7 +1541,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
         el.innerHTML = '<p class="muted">图谱组件未加载</p>';
       }
     }).catch(function (e) {
-      if (alive()) el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+      if (alive()) { renderCardLegend(null); el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>'; }
     });
   }
 
@@ -1506,7 +1557,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
     stopEgo2d();
     stopFull2d();
     const slot = $("graphCanvas");
-    if (slot) slot.innerHTML = '<p class="muted">在上方搜索节点，或点击示例。</p>';
+    if (slot) slot.innerHTML = '<p class="muted">在上方搜索节点（也可点击示例填入后搜索）。</p>';
   }
 
   function fetchAllPaged(path) {
@@ -3027,6 +3078,6 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
   /* 对外接口：知识卡片页右侧 3D 图谱 */
   window.SN_KG = {
     renderInto: function (el, nodeId, opts) { if (opts && opts.keep) navigateCardGraph(el, nodeId); else openCardGraph(el, nodeId); },
-    dispose: function () { cardSeq += 1; stopCardGraph(); cardHistory = []; cardCurrentId = null; cardNodeId = null; updateCardBackUI(); },
+    dispose: function () { cardSeq += 1; stopCardGraph(); cardHistory = []; cardCurrentId = null; cardNodeId = null; renderCardLegend(null); updateCardBackUI(); },
   };
 })();
