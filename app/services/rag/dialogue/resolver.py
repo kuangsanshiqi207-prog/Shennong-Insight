@@ -78,7 +78,7 @@ def correction(turn, old, target, group, coordinator):
     return scope.name
 
 
-def resolve_reference(turn, question, coordinator, pending):
+def resolve_reference(turn, question, coordinator, pending, entry=None):
     """None means the requested reference cannot be resolved without guessing."""
     group = turn.memory.previous_group()
     text = question.strip(" ？?。！!")
@@ -150,6 +150,10 @@ def resolve_reference(turn, question, coordinator, pending):
         stored = turn.stored
         if stored and stored.name and (not groups or stored.confidence is not None):
             return _with_tail([stored.name], tail)
+        # 拍照识别进来的药名（entry）：context_id 丢失/过期时，历史回指仍回落到识别药名，
+        # 与裸字段追问（功效与主治）依赖 entry 的行为对齐。
+        if entry and entry.strip():
+            return _with_tail([entry.strip()], tail)
         return None
 
     slot = re.fullmatch(r"(第[一二三123](?:个|味|种|项)(?:药材|药)?)(.*)", text)

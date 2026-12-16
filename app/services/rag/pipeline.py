@@ -108,7 +108,7 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
             question = pending.resume(selected, coordinator)
     question = normalize_fields(question)
     if not selected and coordinator is not None:
-        question = resolve_reference(turn, question, coordinator, pending)
+        question = resolve_reference(turn, question, coordinator, pending, entry)
         if not question:
             result = refusal("REFUSE", "CLARIFY")
             result["answer"] = (

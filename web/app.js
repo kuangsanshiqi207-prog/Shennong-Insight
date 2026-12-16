@@ -881,7 +881,7 @@ function saveThreads() {
   try {
     const saved = [...threads.values()]
       .filter(t => t.turns.length || (t.key || threadKey(t.subject)) === active)
-      .map(t => ({key: t.key, subject: t.subject, turns: t.turns, updated: t.updated, entry: t.entry}));
+      .map(t => ({key: t.key, subject: t.subject, turns: t.turns, updated: t.updated, entry: t.entry, context_id: t.context_id}));
     localStorage.setItem(storageKey, JSON.stringify({active, saved}));
   } catch {
     document.getElementById("qaStorage").textContent = "本地保存失败，当前修改仅在此页面有效";
@@ -894,7 +894,7 @@ function restoreThreads() {
     for (const t of data?.saved || []) {
       if (Array.isArray(t.turns) && (!t.subject || ["herb","formula"].includes(t.subject.kind))) {
         const key = t.key || threadKey(t.subject);
-        threads.set(key, {key, subject: t.subject || null, turns: t.turns, updated: t.updated || 0, entry: t.entry || null, context_id: null, recog: null});
+        threads.set(key, {key, subject: t.subject || null, turns: t.turns, updated: t.updated || 0, entry: t.entry || null, context_id: t.context_id || null, recog: null});
       }
     }
     active = threads.has(data?.active) ? data.active : "free";
