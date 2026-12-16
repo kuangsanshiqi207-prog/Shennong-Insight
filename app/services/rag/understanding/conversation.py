@@ -24,7 +24,13 @@ DOMAIN = re.compile(
 )
 
 
+OFF_TOPIC_NOTICE = "这个问题不属于中草药范畴，我主要提供草药服务与科普服务。"
+
 def reply(route, answer):
+    if route in {"CHAT", "GENERAL"} and isinstance(answer, str) and answer.strip():
+        answer = answer.strip()
+        if not answer.endswith(OFF_TOPIC_NOTICE):
+            answer = answer + "\n\n" + OFF_TOPIC_NOTICE
     return {
         "route": route,
         "answer": answer,

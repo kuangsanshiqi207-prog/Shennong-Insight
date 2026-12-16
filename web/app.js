@@ -16,7 +16,7 @@ function renderRecogCtx() {
   const bar = document.getElementById("qaRecogCtx");
   if (!bar) return;
   const recog = currentThread()?.recog || null;
-  bar.hidden = !recog;
+  bar.hidden = true;
   if (!recog) return;
   document.getElementById("qaRecogLabel").textContent = "📷 识别上下文"; // 固定展示识别结果，不随每轮提问切换
   document.getElementById("qaRecogName").textContent = recog.name || "";
@@ -1065,15 +1065,18 @@ function evidenceCards(evidence, entry, subject) {
       if (name) herbs.set(name, {kind: "herb", id: ref.doc_id, name});
     }
   }
-  const names = evidence.comparison?.length ? evidence.comparison : entry ? [entry] : [];
+  // KG herb references carry the canonical medicinal material name; use it
+  // instead of a colloquial query alias such as 枸杞 -> 枸杞子.
+  const names = evidence.comparison?.length ? evidence.comparison.slice() : entry ? [entry] : [];
   if (names.length) {
     return names.map(name => {
       if (subject?.name === name && subject.id) return {kind: subject.kind, id: subject.id, name};
-      return herbs.get(name) || [...formulas.values()].find(card => card.name === name)
-        || {kind: "herb", name};
+      const canonical = herbs.get(name);
+      if (canonical) return canonical;
+      const formula = [...formulas.values()].find(card => card.name === name);
+      return formula || {kind: "herb", name};
     });
   }
-  // Older saved conversations have references but no per-turn card snapshot.
   return [...herbs.values(), ...formulas.values()];
 }
 
