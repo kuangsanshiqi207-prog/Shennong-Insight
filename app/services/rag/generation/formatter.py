@@ -3,10 +3,49 @@
 import re
 
 from ..understanding.aliases import candidates
-from ..understanding.fields import ALIAS, FIELDS
+from ..understanding.fields import ALIAS, FIELDS, OVERVIEW_GROUPS
 from ..understanding.traits import observations, subject_name, target_parts, trait_key
 from ..validation.citation import MAX_ANSWER_CHARS
 from ..validation.safety import unsafe
+
+
+def format_overview(name, refs):
+    """Group verified excerpts, numbering citations in their final reading order."""
+    ordered, blocks = [], []
+    for heading, keys in OVERVIEW_GROUPS:
+        clauses = []
+        for key in keys:
+            label = FIELDS[key][0]
+            for ref in refs:
+                if ref["source_type"] != "KG" or not ref["section"].endswith("·" + label):
+                    continue
+                text = ref["snippet"].strip().rstrip("。")
+                if key == "origin":
+                    text = text.split("。", 1)[0]
+                    # Botanical Latin remains available in the unmodified citation.
+                    text = re.sub(r"(?<=[㐀-鿿])[A-Z][^㐀-鿿、。]*?(?=[、或的])", "", text)
+                    text = text.replace("本品为", name + "为", 1)
+                    if not text.startswith(name):
+                        text = f"{name}的基原为{text}"
+                elif key == "part":
+                    text = ("" if clauses else name + "的") + "药用部位为" + text
+                elif key == "contraindications":
+                    text = f"图谱记载，{text}"
+                else:
+                    text = {"nature": "性味为", "meridian": "归经为",
+                            "effects": "传统功效包括", "indications": "主治记载为"}[key] + text
+                ordered.append(ref)
+                clauses.append(f"{text}[{len(ordered)}]")
+        if clauses:
+            blocks.append(f"{heading}｜" + "；".join(clauses) + "。")
+    for ref in refs:
+        if ref["source_type"] == "VECTOR":
+            ordered.append(ref)
+            blocks.append(f"古籍记载｜《{ref['title']}》：{ref['snippet']}[{len(ordered)}]")
+    answer = "\n\n".join(blocks)
+    if len(ordered) == len(refs) and len(answer) <= MAX_ANSWER_CHARS and not unsafe(answer):
+        return answer, ordered
+    return None
 
 
 def _aliases(name, refs):

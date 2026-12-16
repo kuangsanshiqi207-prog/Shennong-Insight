@@ -28,6 +28,7 @@ class QueryPlan:
     card: dict | None = field(default=None, repr=False, compare=False)
     card_error: str = ""
     focus: tuple[str, ...] = ()
+    overview: bool = False
 
     @property
     def appearance_only(self):

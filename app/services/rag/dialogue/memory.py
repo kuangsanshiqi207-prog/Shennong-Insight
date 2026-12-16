@@ -22,6 +22,8 @@ class Subject:
 class SubjectGroup:
     kind: str
     subjects: list[Subject]
+    fields: list[str] = field(default_factory=list)
+    comparison_tail: str = ""
 
     @property
     def names(self):
@@ -49,11 +51,15 @@ class SessionState:
     route: str = ""
     observations: dict | None = None
     group_active: bool = False
+    classic_refs: list[list | None] = field(default_factory=list)
 
     @classmethod
     def restore(cls, data):
         groups = [
-            SubjectGroup(g["kind"], [Subject(**s) for s in g["subjects"]])
+            SubjectGroup(
+                g["kind"], [Subject(**s) for s in g["subjects"]],
+                g.get("fields", []), g.get("comparison_tail", ""),
+            )
             for g in data["history"][:HISTORY_LIMIT]
         ]
         return cls(
@@ -63,6 +69,7 @@ class SessionState:
             route=data["route"],
             observations=data["observations"],
             group_active=data["group_active"],
+            classic_refs=data.get("classic_refs", []),
         )
 
     def previous_group(self):
@@ -82,6 +89,8 @@ class SessionState:
 
     def advance(self, question, result):
         self.route = result.get("route", "")
+        # Preserve displayed citation numbers without persisting passages in memory.
+        self.classic_refs = result.get("_classic_refs", [])
         self.pending = read_pending(result)
         self.observations = (
             result.get("observations") if self.route == "TEXT_ID" else None
@@ -94,7 +103,11 @@ class SessionState:
             # A failed turn must not erase the active subject/group:
             # “之前两味是什么” after a refused turn still refers to it.
             return
-        self.group_active = False
+        if result.get("_formula_list"):
+            ids = [ref["doc_id"] for ref in result["citations"]]
+            self.group_active = False
+            self.last_turn = LastTurn("symptom_catalogue", [], [], ids, False, formula_ids=ids)
+            return
         names = result.get("matches") or (
             [result["entry"]] if result.get("entry") else []
         )
@@ -133,10 +146,12 @@ class SessionState:
             if classic_query
             else []
         )
+        group.fields = list(labels or field_labels(tail or text))
+        group.comparison_tail = tail
         self.last_turn = LastTurn(
             kind if self.group_active else "qa",
             names,
-            labels or field_labels(tail or text),
+            group.fields,
             list(dict.fromkeys(i for i in ids if i)),
             bool(labels),
             tail,

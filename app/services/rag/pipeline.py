@@ -13,17 +13,21 @@ from .dialogue.followup import more_classics, switch_prompt
 from .dialogue.resolver import joined, meta_recall_names, resolve_reference
 from .dialogue.state import Turn
 from .evidence.records import _kg_formula_records, citations_of
+from .generation.annotation import annotate, citation_spans
 from .generation.fusion import answer_parts
 from .generation.responses import refusal
 from .observability.trace import step, trace_turn
+from .search.collection import search_collection
 from .search.planner import tasks_for
-from .understanding.conversation import local_reply, needs_evidence
+from .search.router import compatibility_request
+from .search.symptoms import NOTICE, symptom_answer, symptom_terms
+from .understanding.conversation import local_reply, needs_evidence, topic_scope
 from .understanding.entities import resolve_turn_scope
-from .understanding.fields import normalize_fields
+from .understanding.fields import herb_overview, normalize_fields
 from .understanding.intent import infer_labels
 from .understanding.standalone import standalone
 from .understanding.traits import trait_key
-from .validation.safety import restricted
+from .validation.safety import restricted, urgent_symptoms
 
 
 async def run_turn(service, context_id, question, entry, web_mode):
@@ -50,6 +54,12 @@ async def run_turn(service, context_id, question, entry, web_mode):
                     groups=len(turn.memory.history),
                 )
                 result = await _dispatch(service, turn, entry, web_mode, timer.when())
+                if turn.contexts is not None:
+                    spans = citation_spans(
+                        getattr(service.coordinator, "retriever", None), result.get("citations") or []
+                    )
+                    if any(spans):
+                        result["_classic_refs"] = spans
                 result = await turn.finish(result)
                 step(
                     "finish",
@@ -106,11 +116,28 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
     question = turn.question
     pending, turn.pending = turn.pending, None
     coordinator = service.coordinator
+    if urgent_symptoms(question):
+        return dict(
+            refusal("REFUSE", "MEDICAL_ADVICE"),
+            answer="如果这些症状正在发生，请立即拨打当地急救电话（中国大陆 120），不要等待查方结果。",
+        )
+    # An exact local catalogue lookup cannot create a prescription or call the LLM.
+    terms = symptom_terms(question)
+    if terms:
+        result = await asyncio.to_thread(symptom_answer, getattr(coordinator, "kg", None), terms)
+        if result is not None:
+            step("symptom_catalogue", terms=len(terms))
+            return result
     if restricted(question):
         return refusal("REFUSE", "MEDICAL_ADVICE")
+    annotation = await annotate(service, question, turn.memory.classic_refs)
+    if annotation is not None:
+        return annotation
     if not pending:
         detail = _formula_followup(question, turn.memory.last_turn, coordinator)
         if detail:
+            if turn.memory.last_turn and turn.memory.last_turn.intent == "symptom_catalogue" and not detail["refused"]:
+                detail["answer"] += "\n\n" + NOTICE
             return detail
     chat = local_reply(question)
     if chat:
@@ -153,8 +180,21 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
         if selected:
             question = pending.resume(selected, coordinator)
     question = normalize_fields(question)
+    topic = topic_scope(question) if not selected else "context"
+    independent = topic == "definition"
+    step("topic", collection=topic == "collection", group=topic in {"group", "group_filter"},
+         definition=independent)
+    if topic in {"collection", "group_filter"} and not compatibility_request(question):
+        group = tuple(turn.memory.previous_group()) if topic == "group_filter" else None
+        collection = await search_collection(service, question, group)
+        if collection is not None:
+            return collection
     if not selected and coordinator is not None:
-        question = resolve_reference(turn, question, coordinator, pending, entry)
+        resolved = resolve_reference(turn, question, coordinator, pending, entry)
+        if resolved != question:
+            topic = "context"
+            independent = False
+        question = resolved
         if not question:
             result = refusal("REFUSE", "CLARIFY")
             result["answer"] = (
@@ -190,7 +230,8 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
         question,
         scope,
         candidates,
-        selected=bool(entry or turn.stored),
+        selected=not independent and bool(entry or turn.stored),
+        topic=topic,
         web_mode=web_mode,
         deadline=deadline,
         previous=turn.memory,
@@ -238,7 +279,7 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
         expanded, labels = turn.memory.inherit(turn.stored.name, scope.name)
         if expanded and len(expanded) <= MAX_QUESTION_CHARS:
             query, turn.labels = expanded, labels
-    if not turn.labels and (
+    if not turn.labels and not herb_overview(query, scope.name) and (
         named or question.startswith(("它", "他", "她", "这味", "该药", "此药"))
     ):
         retriever = getattr(coordinator, "retriever", None)

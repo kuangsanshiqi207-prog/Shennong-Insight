@@ -4,6 +4,7 @@ import json
 
 from app.core.config.rag import PROMPT_SOURCE_CHARS, PROMPT_SOURCE_LIMITS
 
+from ..understanding.fields import FIELDS, OVERVIEW_FIELDS
 from .templates import prompt
 
 SYSTEM = prompt("answer")
@@ -17,8 +18,13 @@ def prompt_ids(records):
     )
     books = [i for i, r in enumerate(records, 1) if r["source_type"] == "VECTOR"]
     web = [i for i, r in enumerate(records, 1) if r["source_type"] == "WEB"]
+    # Never hide the origin behind the normal six-source cutoff on a full overview.
+    limit = PROMPT_SOURCE_LIMITS["KG"]
+    labels = {records[i - 1]["section"].rsplit("·", 1)[-1] for i in graph}
+    if labels == {FIELDS[k][0] for k in OVERVIEW_FIELDS}:
+        limit = max(limit, len(OVERVIEW_FIELDS))
     return set(
-        graph[: PROMPT_SOURCE_LIMITS["KG"]]
+        graph[:limit]
         + books[: PROMPT_SOURCE_LIMITS["VECTOR"]]
         + web[: PROMPT_SOURCE_LIMITS["WEB"]]
     )

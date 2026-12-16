@@ -34,6 +34,7 @@ async def standalone(
     web_mode,
     deadline,
     previous,
+    topic="unspecified",
     alias_question=None,
 ):
     # A documented alias such as 黄花地丁 must not become a "yellow flower" observation.
@@ -67,6 +68,7 @@ async def standalone(
         return dict(
             result,
             matches=[item.name for item in scopes],
+            is_comparison=True,
             _comparison_tail=tail,
             _subjects={item.name: item.herb_id for item in scopes},
         )
@@ -94,11 +96,19 @@ async def standalone(
                 _subjects={item.name: item.herb_id for _, item, _ in tasks},
             )
     if web_mode != "off" and service.mode == "course-llm" and not candidates:
-        topic = topic_for(question, explicit, concept)
-        if topic and (not concept or web_mode == "on"):
-            return await supplement(topic, concept, deadline=deadline)
+        web_topic = topic_for(question, explicit, concept)
+        if web_topic and (not concept or web_mode == "on"):
+            remote = await supplement(web_topic, concept, deadline=deadline)
+            if not remote.get("refused") or topic != "definition" or explicit:
+                return remote
+            explanation = await general_reply(question, service.llm, concept_only=True)
+            if isinstance(explanation, dict) and not explanation.get("refused"):
+                return dict(explanation, degraded=True, degraded_reasons=remote.get("degraded_reasons", []))
+            return remote
     if concept:
         return concept
+    if topic == "definition" and not explicit and not candidates:
+        return await _general(service, question, definition=True)
     observations = None
     if previous.route == "TEXT_ID":
         if RISK.search(question):
@@ -127,9 +137,15 @@ async def standalone(
         return result
     if explicit or candidates or needs_evidence(question):
         return None
+    return await _general(service, question)
+
+
+async def _general(service, question, *, definition=False):
     result = await general_reply(
         question, None if service.mode == "local" else service.llm
     )
+    if definition and (not isinstance(result, dict) or result.get("refused")) and result != "SAFETY":
+        return dict(refusal("REFUSE", "CLARIFY"), answer="暂时没有找到这个概念的可靠释义，请补充术语全称或原文。")
     if result == "DOMAIN":
         return None
     if result == "SAFETY":

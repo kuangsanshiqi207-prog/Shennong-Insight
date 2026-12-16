@@ -3,7 +3,8 @@
 import re
 
 from ..understanding.entities import build_index, first_mention, named_scope
-from ..understanding.fields import bare_fields
+from ..understanding.comparison import implicit_count
+from ..understanding.fields import bare_fields, field_labels
 
 
 def ordinal(text):
@@ -29,19 +30,69 @@ def _with_tail(names, tail):
     return joined(names) + tail
 
 
-def _recent_two(groups, stored, entry):
-    """“两味”无现成对比组时，凑最近两味：历史单味组（旧在前）＋当前 stored/entry。"""
-    names = []
-    for g in groups:
-        for n in g.names:
-            if n not in names:
-                names.append(n)
-        if len(names) >= 2:
-            break
+def resume_topic(memory, text):
+    """Restore a remembered subject set and its own fields, never generated text."""
+    match = re.fullmatch(
+        r"(?:回到|继续聊|接着说|再说说)(?:之前的|刚才的)?(.+?)(?:的话题|的问题|那一题)?", text
+    )
+    if not match:
+        return text
+    target = match[1]
+    for index, group in enumerate(memory.history):
+        if not (
+            (target in {"上一个话题", "上一话题"} and index == 1)
+            or (target in {"对比", "比较"} and group.kind == "compare")
+            or target == joined(group.names)
+        ):
+            continue
+        tail = group.comparison_tail
+        if not tail and group.fields:
+            tail = "的" + "、".join(group.fields)
+        return _with_tail(group.names, tail)
+    if target in {"上一个话题", "上一话题", "对比", "比较"}:
+        return None
+    return text
+
+
+def _recent_subjects(groups, stored, entry, count):
+    """Select distinct recent subjects, preserving mention order within and across turns."""
+    blocks = []
+    seen = set()
     current = (stored.name if stored and stored.name else "") or (entry or "").strip()
-    if current and current not in names:
-        names.append(current)
-    return names[:2] if len(names) >= 2 else names
+    if current and not groups:
+        return [current]
+    for group in groups:
+        names = [n for n in group.names if n not in seen]
+        if len(seen) + len(names) > count:
+            break  # An ambiguous subset of a previous comparison needs clarification.
+        blocks.append(names)
+        seen.update(names)
+        if len(seen) == count:
+            break
+    if len(seen) < count and current and current not in seen:
+        blocks.insert(0, [current])
+    return [name for block in reversed(blocks) for name in block]
+
+
+def _implicit_comparison(turn, text, entry, count):
+    memory = turn.memory
+    active = memory.previous_group()
+    count = count or len(active) or 2
+    if len(active) > count:
+        return None
+    names = active if len(active) == count else _recent_subjects(
+        memory.history, turn.stored, entry, count
+    )
+    if len(names) != count:
+        return None
+    labels = field_labels(text)
+    if not labels and not re.search(r"全面|综合|整体|各方面|方剂|药方", text):
+        recent = memory.history[:count]
+        if (len(recent) == count and all(len(g.names) == 1 for g in recent)
+                and {g.names[0] for g in recent} == set(names)
+                and all(g.fields == recent[0].fields for g in recent)):
+            labels = recent[0].fields
+    return joined(names) + ("的" + "、".join(labels) if labels else text)
 
 
 _META_RECALL = re.compile(
@@ -97,6 +148,9 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
     """None means the requested reference cannot be resolved without guessing."""
     group = turn.memory.previous_group()
     text = question.strip(" ？?。！!")
+    resumed = resume_topic(turn.memory, text)
+    if resumed != text:
+        return resumed
     change = re.fullmatch(
         r"(?:我说的)?不是(.+?)[，,]?\s*(?:而是|我是说|我说的是|是)(.+)", text
     )
@@ -110,6 +164,10 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
     meta_names = meta_recall_names(turn)
     if meta_names:
         return joined(meta_names)
+
+    count = implicit_count(text)
+    if count is not None and first_mention(text, build_index(coordinator)) is None:
+        return _implicit_comparison(turn, text, entry, count)
 
     # “上一味/上一轮/之前两味/前两味/上次问的两味…”：历史组指代。
     # history 最近在前。区分“上一味药”和“上一轮”，保留对比组及照片指代。
@@ -151,7 +209,7 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
                 names = groups[2].names if len(groups) > 2 else []
             elif wanted_multi:
                 multi = next((g.names for g in groups if len(g.names) > 1), None)
-                names = multi if multi else _recent_two(groups, turn.stored, entry)
+                names = multi if multi else _recent_subjects(groups, turn.stored, entry, 2)
             elif quant:
                 if marker in {"上", "前"} and len(groups) == 1 and len(groups[0].names) == 1:
                     names = []  # No distinct previous herb. Check photo context below.
