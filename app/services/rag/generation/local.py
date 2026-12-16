@@ -20,6 +20,7 @@ from ..search.coverage import (
 )
 from ..search.web_search import herb_topic
 from ..understanding.fields import ALIAS, FIELDS
+from ..understanding.traits import observations, target_parts
 from ..validation.citation import sufficient
 from .generator import generate
 from .responses import _degraded_result, answer_pair, refusal
@@ -59,6 +60,14 @@ async def answer_local(service, request, extract_only, batch, aspect, online):
     if focus:
         names = getattr(service.coordinator.retriever, "entry_names", None)
         records = list(unique(focused_records(records, focus, names)))
+        if focus in (("color",), ("shape",)) and "原文" not in question:
+            targets = target_parts(request)
+            relevant = [
+                r for r in records
+                if next(observations(r["text"], focus[0], targets), None)
+            ]
+            if relevant:
+                records = relevant
         if not records and decision.route == "VECTOR":
             result = refusal("VECTOR", "EVIDENCE_NOT_FOUND")
             source = "、".join(f"《{b}》" for b in decision.books) or "已收录的古籍"

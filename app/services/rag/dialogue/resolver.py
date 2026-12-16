@@ -112,8 +112,7 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
         return joined(meta_names)
 
     # “上一味/上一轮/之前两味/前两味/上次问的两味…”：历史组指代。
-    # history 是最近在前；depth=1 的“上一”在只有当前组时指向当前组本身
-    #（用户常在单组语境下这样问，如对比后问“上一味药材是什么”）。
+    # history 最近在前。区分“上一味药”和“上一轮”，保留对比组及照片指代。
     prior = re.fullmatch(
         r"(?:那么|那)?"
         r"(上上|上一轮|上一次|之前|前面|此前|刚才|刚刚|上次|上|前)"
@@ -154,9 +153,10 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
                 multi = next((g.names for g in groups if len(g.names) > 1), None)
                 names = multi if multi else _recent_two(groups, turn.stored, entry)
             elif quant:
-                # 单数量词：多组时指上一组，单组时指该组本身
-                #（如对比组后问“上一味药材是什么”）。
-                names = groups[1].names if len(groups) > 1 else groups[0].names
+                if marker in {"上", "前"} and len(groups) == 1 and len(groups[0].names) == 1:
+                    names = []  # No distinct previous herb. Check photo context below.
+                else:
+                    names = groups[1].names if len(groups) > 1 else groups[0].names
             else:
                 names = groups[0].names
             if names:

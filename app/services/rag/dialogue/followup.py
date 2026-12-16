@@ -58,6 +58,8 @@ def followup_fields(q, result, previous_name):
 
 
 HERB = {
+    "color": "颜色",
+    "shape": "形状",
     **{key: label for key, (label, _) in FIELDS.items()},
     "population": "人群禁忌",
     "alias": "别名",

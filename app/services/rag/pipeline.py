@@ -1,6 +1,7 @@
 """Single entry point for validation, dialogue resolution, answering and persistence."""
 
 import asyncio
+import re
 from dataclasses import replace
 
 import httpx
@@ -11,6 +12,7 @@ from app.core.exceptions import InvalidParam, QaTimeout
 from .dialogue.followup import more_classics, switch_prompt
 from .dialogue.resolver import joined, meta_recall_names, resolve_reference
 from .dialogue.state import Turn
+from .evidence.records import _kg_formula_records, citations_of
 from .generation.fusion import answer_parts
 from .generation.responses import refusal
 from .observability.trace import step, trace_turn
@@ -20,6 +22,7 @@ from .understanding.entities import resolve_turn_scope
 from .understanding.fields import normalize_fields
 from .understanding.intent import infer_labels
 from .understanding.standalone import standalone
+from .understanding.traits import trait_key
 from .validation.safety import restricted
 
 
@@ -60,12 +63,52 @@ async def run_turn(service, context_id, question, entry, web_mode):
             raise QaTimeout() from exc
 
 
+def _formula_followup(question, last, coordinator):
+    match = re.fullmatch(
+        r"(?:请|帮我)?(?:介绍|讲讲|说说|解释)?(?:一下)?第([一二两三四五六七八九十]|[0-9]{1,3})"
+        r"(?:味|个|种|项|首|款)?(?:方剂|药方|方子|成药)(?:的)?"
+        r"(?:是什么|叫什么|介绍|功效|功能主治|主治)?[呢吗？?。！!]*",
+        re.sub(r"\s+", "", question),
+    )
+    if not match:
+        return None
+    number = match[1].replace("两", "二")
+    index = int(number) if number.isdigit() else "一二三四五六七八九十".index(number) + 1
+    lookup = getattr(getattr(coordinator, "kg", None), "get_formula", None)
+    # Follow displayed citation order, never a newly ranked graph query.
+    ids = last.formula_ids if last else []
+    if ids is None:  # Older session snapshots only stored general citation IDs.
+        ids = [key for key in last.cited_ids if lookup and lookup(key)]
+    if not 1 <= index <= len(ids):
+        result = refusal("REFUSE", "CLARIFY")
+        result["answer"] = (
+            f"上次列出了 {len(ids)} 个方剂，请重新指定序号或方剂名。"
+            if ids else "没有找到可对应的方剂列表，请告诉我方剂名。"
+        )
+        return result
+    row = lookup(ids[index - 1]) if lookup else None
+    records = _kg_formula_records(row) if row else []
+    if not records:
+        return refusal("KG", "EVIDENCE_NOT_FOUND")
+    record = records[0]
+    # Leave the herb scope and original list active for another ordinal.
+    return {
+        "route": "KG", "refused": False, "reason": "OK", "evidence_count": 1,
+        "answer": f"第{number}个方剂是{record['title']}。\n\n功能主治：{record['text']}[1]",
+        "citations": citations_of(records),
+    }
+
+
 async def _dispatch(service, turn, entry, web_mode, deadline):
     question = turn.question
     pending, turn.pending = turn.pending, None
     coordinator = service.coordinator
     if restricted(question):
         return refusal("REFUSE", "MEDICAL_ADVICE")
+    if not pending:
+        detail = _formula_followup(question, turn.memory.last_turn, coordinator)
+        if detail:
+            return detail
     chat = local_reply(question)
     if chat:
         if pending and chat["route"] == "CHAT" and pending.ttl > 1:
@@ -208,6 +251,17 @@ async def _dispatch(service, turn, entry, web_mode, deadline):
             query = scope.name + "的" + "、".join(labels)
             turn.labels = labels
 
+    if trait_key(query):
+        # Preserve the requested plant across turns even when the graph maps
+        # it to a differently named medicinal part. Keep the ID for other fields.
+        repo = getattr(getattr(coordinator, "kg", None), "_repo", None)
+        plants = getattr(repo, "plant_index", {}) or {}
+        plant = max(
+            (n for n in scope.entries if n in plants and n in query),
+            key=len, default="",
+        )
+        if plant and scope.name not in query:
+            scope = replace(scope, name=plant)
     turn.scope = scope
     tasks = tasks_for(scope, query)
     step("tasks", count=len(tasks), inherited=not named, labels=len(turn.labels))

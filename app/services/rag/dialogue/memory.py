@@ -38,6 +38,7 @@ class LastTurn:
     comparison_tail: str = ""
     classic_query: str = ""
     seen_chunks: list[str] = field(default_factory=list)
+    formula_ids: list[str] | None = None
 
 
 @dataclass
@@ -141,6 +142,14 @@ class SessionState:
             tail,
             classic_query,
             seen,
+            [
+                ref["doc_id"]
+                for ref in result.get("citations") or []
+                if isinstance(ref, dict)
+                and ref.get("source_type") == "KG"
+                and (ref.get("section") or "").endswith("方剂条目")
+                and ref.get("doc_id")
+            ],
         )
 
     def dump(self):

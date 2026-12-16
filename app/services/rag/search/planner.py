@@ -3,12 +3,16 @@
 from ..contracts import QueryPlan
 from ..evidence.classics import focus_keys
 from ..understanding.fields import requested_fields, subqueries
+from ..understanding.traits import trait_key
 from .router import plan
 
 
 async def prepare(coordinator, question, scope, exclude_chunks=()):
     lookup = getattr(coordinator, "resolve_for_query", None)
+    original = scope
     scope, card, error = await lookup(scope) if lookup else (scope, None, "")
+    if trait_key(question) and scope.name != original.name:
+        scope, card = original, None
     decision = plan(question, scope)
     fields = tuple(requested_fields(question))
     focus = (

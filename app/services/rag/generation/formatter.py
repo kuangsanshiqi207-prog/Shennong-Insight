@@ -4,6 +4,7 @@ import re
 
 from ..understanding.aliases import candidates
 from ..understanding.fields import ALIAS, FIELDS
+from ..understanding.traits import observations, subject_name, target_parts, trait_key
 from ..validation.citation import MAX_ANSWER_CHARS
 from ..validation.safety import unsafe
 
@@ -40,6 +41,10 @@ def _graph(name, refs):
         "基原": "基原为",
         "药用部位": "药用部位是",
         "拉丁名": "拉丁名是",
+        "贮藏": "贮藏要求为",
+        "采收": "采收记载为",
+        "炮制": "炮制记载为",
+        "鉴别": "鉴别特征为",
         "别名": "别名有",
     }
     if not all(f in verbs for f in fields):
@@ -49,6 +54,49 @@ def _graph(name, refs):
         for i, (f, r) in enumerate(zip(fields, refs, strict=True), 1)
     ]
     return name + "的" + "，".join(clauses) + "。"
+
+
+def trait_answer(request, refs):
+    key = trait_key(request.question)
+    if not key or "原文" in request.question or not refs:
+        return None
+    if any(field != "appearance" for field in request.fields):
+        return None
+    targets = target_parts(request)
+    facts = {}
+    sources = []
+    for i, ref in enumerate(refs, 1):
+        quotes = {}
+        for part, value, quote in observations(ref["snippet"], key, targets):
+            facts.setdefault((part, value), None)
+            quotes[quote] = None
+        if quotes:
+            label = ref["title"].strip("《》")
+            excerpts = "、".join(f"“{q}”" for q in quotes)
+            sources.append(f"《{label}》中提到{excerpts}[{i}]。")
+    name = subject_name(request)
+    if not facts:
+        return "现有引文不足以确定所问部位的" + ("颜色。" if key == "color" else "形状。")
+    by_part = {}
+    for part, value in facts:
+        by_part.setdefault(part, []).append(value)
+    claims = []
+    for part, values in by_part.items():
+        subject = name if name.endswith(part) else f"{name}的{part}"
+        if len(values) > 1:
+            claims.append(f"{subject}有{'、'.join(values)}等不同记载")
+            continue
+        value = values[0]
+        if key == "color":
+            claims.append(f"{subject}是{value}")
+        elif value.startswith(("如", "似", "形")):
+            claims.append(subject + value.replace("形微长如", "略长，形似"))
+        else:
+            claims.append(f"{subject}呈{value}")
+    summary = "，".join(claims) + "。"
+    if len(sources) != len(refs):
+        return summary
+    return summary + "\n\n" + "\n".join(sources)
 
 
 def _classics(name, refs):
@@ -74,6 +122,9 @@ def render_local(request, answer, refs):
         text = _aliases(name, refs)
     if not text:
         text = _graph(name, refs) or _classics(name, refs)
+        summary = trait_answer(request, refs)
+        if summary:
+            text = summary if "[1]" in summary else summary + "\n\n" + (text or answer)
     if (
         request.decision.route == "VECTOR"
         and len(request.fields) == 1
