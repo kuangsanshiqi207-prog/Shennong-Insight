@@ -114,7 +114,6 @@
 <header class="topbar">
   <div class="topbar-inner">
     <div class="top-right">
-      <span class="badge">仅供学习参考</span>
       <div id="authArea" class="auth-area"></div>
     </div>
   </div>
@@ -199,7 +198,6 @@
   <section id="tab-syndrome" class="tab-panel">
     <div class="chat-head">
       <h2>辨证 · 由症寻方</h2>
-      <p>按「症状 → 方剂 → 药材 → 古籍」走一遍：每一步都来自知识图谱与古籍库，不做推断、不添数据。</p>
     </div>
     <div class="syn-step">
       <div class="syn-step-head"><span class="seal">一</span><h3>选一个症状</h3><small id="synSymLabel" class="muted"></small></div>
@@ -521,6 +519,25 @@
     <div id="compareContent" class="compare-content"></div>
   </div>
 </div>
+<!-- 知识卡片图谱：枢纽/聚合节点完整列表弹层 -->
+<div id="kgListNodeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="kgListTitle">
+  <div class="modal-mask" data-kglist-close></div>
+  <div class="modal-body kg-list-body">
+    <button type="button" class="modal-close" id="kgListClose" title="关闭">×</button>
+    <div class="detail-title" id="kgListTitle">关联列表</div>
+    <div class="kg-list-tools">
+      <input type="search" id="kgListSearch" placeholder="筛选名称或类型…" maxlength="40">
+      <span class="muted" id="kgListCount"></span>
+    </div>
+    <div class="kg-list" id="kgListRows"></div>
+    <div class="pager kg-list-pager">
+      <button type="button" class="btn-ghost" id="kgListPrev">上一页</button>
+      <span class="muted" id="kgListPage"></span>
+      <button type="button" class="btn-ghost" id="kgListNext">下一页</button>
+    </div>
+    <p class="kg-list-hint">点击条目会以它为中心切换图谱；关闭后可继续浏览当前知识卡片。</p>
+  </div>
+</div>
 <!-- ========== 自定义确认弹层（清空对话等，替代浏览器 confirm） ========== -->
 <div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
   <div class="modal-mask" data-confirm-cancel></div>
@@ -597,6 +614,13 @@
     <div id="cardPageLeft" class="card-page-left"></div>
     <div class="card-page-right">
       <button id="cardGraphBackBtn" class="kg-back-btn card-graph-back" type="button" title="返回上一个以它为中心的节点" disabled>← 返回上一级</button>
+      <div class="card-graph-bar" id="cardGraphBar">
+        <div class="card-graph-hint" id="cardGraphHint">精简模式</div>
+        <div class="card-graph-modes" role="group" aria-label="图谱显示模式">
+          <button type="button" class="card-graph-mode active" data-card-graph-mode="lite" aria-pressed="true">精简</button>
+          <button type="button" class="card-graph-mode" data-card-graph-mode="full" aria-pressed="false">完整</button>
+        </div>
+      </div>
       <div id="cardPageGraph" class="card-page-graph"></div>
         <div id="cardPageGraphLegend" class="kg-legend card-page-legend" aria-label="图例"></div>
       <div class="card-page-hint">点击节点切换中心 · 可用「返回上一级」回看 · 滚动缩放</div>

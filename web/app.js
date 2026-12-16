@@ -1511,23 +1511,69 @@ function syncAdminTab() {
     if (reco) reco.click();
   }
 }
+function closeUserMenu() {
+  const panel = document.getElementById("userMenuPanel");
+  const btn = document.getElementById("userMenuBtn");
+  if (panel) panel.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+async function switchAccount() {
+  try { await envelopePost("/auth/logout", {}); } catch (e) { /* token 已失效也照常清本地 */ }
+  clearAuth();
+  openAuth("login");
+}
+document.addEventListener("click", (e) => {
+  const panel = document.getElementById("userMenuPanel");
+  if (!panel || panel.classList.contains("hidden")) return;
+  if (e.target.closest && e.target.closest("#userMenu")) return;
+  closeUserMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const panel = document.getElementById("userMenuPanel");
+  if (!panel || panel.classList.contains("hidden")) return;
+  closeUserMenu();
+  const btn = document.getElementById("userMenuBtn");
+  if (btn) btn.focus();
+});
 function renderAuth() {
   const area = document.getElementById("authArea");
   const user = currentUser();
   const logged = !!(user && getToken());
   if (logged) {
     const roleKey = identityKey(user.role);
+    const roleText = identityLabel(user.role);
     area.innerHTML = `
-      <div class="user-chip" title="账号：${escapeHtml(user.account || "")} · 角色：${escapeHtml(user.role || "user")}">
-        <span class="user-avatar">${escapeHtml((user.nickname || user.account || "?").charAt(0).toUpperCase())}</span>
-        <span class="user-meta">
-          <span class="user-name">${escapeHtml(user.nickname || user.account)}</span>
-          <span class="user-identity role-${roleKey}">${escapeHtml(identityLabel(user.role))}</span>
-        </span>
+      <div class="user-menu" id="userMenu">
+        <button type="button" class="user-chip role-${roleKey}" id="userMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="userMenuPanel" title="账号：${escapeHtml(user.account || "")} · 角色：${escapeHtml(user.role || "user")}">
+          <span class="user-avatar">${escapeHtml((user.nickname || user.account || "?").charAt(0).toUpperCase())}</span>
+          <span class="user-meta">
+            <span class="user-name">${escapeHtml(user.nickname || user.account)}</span>
+            <span class="user-identity role-${roleKey}">${escapeHtml(roleText)}</span>
+          </span>
+          <span class="user-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="user-menu-panel hidden" id="userMenuPanel" role="menu" aria-label="用户菜单">
+          <div class="user-menu-head">
+            <div class="user-menu-nick">${escapeHtml(user.nickname || user.account || "")}</div>
+            <div class="user-menu-acct">账号：${escapeHtml(user.account || "—")}</div>
+            <div class="user-menu-role"><span class="user-identity role-${roleKey}">${escapeHtml(roleText)}</span></div>
+          </div>
+          <div class="user-menu-sep"></div>
+          <button type="button" class="user-menu-item" id="userMenuSwitch" role="menuitem">切换账号</button>
+          <button type="button" class="user-menu-item is-danger" id="userMenuLogout" role="menuitem">退出登录</button>
+        </div>
       </div>
-      <button type="button" class="auth-btn ghost" id="logoutBtn">退出</button>
     `;
-    document.getElementById("logoutBtn").addEventListener("click", doLogout);
+    const menuBtn = document.getElementById("userMenuBtn");
+    const menuPanel = document.getElementById("userMenuPanel");
+    menuBtn.addEventListener("click", () => {
+      const open = menuPanel.classList.contains("hidden");
+      menuPanel.classList.toggle("hidden", !open);
+      menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    document.getElementById("userMenuLogout").addEventListener("click", () => { closeUserMenu(); doLogout(); });
+    document.getElementById("userMenuSwitch").addEventListener("click", () => { closeUserMenu(); switchAccount(); });
   } else {
     area.innerHTML = `
       <button type="button" class="auth-btn" id="loginBtn">登录</button>

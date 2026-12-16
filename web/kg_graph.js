@@ -31,6 +31,7 @@
     plant: { label: "植物", color: "#4b7f7d" },
     part: { label: "部位", color: "#9a8358" },
     season: { label: "季节", color: "#8a9099" },
+    agg: { label: "聚合", color: "#b0a794" },
   };
 
   const PRED_LABEL = {
@@ -259,6 +260,7 @@
     window.addEventListener("mousemove", onDragMove);
     window.addEventListener("mouseup", onDragEnd);
 
+    bindCardGraphTools();
     bindExploreTools();
     loadStats();
   }
@@ -888,7 +890,7 @@
   }
 
   /* ---------- 2D 浅色关系图（ECharts，默认） ---------- */
-  function drawEgo2D(center, nodes, edges, targetSlot, targetDetail, key) {
+  function drawEgo2D(center, nodes, edges, targetSlot, targetDetail, key, opts) {
     const slot = targetSlot || $("graphCanvas");
     if (!slot) return;
     if (key === "card") {
@@ -900,9 +902,10 @@
 
     const cid = center.id;
     const list = [];
+    const labelOf = opts && opts.labelOf;
     nodes.forEach(function (depth, nid) {
       const meta = nodeMeta.get(nid) || { type: "", name: nid };
-      list.push({ id: nid, name: meta.name || nid, type: meta.type || "", depth: depth });
+      list.push({ id: nid, name: (labelOf && labelOf.get(nid)) || meta.name || nid, type: meta.type || "", depth: depth });
     });
     disambiguateNames(list);
 
@@ -940,7 +943,7 @@
       const chart = window.echarts.init(box, null, { renderer: "canvas" });
       if (key === "card") card2d = chart; else ego2d = chart;
 
-      const cats = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season"];
+      const cats = ["herb", "formula", "symptom", "efficacy", "plant", "part", "season", "agg"];
       const data = list.map(function (n) {
         const color = FULL_COLOR[n.type] || "#8fa3b8";
         const img = imgMap.get(n.id);
@@ -963,6 +966,16 @@
           category: cats.indexOf(n.type),
           _type: n.type,
         };
+        const hub = opts && opts.hubInfo ? opts.hubInfo.get(n.id) : null;
+        const agg = opts && opts.aggInfo ? opts.aggInfo.get(n.id) : null;
+        if (hub) {
+          item._hub = 1;
+          item._tip = "共 " + hub.count + " 项关联 · 点击查看完整列表";
+        }
+        if (agg) {
+          item._agg = 1;
+          item._tip = "已聚合 · 点击查看完整列表";
+        }
         return item;
       });
 
@@ -1008,6 +1021,7 @@
           textStyle: { color: "#444", fontSize: 13 },
           formatter: function (p) {
             if (p.dataType === "node") {
+              if (p.data._tip) return "<b>" + esc(p.data.name) + "</b><br>" + esc(p.data._tip);
               const m = TYPE_META[p.data._type] || { label: p.data._type };
               return "<b>" + esc(p.data.name) + "</b> · " + esc(m.label);
             }
@@ -1039,6 +1053,7 @@
 
       chart.on("click", function (p) {
         if (p.dataType !== "node") return;
+        if (key === "card" && opts && typeof opts.onNodeClick === "function" && opts.onNodeClick(p.data)) return;
         showFloatCard(p.data.id, p.data.name, p.data._type, slot, key);
       });
       chart.on("dblclick", function (p) {
@@ -1460,6 +1475,7 @@
     plant: "#6aa3a2",
     part: "#a99570",
     season: "#9aa6b2",
+    agg: "#b0a794",
   };
 
   let fullMode = false;
@@ -1470,6 +1486,8 @@
   let cardHistory = [];
   let cardCurrentId = null;
 let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳转时中心可能不同）
+  let cardMode = "lite";        // 卡片页图谱：lite 精简（默认）/ full 完整
+  let cardHubCache = new Map(); // 属性枢纽（季节/部位/植物）→ 全部关联缓存
 
   function stopEgoGraph() {
     if (egoGraph) {
@@ -1502,6 +1520,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
   function openCardGraph(el, nodeId) {
     cardHistory = [];
     cardNodeId = nodeId;
+    cardMode = "lite";
     renderCardGraph(el, nodeId);
   }
   /* 卡片页内导航（点「查看完整知识卡片」等）：沿用历史，记录上一次的图谱中心与知识卡片 */
@@ -1525,6 +1544,297 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
     renderCardGraph($("cardPageGraph"), prev.center);
   }
 
+  /* ---------- 卡片页图谱：精简/完整模式、属性枢纽聚合、完整列表弹层 ---------- */
+  const CARD_ATTR_TYPES = { season: 1, part: 1, plant: 1 };
+  const CARD_TYPE_UNITS = { herb: "味药材", formula: "首方剂", symptom: "个症状", efficacy: "种功效", plant: "种植物", part: "个部位", season: "个季节" };
+  const CARD_LITE_LIMITS = {
+    herb: { herb: 6, formula: 8, symptom: 8, efficacy: 8, plant: 2, part: 3, season: 2, "": 4 },
+    formula: { herb: 10, symptom: 8, efficacy: 6, formula: 6, plant: 2, part: 2, season: 2, "": 4 },
+  };
+
+  function inferPeerType(pred, isOut, baseType) {
+    switch (pred) {
+      case "CONTAINS": return isOut ? "herb" : "formula";
+      case "TREATS": return isOut ? "symptom" : (baseType === "symptom" ? "" : "symptom");
+      case "HAS_EFFICACY": return isOut ? "efficacy" : (baseType === "efficacy" ? "" : "efficacy");
+      case "FROM_PLANT": return isOut ? "plant" : "herb";
+      case "HAS_PART": return isOut ? "part" : "herb";
+      case "HARVEST_SEASON": return isOut ? "season" : "herb";
+      case "INCOMPATIBLE_WITH":
+      case "SAME_ORIGIN":
+      case "CONFUSABLE_WITH": return "herb";
+      default: return "";
+    }
+  }
+
+  function itemsFromNeighbors(nb, opts) {
+    opts = opts || {};
+    const baseType = opts.baseType || "";
+    const seen = new Set();
+    if (opts.exclude) seen.add(opts.exclude);
+    const items = [];
+    const add = function (e, isOut) {
+      if (!e || !e.peer || seen.has(e.peer)) return;
+      seen.add(e.peer);
+      let type = inferPeerType(e.predicate, isOut, baseType);
+      const meta = nodeMeta.get(e.peer);
+      if (!type && meta && meta.type) type = meta.type;
+      items.push({
+        id: e.peer,
+        name: (meta && meta.name) || e.peer_name || e.peer,
+        type: type || "",
+        predicate: e.predicate,
+        dir: isOut ? "out" : "in",
+      });
+    };
+    (nb.out || []).forEach(function (e) { add(e, true); });
+    (nb.in || []).forEach(function (e) { add(e, false); });
+    return items;
+  }
+
+  function ensureItemMeta(items, alive) {
+    const need = [];
+    items.forEach(function (x) {
+      const m = nodeMeta.get(x.id);
+      const hasName = x.name && x.name !== x.id;
+      const metaNamed = m && m.type && m.name && m.name !== x.id;
+      if ((!x.type && !m) || (!hasName && !metaNamed)) need.push(x.id);
+    });
+    const unknown = need.filter(function (id, i, arr) { return arr.indexOf(id) === i; });
+    return ensureMeta(unknown, null).then(function () {
+      if (alive && !alive()) return;
+      items.forEach(function (it) {
+        const m = nodeMeta.get(it.id);
+        if (m) {
+          if (!m.type && it.type) m.type = it.type;
+          if ((!m.name || m.name === it.id) && it.name && it.name !== it.id) m.name = it.name;
+        } else if (it.type) {
+          nodeMeta.set(it.id, { type: it.type, name: it.name || it.id });
+        }
+        const mm = nodeMeta.get(it.id);
+        if (!it.type && mm && mm.type) it.type = mm.type;
+        if (mm && mm.name && (!it.name || it.name === it.id)) it.name = mm.name;
+      });
+    });
+  }
+
+  /* 枢纽（季节/部位/植物）全部关联：每个枢纽只请求一次并缓存 */
+  function getCardHub(id, type) {
+    if (cardHubCache.has(id)) return Promise.resolve(cardHubCache.get(id));
+    return kgGet("/kg/nodes/" + encodeURIComponent(id) + "/neighbors").then(function (nb) {
+      if (nb.node) nodeMeta.set(id, metaOf(nb.node));
+      const baseType = (nodeMeta.get(id) || {}).type || type || "";
+      const items = itemsFromNeighbors(nb, { baseType: baseType });
+      return ensureItemMeta(items, null).then(function () {
+        const allHerb = items.length > 0 && items.every(function (x) { return x.type === "herb"; });
+        const hub = { items: items, count: items.length, unit: allHerb ? " 味" : " 项" };
+        cardHubCache.set(id, hub);
+        return hub;
+      });
+    }).catch(function () { return null; });
+  }
+
+  /* 精简模式：只取中心的一阶邻居（不做二/三阶扩展），属性枢纽保留为聚合节点 */
+  function collectCardLite(centerId, alive) {
+    return kgGet("/kg/nodes/" + encodeURIComponent(centerId) + "/neighbors").then(function (nb) {
+      if (alive && !alive()) return null;
+      const center = nb.node || { id: centerId };
+      if (center.id) nodeMeta.set(centerId, metaOf(center));
+      const centerType = (nodeMeta.get(centerId) || {}).type || "";
+      const items = itemsFromNeighbors(nb, { exclude: centerId, baseType: centerType });
+      return ensureItemMeta(items, alive).then(function () {
+        if (alive && !alive()) return null;
+        return { center: center, centerType: centerType, items: items };
+      });
+    });
+  }
+
+  function buildCardLiteView(raw) {
+    const centerId = raw.center.id;
+    const centerType = raw.centerType;
+    const limits = CARD_LITE_LIMITS[centerType] || CARD_LITE_LIMITS.herb;
+    const nodes = new Map([[centerId, 0]]);
+    const edges = [];
+    const attrs = [];
+    const groups = new Map();
+    raw.items.forEach(function (it) {
+      if (CARD_ATTR_TYPES[it.type]) attrs.push(it);
+      else {
+        const k = it.type || "";
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(it);
+      }
+    });
+    const labelOf = new Map();
+    const hubInfo = new Map();
+    const aggInfo = new Map();
+    const addEdge = function (it, overrideId) {
+      const other = overrideId || it.id;
+      const from = it.dir === "out" ? centerId : other;
+      const to = it.dir === "out" ? other : centerId;
+      edges.push({ from: from, to: to, predicate: it.predicate });
+    };
+    groups.forEach(function (arr, type) {
+      const cap = limits[type] != null ? limits[type] : 4;
+      arr.slice(0, cap).forEach(function (it) { nodes.set(it.id, 1); addEdge(it); });
+      const hidden = arr.slice(cap);
+      if (!hidden.length) return;
+      const aggId = "__agg__:" + (type || "other");
+      const label = "另有 " + hidden.length + " " + (CARD_TYPE_UNITS[type] || "个关联");
+      nodeMeta.set(aggId, { type: "agg", name: label });
+      nodes.set(aggId, 1);
+      aggInfo.set(aggId, { hidden: hidden, label: label });
+      addEdge(hidden[0], aggId);
+    });
+    const waits = attrs.map(function (it) {
+      return getCardHub(it.id, it.type).then(function (hub) {
+        if (!hub) return;
+        hubInfo.set(it.id, { count: hub.count, unit: hub.unit });
+        const nm = (nodeMeta.get(it.id) || {}).name || it.name;
+        const typeLabel = (TYPE_META[it.type] || {}).label || "";
+        labelOf.set(it.id, nm + (typeLabel ? "（" + typeLabel + "）" : "") + " · " + hub.count + hub.unit);
+      });
+    });
+    return Promise.all(waits).then(function () {
+      attrs.forEach(function (it) { nodes.set(it.id, 1); addEdge(it); });
+      let best = "";
+      hubInfo.forEach(function (v, k) {
+        if (!best || v.count > hubInfo.get(best).count) best = k;
+      });
+      let aggTotal = 0;
+      aggInfo.forEach(function (v) { aggTotal += v.hidden.length; });
+      const noteParts = [];
+      if (best) {
+        const nm = (nodeMeta.get(best) || {}).name || best;
+        noteParts.push("已折叠 " + hubInfo.get(best).count + " 条「" + nm + "」关联");
+      }
+      if (aggTotal) noteParts.push("另有 " + aggTotal + " 条已聚合");
+      const note = noteParts.length ? noteParts.join(" · ") + "，点击节点查看全部" : "精简模式：仅显示直接关联";
+      return { center: raw.center, nodes: nodes, edges: edges, hubInfo: hubInfo, aggInfo: aggInfo, labelOf: labelOf, note: note };
+    });
+  }
+
+  /* 列表弹层：枢纽 / 聚合节点的完整关联（搜索 + 分页） */
+  const kgListState = { items: [], page: 0, size: 20, q: "", title: "", emptyText: "暂无关联" };
+  function renderKgList() {
+    const q = String(kgListState.q || "").trim().toLowerCase();
+    const filtered = kgListState.items.filter(function (it) {
+      if (!q) return true;
+      const label = ((TYPE_META[it.type] || {}).label || it.type || "").toLowerCase();
+      return String(it.name || "").toLowerCase().indexOf(q) >= 0 || label.indexOf(q) >= 0;
+    });
+    const pages = Math.max(1, Math.ceil(filtered.length / kgListState.size));
+    if (kgListState.page >= pages) kgListState.page = pages - 1;
+    if (kgListState.page < 0) kgListState.page = 0;
+    const rows = $("kgListRows");
+    if (rows) {
+      const part = filtered.slice(kgListState.page * kgListState.size, (kgListState.page + 1) * kgListState.size);
+      rows.innerHTML = part.map(function (it) {
+        const m = TYPE_META[it.type] || { label: it.type || "节点", color: "#999" };
+        const pred = PRED_LABEL[it.predicate] || it.predicate || "";
+        return '<button type="button" class="kg-list-row" data-kg-node="' + esc(it.id) + '">' +
+          '<span class="kg-list-dot" style="background:' + m.color + '"></span>' +
+          '<span class="kg-list-name">' + esc(it.name || it.id) + '</span>' +
+          (pred ? '<span class="kg-list-pred">' + esc(pred) + '</span>' : "") +
+          '<span class="kg-list-type">' + esc(m.label) + '</span>' +
+          "</button>";
+      }).join("") || '<p class="muted">' + esc(kgListState.emptyText) + "</p>";
+      rows.querySelectorAll("[data-kg-node]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const id = btn.dataset.kgNode;
+          closeKgList();
+          jumpCardCenter(id);
+        });
+      });
+    }
+    const countEl = $("kgListCount");
+    if (countEl) countEl.textContent = "共 " + filtered.length + " 条";
+    const pageEl = $("kgListPage");
+    if (pageEl) pageEl.textContent = "第 " + (kgListState.page + 1) + " / " + pages + " 页";
+    const prev = $("kgListPrev"), next = $("kgListNext");
+    if (prev) prev.disabled = kgListState.page <= 0;
+    if (next) next.disabled = kgListState.page + 1 >= pages;
+  }
+  function openKgList(opts) {
+    const modal = $("kgListNodeModal");
+    if (!modal) return;
+    opts = opts || {};
+    kgListState.items = (opts.items || []).slice();
+    kgListState.page = 0;
+    kgListState.q = "";
+    kgListState.title = opts.title || "关联列表";
+    kgListState.emptyText = opts.emptyText || "暂无关联";
+    const title = $("kgListTitle"); if (title) title.textContent = kgListState.title;
+    const search = $("kgListSearch"); if (search) search.value = "";
+    renderKgList();
+    modal.classList.remove("hidden");
+  }
+  function closeKgList() {
+    const modal = $("kgListNodeModal");
+    if (modal) modal.classList.add("hidden");
+  }
+  function openCardHubDialog(hubId) {
+    const cached = cardHubCache.get(hubId);
+    const name = (nodeMeta.get(hubId) || {}).name || hubId;
+    if (cached) { openKgList({ title: "「" + name + "」全部关联", items: cached.items }); return; }
+    const type = (nodeMeta.get(hubId) || {}).type || "";
+    getCardHub(hubId, type).then(function (hub) {
+      if (!hub) { openKgList({ title: "「" + name + "」全部关联", items: [], emptyText: "加载失败" }); return; }
+      openKgList({ title: "「" + name + "」全部关联", items: hub.items });
+    });
+  }
+  function jumpCardCenter(id) {
+    const slot = $("cardPageGraph");
+    if (!slot) return;
+    if (cardCurrentId && cardCurrentId !== id) {
+      cardHistory.push({ center: cardCurrentId, card: cardNodeId });
+      if (cardHistory.length > 50) cardHistory.shift();
+    }
+    renderCardGraph(slot, id);
+  }
+  function updateCardGraphBar(mode, note) {
+    const hint = $("cardGraphHint");
+    if (hint) { hint.textContent = note || ""; hint.title = note || ""; }
+    document.querySelectorAll(".card-graph-mode").forEach(function (b) {
+      const on = b.dataset.cardGraphMode === mode;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function bindCardGraphTools() {
+    document.querySelectorAll(".card-graph-mode").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const m = b.dataset.cardGraphMode || "lite";
+        if (m === cardMode) return;
+        cardMode = m;
+        if (cardCurrentId) renderCardGraph($("cardPageGraph"), cardCurrentId);
+      });
+    });
+    const modal = $("kgListNodeModal");
+    if (!modal) return;
+    const closeBtn = $("kgListClose");
+    if (closeBtn) closeBtn.addEventListener("click", closeKgList);
+    const mask = modal.querySelector(".modal-mask");
+    if (mask) mask.addEventListener("click", closeKgList);
+    const search = $("kgListSearch");
+    if (search) search.addEventListener("input", function () {
+      kgListState.q = search.value;
+      kgListState.page = 0;
+      renderKgList();
+    });
+    const prev = $("kgListPrev");
+    if (prev) prev.addEventListener("click", function () { kgListState.page -= 1; renderKgList(); });
+    const next = $("kgListNext");
+    if (next) next.addEventListener("click", function () { kgListState.page += 1; renderKgList(); });
+    window.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeKgList();
+      }
+    }, true);
+  }
+
   /* 在指定容器中渲染某节点的关系图（知识卡片页右侧用，默认 2D） */
   function renderCardGraph(el, nodeId) {
     if (!el) return;
@@ -1534,19 +1844,57 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
     stopCardGraph();
     el.innerHTML = '<p class="muted">正在加载知识图谱…</p>';
     const alive = function () { return my === cardSeq; };
-    collectEgo(nodeId, alive).then(function (res) {
-      if (!res || !alive()) return;
-      renderCardLegend(res.nodes);
+    const fail = function (e) {
+      if (!alive()) return;
+      renderCardLegend(null);
+      updateCardGraphBar(cardMode, "");
+      el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>';
+    };
+    const draw = function (center, nodes, edges, opts) {
       if (window.echarts) {
-        drawEgo2D(res.center, res.nodes, res.edges, el, null, "card");
+        drawEgo2D(center, nodes, edges, el, null, "card", opts);
       } else if (typeof window.ForceGraph3D === "function") {
-        drawEgo3D(res.center, res.nodes, res.edges, el, null, "card");
+        drawEgo3D(center, nodes, edges, el, null, "card");
       } else {
         el.innerHTML = '<p class="muted">图谱组件未加载</p>';
       }
-    }).catch(function (e) {
-      if (alive()) { renderCardLegend(null); el.innerHTML = '<p class="muted">加载失败：' + esc(e.message) + '</p>'; }
-    });
+    };
+    if (cardMode === "full") {
+      collectEgo(nodeId, alive).then(function (res) {
+        if (!res || !alive()) return;
+        renderCardLegend(res.nodes);
+        updateCardGraphBar("full", "完整模式：显示全部关联（较拥挤时可切回精简）");
+        draw(res.center, res.nodes, res.edges, {
+          onNodeClick: function (d) {
+            const meta = nodeMeta.get(d.id) || {};
+            if (CARD_ATTR_TYPES[meta.type]) { openCardHubDialog(d.id); return true; }
+            return false;
+          },
+        });
+      }).catch(fail);
+      return;
+    }
+    collectCardLite(nodeId, alive).then(function (raw) {
+      if (!raw || !alive()) return null;
+      return buildCardLiteView(raw).then(function (view) {
+        if (!alive()) return;
+        renderCardLegend(view.nodes);
+        updateCardGraphBar("lite", view.note);
+        draw(view.center, view.nodes, view.edges, {
+          labelOf: view.labelOf,
+          hubInfo: view.hubInfo,
+          aggInfo: view.aggInfo,
+          onNodeClick: function (d) {
+            if (view.aggInfo.has(d.id)) {
+              openKgList({ title: d.name, items: view.aggInfo.get(d.id).hidden });
+              return true;
+            }
+            if (view.hubInfo.has(d.id)) { openCardHubDialog(d.id); return true; }
+            return false;
+          },
+        });
+      });
+    }).catch(fail);
   }
 
   function exitFull() {
@@ -3130,6 +3478,11 @@ function bindExploreTools() {
   /* 对外接口：知识卡片页右侧 3D 图谱 */
   window.SN_KG = {
     renderInto: function (el, nodeId, opts) { if (opts && opts.keep) navigateCardGraph(el, nodeId); else openCardGraph(el, nodeId); },
-    dispose: function () { cardSeq += 1; stopCardGraph(); cardHistory = []; cardCurrentId = null; cardNodeId = null; renderCardLegend(null); updateCardBackUI(); },
+    dispose: function () {
+      cardSeq += 1; stopCardGraph(); cardHistory = [];
+      cardCurrentId = null; cardNodeId = null;
+      cardMode = "lite"; cardHubCache.clear(); closeKgList();
+      renderCardLegend(null); updateCardBackUI();
+    },
   };
 })();
