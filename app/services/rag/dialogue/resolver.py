@@ -92,7 +92,14 @@ def _implicit_comparison(turn, text, entry, count):
                 and {g.names[0] for g in recent} == set(names)
                 and all(g.fields == recent[0].fields for g in recent)):
             labels = recent[0].fields
-    return joined(names) + ("的" + "、".join(labels) if labels else text)
+    if labels:
+        return joined(names) + "的" + "、".join(labels)
+    tail = re.sub(
+        r"^(?:它们|他们|她们|这两味药材|这两味药|这两种药|这几味药|这两味|这两种|这几味|两者|二者|这俩|这些)(?:的)?",
+        "",
+        text,
+    )
+    return joined(names) + tail
 
 
 _META_RECALL = re.compile(

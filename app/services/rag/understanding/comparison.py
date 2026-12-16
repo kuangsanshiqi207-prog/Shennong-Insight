@@ -23,7 +23,7 @@ def implicit_count(text):
         if plural["count"]:
             return 3 if plural["count"] in ("三", "3") else 2
         return 2 if plural["pair"] else 0
-    if re.fullmatch(r"(?:请|帮我|把|再|那|来|做个|进行)*(?:对比|比较|比一比)(?:一下|下|看看|呢)?", text):
+    if re.fullmatch(r"(?:请|帮我|把|再|那|来|做个|进行)*(?:对比|比较|区别|差异|异同|不同|比一比)(?:一下|下|看看|呢)?", text):
         return 0
     return None
 
