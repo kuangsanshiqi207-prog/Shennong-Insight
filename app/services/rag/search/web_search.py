@@ -9,6 +9,15 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.core.config import settings
+from app.core.config.models import (
+    DEEPSEEK_API_V1,
+    DEEPSEEK_BASE_URL,
+    DEEPSEEK_CHAT_COMPLETIONS,
+    DEEPSEEK_FLASH,
+    DEEPSEEK_THINKING_DISABLED,
+    DEEPSEEK_URL_CITATION,
+    DEEPSEEK_WEB_SEARCH_TOOL,
+)
 from app.core.config.rag import (
     WEB_CACHE_TTL_S,
     WEB_DAILY_TZ_OFFSET_S,
@@ -19,7 +28,6 @@ from app.core.config.rag import (
     WEB_SUPPLEMENT_BUDGET_S,
     WEB_TITLE_MAX_CHARS,
 )
-from app.core.deepseek_key import BASE
 from app.integration.sqlite import Error
 from app.repositories import web_cache
 
@@ -258,7 +266,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
     for tool_step in message.get("server_tool_calls") or []:
         for call in tool_step.get("calls") or []:
             if (
-                call.get("type") != "deepseek_web_search"
+                call.get("type") != DEEPSEEK_WEB_SEARCH_TOOL
                 or call.get("status") != "completed"
             ):
                 continue
@@ -268,9 +276,9 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
                     sources[url] = source
     spans = {}
     for ann in message.get("annotations") or []:
-        if ann.get("type") != "url_citation":
+        if ann.get("type") != DEEPSEEK_URL_CITATION:
             continue
-        ref = ann["url_citation"]
+        ref = ann[DEEPSEEK_URL_CITATION]
         url, start, end = ref["url"], ref["start_index"], ref["end_index"]
         if url not in sources or not (0 <= start < end <= len(text)):
             continue
@@ -347,8 +355,8 @@ async def _search(topic):
     if (
         settings.mock_mode
         or not settings.llm_api_key
-        or settings.llm_model != "deepseek-flash"
-        or settings.llm_api_base.rstrip("/") not in (BASE, BASE + "/v1")
+        or settings.llm_model != DEEPSEEK_FLASH
+        or settings.llm_api_base.rstrip("/") not in (DEEPSEEK_BASE_URL, DEEPSEEK_BASE_URL + DEEPSEEK_API_V1)
     ):
         return "unavailable"
     try:
@@ -357,10 +365,10 @@ async def _search(topic):
             step("web_cache", hit=not isinstance(cached, str))
             return cached
         payload = {
-            "model": "deepseek-flash",
-            "thinking": {"type": "disabled"},
+            "model": DEEPSEEK_FLASH,
+            "thinking": DEEPSEEK_THINKING_DISABLED,
             "stream": False,
-            "tools": [{"type": "deepseek_web_search"}],
+            "tools": [{"type": DEEPSEEK_WEB_SEARCH_TOOL}],
             "max_tokens": WEB_MAX_TOKENS,
             "messages": [
                 {
@@ -375,7 +383,7 @@ async def _search(topic):
         }
         async with httpx.AsyncClient(timeout=WEB_HTTP_TIMEOUT_S, follow_redirects=False) as client:
             response = await client.post(
-                BASE + "/chat/completions",
+                DEEPSEEK_BASE_URL + DEEPSEEK_CHAT_COMPLETIONS,
                 json=payload,
                 headers={"Authorization": "Bearer " + settings.llm_api_key},
             )

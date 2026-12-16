@@ -8,9 +8,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.core.deepseek_key import BASE, resolve_key
+from app.core.deepseek_key import resolve_key
 
-from .models import DEEPSEEK_FLASH
+from .models import DEEPSEEK_BASE_URL, DEEPSEEK_FLASH
 from .paths import DEFAULT_LABELS_PATH, DEFAULT_MODEL_PATH, KG_DB_PATH
 
 
@@ -103,9 +103,9 @@ class Settings:
     oss_bucket: str = _s("SN_OSS_BUCKET", "")
 
     # 外部模型
-    llm_api_base: str = _s("SN_LLM_API_BASE", BASE)
+    llm_api_base: str = _s("SN_LLM_API_BASE", DEEPSEEK_BASE_URL)
     llm_api_key: str = field(default=resolve_key(llm_api_base), repr=False)
-    llm_model: str = _s("SN_LLM_MODEL", DEEPSEEK_FLASH if llm_api_base == BASE else "")
+    llm_model: str = _s("SN_LLM_MODEL", DEEPSEEK_FLASH if llm_api_base == DEEPSEEK_BASE_URL else "")
     llm_timeout_s: float = _f("SN_LLM_TIMEOUT_S", 20.0)
     # RAG 超时/召回预算：服务层总超时默认 = 检索预算 + LLM 预算 + 5s 缓冲
     rag_retrieval_timeout_s: float = _f("SN_RAG_RETRIEVAL_TIMEOUT_S", 4.0)

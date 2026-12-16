@@ -12,6 +12,11 @@ import base64
 import httpx
 
 from app.core.config import settings
+from app.core.config.models import (
+    DEEPSEEK_CHAT_COMPLETIONS,
+    DEEPSEEK_MODEL_MARKER,
+    DEEPSEEK_THINKING_DISABLED,
+)
 
 
 class LLMClient:
@@ -40,8 +45,8 @@ class LLMClient:
         }
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
-        if disable_thinking and "deepseek" in model.lower():
-            payload["thinking"] = {"type": "disabled"}
+        if disable_thinking and DEEPSEEK_MODEL_MARKER in model.lower():
+            payload["thinking"] = DEEPSEEK_THINKING_DISABLED
         return await self._post(payload)
 
     async def vision(
@@ -76,8 +81,8 @@ class LLMClient:
         }
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
-        if disable_thinking and "deepseek" in model.lower():
-            payload["thinking"] = {"type": "disabled"}
+        if disable_thinking and DEEPSEEK_MODEL_MARKER in model.lower():
+            payload["thinking"] = DEEPSEEK_THINKING_DISABLED
         return await self._post(payload)
 
     @staticmethod
@@ -90,7 +95,7 @@ class LLMClient:
         return model
 
     async def _post(self, payload: dict) -> str:
-        url = settings.llm_api_base.rstrip("/") + "/chat/completions"
+        url = settings.llm_api_base.rstrip("/") + DEEPSEEK_CHAT_COMPLETIONS
         headers = {"Authorization": f"Bearer {settings.llm_api_key}"}
         async with httpx.AsyncClient(timeout=settings.llm_timeout_s) as client:
             resp = await client.post(url, json=payload, headers=headers)

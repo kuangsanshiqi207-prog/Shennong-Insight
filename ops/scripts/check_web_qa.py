@@ -8,14 +8,30 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from app.core.config.models import (
+    DEEPSEEK_BASE_URL,
+    DEEPSEEK_CHAT_COMPLETIONS,
+    DEEPSEEK_FLASH,
+)
 from app.schemas.qa import Answer, AskRequest
 from app.services.rag.search import web_search as web
 from app.services.rag.service import GroundedRagService
 
 
 async def run(folder):
-    fake = SimpleNamespace(context_data_dir=folder, mock_mode=False, llm_api_base=web.BASE,
-                           llm_api_key="mock", llm_model="deepseek-flash")
+    class FakeSettings:
+        def __init__(self):
+            self.context_data_dir = folder
+            self.mock_mode = False
+            self.llm_api_base = DEEPSEEK_BASE_URL
+            self.llm_api_key = "mock"
+            self.llm_model = DEEPSEEK_FLASH
+
+        @property
+        def web_daily_limit(self):
+            return int(os.getenv("SN_WEB_DAILY_LIMIT", "0"))
+
+    fake = FakeSettings()
     calls = []
     text = "这是模拟的药食同源定义。"
     url = "https://www.nhc.gov.cn/example"
@@ -36,7 +52,7 @@ async def run(folder):
     assert not web.topic_for("药食同源，我的电话是13800000000", None, None)
 
     def respond(request):
-        assert request.url == web.BASE + "/chat/completions"
+        assert request.url == DEEPSEEK_BASE_URL + DEEPSEEK_CHAT_COMPLETIONS
         body = json.loads(request.content)
         assert body["tools"] == [{"type": "deepseek_web_search"}]
         assert "13800000000" not in str(body)
