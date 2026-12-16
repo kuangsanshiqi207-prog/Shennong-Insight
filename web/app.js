@@ -784,10 +784,11 @@ function renderPhotos(warning = "") {
     "同一株植物 · " + files.length + "/4 张 · 可直接发送识别，也可输入问题");
 }
 
-async function identifyPhotos(files) {
+async function identifyPhotos(files, contextId) {
   const body = new FormData();
   files.forEach(file => body.append("files", file));
   body.append("top_k", "3");
+  if (contextId) body.append("context_id", contextId);
   const res = await fetch(API + "/recognize", {method: "POST", headers: authHeaders(), body});
   const packet = await res.json();
   if (!res.ok || packet.code !== 0) throw new Error(packet.message || "图片上传失败");
@@ -861,7 +862,11 @@ function saveThreads() {
   try {
     const saved = [...threads.values()]
       .filter(t => t.turns.length || (t.key || threadKey(t.subject)) === active)
-      .map(t => ({key: t.key, subject: t.subject, turns: t.turns, updated: t.updated, entry: t.entry, context_id: t.context_id}));
+      .map(t => ({
+        key: t.key, subject: t.subject, turns: t.turns, updated: t.updated,
+        entry: t.entry, context_id: t.context_id,
+        recog: t.recog ? {name: t.recog.name, confidence: t.recog.confidence, llm: t.recog.llm, hasKg: t.recog.hasKg} : null,
+      }));
     localStorage.setItem(storageKey, JSON.stringify({active, saved}));
   } catch {
     document.getElementById("qaStorage").textContent = "本地保存失败，当前修改仅在此页面有效";
@@ -874,7 +879,10 @@ function restoreThreads() {
     for (const t of data?.saved || []) {
       if (Array.isArray(t.turns) && (!t.subject || ["herb","formula"].includes(t.subject.kind))) {
         const key = t.key || threadKey(t.subject);
-        threads.set(key, {key, subject: t.subject || null, turns: t.turns, updated: t.updated || 0, entry: t.entry || null, context_id: t.context_id || null, recog: null});
+        const recog = t.recog && t.recog.name
+          ? {name: t.recog.name, confidence: t.recog.confidence, llm: t.recog.llm, hasKg: t.recog.hasKg, thumb: null}
+          : null;
+        threads.set(key, {key, subject: t.subject || null, turns: t.turns, updated: t.updated || 0, entry: t.entry || null, context_id: t.context_id || null, recog});
       }
     }
     active = threads.has(data?.active) ? data.active : "free";
@@ -1386,7 +1394,7 @@ async function askQuestion() {
   let identifying = files.length > 0;
   try {
     if (identifying) {
-      const photo = await identifyPhotos(files);
+      const photo = await identifyPhotos(files, origin.context_id);
       if (threads.get(key) !== origin) return;
       identifying = false;
       photoDrafts.delete(origin);

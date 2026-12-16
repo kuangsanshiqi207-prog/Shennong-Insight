@@ -43,6 +43,21 @@ async def check():
         assert comparison(q, coordinator) is None
     pair = await service.ask(question="甘草和人参有什么区别？")
     assert pair["matches"] == ["甘草", "人参"] and len(pair["citations"]) >= 2
+    blocks = pair["answer"].split("\n\n")
+    assert [b.splitlines()[0] for b in blocks] == [
+        "功效", "主治", "性味", "归经", "药用部位", "基原"
+    ], pair["answer"]
+    for i, block in enumerate(blocks):
+        field, left, right = block.splitlines()
+        for j, (name, line) in enumerate(zip(pair["matches"], (left, right))):
+            n = 2 * i + j
+            assert line.startswith(name + "：") and line.endswith(f"[{n+1}]")
+            assert pair["citations"][n]["section"].endswith(name + "·" + field)
+    focused = await service.ask(question="甘草和人参的归经有什么区别")
+    assert len(focused["citations"]) == 2 and "主治" not in focused["answer"]
+    other = await service.ask(question="比较一下人参和党参")
+    assert other["answer"].startswith("功效\n人参：") and "\n党参：" in other["answer"]
+    assert "药用部位\n" in other["answer"]
     triple = await service.ask(question="甘草、当归和人参的归经")
     assert len(triple["citations"]) == 3
     for i, name in enumerate(["甘草", "当归", "人参"], 1):

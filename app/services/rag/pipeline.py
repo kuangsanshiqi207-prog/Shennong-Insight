@@ -36,6 +36,9 @@ async def run_turn(service, context_id, question, entry, web_mode):
     if context_id is not None and not context_id.strip():
         raise InvalidParam()
     turn = Turn(service.contexts, context_id, question.strip())
+    # Enforce the user's source choice before any query rewriting or splitting.
+    if re.search(r"仅限本地|仅查本地|只查本地|不(?:要|用|允许)?(?:联网|上网)", question):
+        web_mode = "off"
     with trace_turn():
         try:
             async with asyncio.timeout(service.timeout) as timer:

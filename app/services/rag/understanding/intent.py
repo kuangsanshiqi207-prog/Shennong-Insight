@@ -32,7 +32,7 @@ async def infer_labels(question, name, client, vector=None):
         or question.strip(" ？?。") == name
         or re.search(
             "古称|古籍记载|怎么记载|怎么描述|如何记载|如何描述|有哪些记载|"
-            "配伍|相克|一起|同用|同服|比较|区别|对比|介绍|概述|产地|生长|形态|分布|花期|不要|不问|除了",
+            "配伍|相克|一起|同用|同服|比较|区别|对比|介绍|概述|产地|生长|形态|分布|花期|果期|成分|不要|不问|除了",
             question,
         )
     ):

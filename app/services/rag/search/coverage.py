@@ -3,7 +3,10 @@
 import re
 
 from ..evidence.records import citations_of
-from ..understanding.fields import FIELDS
+from ..evidence.classics import PATTERNS
+from ..evidence.pool import alias_passage
+from ..understanding.fields import ALIAS, FIELDS
+from ..understanding.traits import observations, target_parts, trait_key
 
 
 def graph_label(ref):
@@ -20,6 +23,62 @@ def missing_fields(request, citations):
         return ()
     covered = {graph_label(ref) for ref in citations}
     return tuple(key for key in request.fields if FIELDS[key][0] not in covered)
+
+
+def public_fields(question):
+    """Additional public topics without a dedicated KG field."""
+    labels = []
+    for label, pattern in (
+        ("成分", "化学成分|主要成分|有效成分|成分|含有什么"),
+        ("果期", "果期|什么时候结果|结果时间"),
+        ("花期", "花期|何时开花|什么时候开花"),
+        ("产地", "产地|产区|哪里出产"),
+        ("分布", "分布|生长在哪里"),
+        ("生长环境", "生长环境|生境"),
+    ):
+        if re.search(pattern, question):
+            labels.append(label)
+    return labels
+
+
+def evidence_gaps(request, citations):
+    """Return uncovered fields and whether any citation answers the question."""
+    if request.decision.formulas:
+        return (), not any(graph_label(r) == "方剂条目" for r in citations)
+    if not request.fields:
+        if ALIAS.search(request.question):
+            return (), not any(
+                graph_label(r) == "别名" or alias_passage(r.get("snippet", ""))
+                for r in citations
+            )
+        topics = public_fields(request.question)
+        if topics:
+            return (), not any(
+                label in r.get("snippet", "") for label in topics for r in citations
+            )
+        return (), not citations
+    gaps = []
+    for key in request.fields:
+        trait = trait_key(request.question) if key == "appearance" else None
+        if trait:
+            targets = target_parts(request)
+            covered = any(
+                next(observations(r.get("snippet", ""), trait, targets), None)
+                for r in citations
+            )
+        else:
+            pattern = PATTERNS.get(key)
+            covered = any(
+                graph_label(r) == FIELDS[key][0]
+                or (r["source_type"] == "VECTOR" and (
+                    FIELDS[key][0] in r.get("snippet", "")
+                    or (pattern and pattern.search(r.get("snippet", "")))
+                ))
+                for r in citations
+            )
+        if not covered:
+            gaps.append(key)
+    return tuple(gaps), len(gaps) == len(request.fields)
 
 
 def complete_local(request, records, answer, citations):

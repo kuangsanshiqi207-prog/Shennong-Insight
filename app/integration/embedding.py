@@ -30,7 +30,7 @@ def _candidates() -> list[Path]:
     dirs: list[Path] = []
     dirs.append(BGE_MODEL_DIR)
     hf_home = Path(os.getenv("HF_HOME", "")).expanduser() if os.getenv("HF_HOME") else Path.home() / ".cache" / "huggingface"
-    dirs.append(hf_home / "hub" / "models--BAAI--bge-base-zh-v1.5" / "snapshots")
+    dirs.append(hf_home / "hub" / ("models--" + MODEL.replace("/", "--")) / "snapshots")
     return dirs
 
 
@@ -90,7 +90,7 @@ class BGE:
         path = model_dir()
         if not _complete(path):
             raise FileNotFoundError(
-                f"BGE model not found at {path}. Place BAAI/bge-base-zh-v1.5 there, "
+                f"BGE model not found at {path}. Place {MODEL} there, "
                 "set SN_BGE_DIR, or set SN_BGE_DOWNLOAD=1 to auto-download."
             )
         self.digest = hashlib.sha256()

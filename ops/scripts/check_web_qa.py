@@ -8,14 +8,30 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
+from app.core.config.models import (
+    LLM_BASE_URL,
+    LLM_CHAT_COMPLETIONS,
+    LLM_MODEL_FLASH,
+)
 from app.schemas.qa import Answer, AskRequest
 from app.services.rag.search import web_search as web
 from app.services.rag.service import GroundedRagService
 
 
 async def run(folder):
-    fake = SimpleNamespace(context_data_dir=folder, mock_mode=False, llm_api_base=web.BASE,
-                           llm_api_key="mock", llm_model="deepseek-flash")
+    class FakeSettings:
+        def __init__(self):
+            self.context_data_dir = folder
+            self.mock_mode = False
+            self.llm_api_base = LLM_BASE_URL
+            self.llm_api_key = "mock"
+            self.llm_model = LLM_MODEL_FLASH
+
+        @property
+        def web_daily_limit(self):
+            return int(os.getenv("SN_WEB_DAILY_LIMIT", "0"))
+
+    fake = FakeSettings()
     calls = []
     text = "这是模拟的药食同源定义。"
     url = "https://www.nhc.gov.cn/example"
@@ -36,7 +52,7 @@ async def run(folder):
     assert not web.topic_for("药食同源，我的电话是13800000000", None, None)
 
     def respond(request):
-        assert request.url == web.BASE + "/chat/completions"
+        assert request.url == LLM_BASE_URL + LLM_CHAT_COMPLETIONS
         body = json.loads(request.content)
         assert body["tools"] == [{"type": "deepseek_web_search"}]
         assert "13800000000" not in str(body)
@@ -77,7 +93,15 @@ async def run(folder):
             assert (await ask("什么是中药饮片", "auto")).reason == "WEB_UNVERIFIED"
         from app.services.kg.service import get_service
         from app.services.rag.search.coordinator import RetrievalCoordinator
-        service.coordinator = RetrievalCoordinator(get_service(), None)
+        # Simulate a missing card independently of the installed KG snapshot.
+        kg = get_service()
+        async def missing_card(herb_id):
+            card = await kg.get_card(herb_id)
+            return None if card and card["name"] == "黄芪" else card
+        service.coordinator = RetrievalCoordinator(SimpleNamespace(
+            _repo=kg._repo, resolve_herb=kg.resolve_herb, get_card=missing_card,
+            get_formulas=kg.get_formulas,
+        ), None)
         sample = "黄芪的功效为模拟测试字段。"
         with (patch.dict(message, {"content": sample}), patch.dict(ref, {"end_index": len(sample)}),
               patch.dict(os.environ, SN_WEB_DAILY_LIMIT="6")):
@@ -102,6 +126,33 @@ async def run(folder):
                 assert (await ask("人参的功效", "auto")).route == "KG"
                 search.assert_not_awaited()
         with patch.dict(os.environ, SN_WEB_DAILY_LIMIT="0"):
+            for q, label in [
+                ("黄芪的归经", "归经"),
+                ("黄芪的药用部位", "药用部位"),
+                ("黄芪的主治", "主治"),
+                ("黄芪的炮制", "炮制"),
+                ("黄芪的别名", "别名"),
+                ("黄芪的主要成分", "成分"),
+                ("含黄芪的方剂有哪些", "方剂"),
+            ]:
+                summary = f"黄芪的{label}模拟资料。" if label != "方剂" else "模拟方剂包含黄芪。"
+                with patch.dict(message, content=summary), patch.dict(ref, end_index=len(summary)):
+                    result = await ask(q, "auto")
+                    assert result.route == "WEB" and summary in result.answer, (q, result)
+                    assert label in calls[-1]["messages"][0]["content"]
+            with patch.object(web, "search", AsyncMock()) as search:
+                await ask("不要联网，黄芪的功效和归经", "auto")
+                search.assert_not_awaited()
+            async def partial_card(herb_id):
+                return dict(await kg.get_card(herb_id), meridian=[])
+            summary = "人参的归经模拟资料。"
+            with (patch.object(service.coordinator.kg, "get_card", partial_card),
+                  patch.dict(message, content=summary), patch.dict(ref, end_index=len(summary))):
+                mixed = await ask("人参的功效和归经", "auto")
+                assert mixed.route == "HYBRID" and summary in mixed.answer, mixed
+                assert {"KG", "WEB"} == {c.source_type for c in mixed.citations}
+                prompt = calls[-1]["messages"][0]["content"]
+                assert "归经" in prompt and "功效" not in prompt
             for q, summary in [
                 ("《本草纲目》中黄芪的禁忌", "《本草纲目》中黄芪禁忌的模拟文献概述。"),
                 ("黄芪的采收", "黄芪的采收模拟资料。"),

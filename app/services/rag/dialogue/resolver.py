@@ -29,6 +29,21 @@ def _with_tail(names, tail):
     return joined(names) + tail
 
 
+def _recent_two(groups, stored, entry):
+    """“两味”无现成对比组时，凑最近两味：历史单味组（旧在前）＋当前 stored/entry。"""
+    names = []
+    for g in groups:
+        for n in g.names:
+            if n not in names:
+                names.append(n)
+        if len(names) >= 2:
+            break
+    current = (stored.name if stored and stored.name else "") or (entry or "").strip()
+    if current and current not in names:
+        names.append(current)
+    return names[:2] if len(names) >= 2 else names
+
+
 _META_RECALL = re.compile(
     r"(?:我|咱们)?(?:刚才|上次|前面|之前|刚刚|上一轮|上一次|刚才的)?(?:我)?"
     r"问(?:了|的是|的|过|在)?(?:是)?"
@@ -135,9 +150,8 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
                 # “上上一味”越过最近两组，取第三组（与旧 depth 语义一致）。
                 names = groups[2].names if len(groups) > 2 else []
             elif wanted_multi:
-                names = next(
-                    (g.names for g in groups if len(g.names) > 1), groups[0].names
-                )
+                multi = next((g.names for g in groups if len(g.names) > 1), None)
+                names = multi if multi else _recent_two(groups, turn.stored, entry)
             elif quant:
                 if marker in {"上", "前"} and len(groups) == 1 and len(groups[0].names) == 1:
                     names = []  # No distinct previous herb. Check photo context below.
@@ -208,15 +222,17 @@ def resolve_reference(turn, question, coordinator, pending, entry=None):
     # “介绍一下它”, “看看他”, “古籍怎么记载它”): bind the first pronoun
     # to the stored herb (e.g. the photo-recognised one) instead of letting
     # the turn fall through to the general-chat path. Singular and plural
-    # forms are treated alike for a single stored herb.
-    if (
-        not group
-        and turn.stored
-        and turn.stored.name
-        and turn.stored.name not in text
-        and first_mention(question, build_index(coordinator)) is None
-    ):
-        replaced, count = re.subn(_PRONOUN, turn.stored.name, text, count=1)
-        if count:
-            return replaced
+    # forms are treated alike for a single stored herb. When the stored
+    # handle is gone (context_id lost/expired), fall back to the recognised
+    # entry name, mirroring the history-reference branch above.
+    if not group and first_mention(question, build_index(coordinator)) is None:
+        pronoun_target = None
+        if turn.stored and turn.stored.name and turn.stored.name not in text:
+            pronoun_target = turn.stored.name
+        elif entry and entry.strip() and entry.strip() not in text:
+            pronoun_target = entry.strip()
+        if pronoun_target:
+            replaced, count = re.subn(_PRONOUN, pronoun_target, text, count=1)
+            if count:
+                return replaced
     return question

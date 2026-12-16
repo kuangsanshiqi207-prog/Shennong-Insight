@@ -7,6 +7,9 @@ from .conversation import unresolved_subject
 from .entities import _hits, build_index, named_scope
 from .fields import requested_fields
 
+PAIR_FIELDS = ("功效", "主治", "性味", "归经", "药用部位", "基原")
+PAIR_QUERY = "的" + "、".join(PAIR_FIELDS)
+
 
 def separate_subjects(question, coordinator):
     """Match explicit clauses such as 人参的功效和甘草的别名."""
@@ -86,5 +89,5 @@ def comparison(question, coordinator):
     if len(scopes) < 2:
         return None
     if not requested_fields(tail) and not re.search("别名|又叫|古籍|方剂|药方", tail):
-        tail = "的性味、归经和功效"
+        tail = PAIR_QUERY if len(scopes) == 2 else "的性味、归经和功效"
     return list(scopes.values()), tail
