@@ -732,7 +732,7 @@ function renderCard(card, results) {
       ${card.storage ? `<div class="field"><span class="k">贮藏</span><span class="v">${esc(card.storage)}</span></div>` : ""}
       ${card.harvest ? `<div class="field"><span class="k">采收</span><span class="v">${esc(card.harvest)}</span></div>` : ""}
       ${card.identification ? `<div class="field" style="margin-top:8px;"><span class="k">鉴别 / 性状</span></div><p class="muted" style="font-size:13px;line-height:1.7;margin:4px 0;">${esc(card.identification)}</p>` : ""}
-      ${card.source ? `<div class="field"><span class="k">来源</span><span class="v">${esc(card.source)}</span></div>` : ""}
+      ${card.source ? `<div class="field"><span class="k">来源</span><span class="v">${esc(cleanSourceText(card.source))}</span></div>` : ""}
     </div>`;
 }
 
@@ -937,6 +937,16 @@ function identityLabel(role) {
   if (r === "vip" || r === "会员") return "VIP";
   return "普通用户";
 }
+function cleanSourceText(text) {
+  if (text == null) return "";
+  let s = String(text);
+  s = s.replace(/[（(][^（）()]*(?:OCR|纠错|替换表)[^（）()]*[）)]/gi, "");
+  s = s.replace(/[，,；;]\s*[^，。；;]*?(?:纠错|替换表|OCR)[^，。；;]*$/g, "");
+  s = s.replace(/\s*OCR\s*文本/gi, "");
+  s = s.replace(/已按(?:替换表|纠错表)(?:纠错|替换)/g, "");
+  s = s.replace(/[（(]\s*[）)]/g, "");
+  return s.replace(/\s{2,}/g, " ").trim();
+}
 function renderMe() {
   const area = document.getElementById("meArea");
   const u = user();
@@ -1114,7 +1124,7 @@ function renderHerbDetail(h) {
     ${(h.contraindications || []).length ? `<div class="detail-section"><h3>禁忌</h3>${chipList(h.contraindications)}</div>` : ""}
     <div class="detail-section"><h3>加工与贮存</h3>${fieldRow("炮制", h.processing)}${fieldRow("贮藏", h.storage)}${fieldRow("采收", h.harvest)}</div>
     ${h.identification ? `<div class="detail-section"><h3>鉴别</h3><p style="font-size:13px;line-height:1.8;">${esc(h.identification)}</p></div>` : ""}
-    <div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999;">${esc(h.source || "—")}</p></div>
+    <div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999;">${esc(cleanSourceText(h.source) || "—")}</p></div>
   `;
 }
 document.getElementById("libSearch").addEventListener("input", e => { herbState.q = e.target.value.trim(); herbState.page = 0; loadHerbs(); });
@@ -1154,11 +1164,11 @@ async function openFormula(formulaId) {
     openDetail(f.name);
     detailBody.innerHTML = `
       <div class="detail-title">${esc(f.name)}</div>
-      <div class="detail-latin">出处：${esc(f.source || "—")}</div>
+      <div class="detail-latin">出处：${esc(cleanSourceText(f.source) || "—")}</div>
       <div class="detail-section"><h3>组成（${f.herb_count} 味）</h3>${chipList((f.herb_list || []).map(x => x.name))}</div>
       <div class="detail-section"><h3>功能与主治</h3><p style="font-size:14px;line-height:1.8;">${esc(f.indications || "暂无")}</p></div>
       ${f.contraindications ? `<div class="detail-section"><h3>注意</h3><p style="color:var(--red);font-size:14px;">${esc(f.contraindications)}</p></div>` : ""}
-      <div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999;">${esc(f.source || "—")}</p></div>
+      <div class="detail-section"><h3>数据来源</h3><p style="font-size:12px;color:#999;">${esc(cleanSourceText(f.source) || "—")}</p></div>
     `;
   } catch (e) { toast("加载方剂失败：" + e.message); }
 }

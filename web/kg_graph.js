@@ -1165,7 +1165,7 @@
         body.innerHTML =
           '<div class="kg-float-head"><span class="kg-float-name">' + esc(f.name) + "</span>" +
           '<span class="kg-float-type">' + esc(label) + "</span></div>" +
-          '<div class="kg-float-sub">' + esc(f.source || "") + "</div>" +
+          '<div class="kg-float-sub">' + esc(cleanSourceText(f.source || "")) + "</div>" +
           '<div class="kg-float-rows">' + rows.join("") + "</div>" +
           '<button type="button" class="kg-float-more" data-open="formula">查看完整知识卡片</button>';
       }).catch(function () { /* 保留占位 */ });

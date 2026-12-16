@@ -69,6 +69,18 @@ function clearAuth() {
   switchHistory();
 }
 
+/* 清理来源文本中的 OCR/纠错说明，例如「（OCR 文本，已按替换表纠错）」 */
+function cleanSourceText(text) {
+  if (text == null) return "";
+  let s = String(text);
+  s = s.replace(/[（(][^（）()]*(?:OCR|纠错|替换表)[^（）()]*[）)]/gi, "");
+  s = s.replace(/[，,；;]\s*[^，。；;]*?(?:纠错|替换表|OCR)[^，。；;]*$/g, "");
+  s = s.replace(/\s*OCR\s*文本/gi, "");
+  s = s.replace(/已按(?:替换表|纠错表)(?:纠错|替换)/g, "");
+  s = s.replace(/[（(]\s*[）)]/g, "");
+  return s.replace(/\s{2,}/g, " ").trim();
+}
+
 function escapeHtml(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -507,7 +519,7 @@ function renderHerbDetail(h, root) {
 
     <div class="detail-section">
       <h3>数据来源</h3>
-      <p style="font-size:12px;color:#999">${escapeHtml(h.source || "")}</p>
+      <p style="font-size:12px;color:#999">${escapeHtml(cleanSourceText(h.source))}</p>
     </div>
   `;
   bindPlantParts(el);
@@ -589,7 +601,7 @@ function loadConfusableSection(h, root) {
 function formulaDetailHtml(f) {
   return `
       <div class="detail-title">${escapeHtml(f.name)}</div>
-      <div class="detail-latin">出处：${escapeHtml(f.source || "—")}</div>
+      <div class="detail-latin">出处：${escapeHtml(cleanSourceText(f.source) || "—")}</div>
 
       <div class="detail-section">
         <h3>组成（${f.herb_count} 味）</h3>
@@ -609,7 +621,7 @@ function formulaDetailHtml(f) {
 
       <div class="detail-section">
         <h3>数据来源</h3>
-        <p style="font-size:12px;color:#999">${escapeHtml(f.source || "")}</p>
+        <p style="font-size:12px;color:#999">${escapeHtml(cleanSourceText(f.source))}</p>
       </div>
     `;
 }

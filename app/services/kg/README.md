@@ -65,7 +65,7 @@ check_taboo(["桑叶", "人参"])            → []
 | part 部位 | 40 | INCOMPATIBLE_WITH | 127 |
 | season 产季 | 5 | SAME_ORIGIN / CONFUSABLE_WITH | 27 / 5 |
 
-数据来源：《中国药典》2020 年版·一部（OCR 提取 + 55 条纠错表）。
+数据来源：《中国药典》2020 年版·一部。
 
 ## 接入 FastAPI（需另改 main.py，本次未动）
 

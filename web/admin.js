@@ -124,7 +124,7 @@ function canManage() {
         <td><span class="pred">${escapeHtml(t.predicate)}</span></td>
         <td><span class="node-ref" data-node="${escapeHtml(t.object)}">${escapeHtml(t.object_name || t.object)}</span>
             <div class="mono sub">${escapeHtml(t.object)}</div></td>
-        <td class="muted small">${escapeHtml(t.source || "—")}</td>
+        <td class="muted small">${escapeHtml(cleanSourceText(t.source) || "—")}</td>
         <td class="ops">
           <button class="link-btn" data-edit="${t.id}">编辑</button>
           <button class="link-btn danger" data-del="${t.id}">删除</button>
