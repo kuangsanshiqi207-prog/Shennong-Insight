@@ -103,6 +103,7 @@
   .msg{max-width:82%; padding:10px 13px; border-radius:12px; font-size:14px; white-space:pre-wrap; word-break:break-word;}
   .msg.user{align-self:flex-end; background:#e7ece0; color:#24331f; border:1px solid #d5ddcd; border-bottom-right-radius:4px;}
   .msg.bot{align-self:flex-start; background:var(--paper-2); border:1px solid var(--line); border-bottom-left-radius:4px;}
+  .msg.recog{max-width:100%; width:100%; align-self:stretch; background:transparent; border:none; padding:0; white-space:normal;}
   .cite{margin-top:8px; font-size:12px; color:var(--ink-soft); border-left:3px solid var(--brand); padding-left:8px;}
   .cite b{color:var(--text);}
   .refused{background:#fbf2ee; color:var(--seal); border-color:#efd6cc;}
@@ -331,7 +332,6 @@
     <section id="screen-recognize" class="screen active">
       <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
       <input type="file" id="galleryInput" accept="image/*" multiple hidden>
-      <div id="recognizeResult"></div>
 
       <div class="ctx" id="qaCtx">
         <span style="display:flex;align-items:center;gap:6px;min-width:0;"><img id="qaThumb" alt="识别图片" style="width:28px;height:28px;object-fit:cover;border-radius:6px;display:none;"><span><span id="qaCtxLabel">识别上下文</span>：<b id="qaHerb">未选择</b></span></span>
@@ -670,8 +670,8 @@ async function recognize(followupText) {
   try {
     const data = await call("/recognize", { method: "POST", form: fd });
     status.style.display = "none";
-    renderRecognize(data);
     if (urls.length) addMsg("", "user", { images: urls });
+    renderRecognize(data);
     state.files = [];
     renderPreviews();
     if (followupText) askQuestion(followupText);
@@ -741,17 +741,55 @@ function renderFollowups() {
   return `<div class="followups"><span class="lbl">接着问：</span>${qs.map(q => `<button type="button" class="fq" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`;
 }
 
-function renderRecognize(d, reselect) {
-  const box = document.getElementById("recognizeResult");
+// 识别结果作为对话中的机器人消息渲染；候选点选/追问通过事件委托处理（只作用于最新一轮识别）
+let recogData = null;
+let recogLive = null; // 当前可交互的那条识别消息（state.chat 中的对象引用）
 
+function pushRecogMessage(html) {
+  const msg = { who: "bot", html };
+  state.chat.push(msg);
+  recogLive = msg;
+  renderChat();
+}
+
+function updateRecogMessage(html) {
+  if (recogLive) recogLive.html = html;
+  renderChat();
+}
+
+function attachRecogHandlers(box) {
+  if (!recogData) return;
+  const live = box.querySelector(".msg.recog-live");
+  if (!live) return;
+  const { d, results, top, llm } = recogData;
+  live.querySelectorAll(".cand.clickable").forEach(el => {
+    el.addEventListener("click", () => {
+      const cand = results.find(r => recogName(r) === el.dataset.name);
+      if (!cand) return;
+      applyRecog(cand, cand === top ? (d.context_id || null) : null, llm);
+      renderRecognize(d, true);
+    });
+  });
+  const follow = live.querySelector(".follow-btn");
+  if (follow) follow.addEventListener("click", () => document.getElementById("qaInput").focus());
+  live.querySelectorAll(".fq").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.getElementById("qaInput").value = btn.dataset.q;
+      askQuestion();
+    });
+  });
+}
+
+function renderRecognize(d, reselect) {
   if (d.refused) {
     clearRecog();
+    recogData = null;
     const reasonText = {
       LOW_CONFIDENCE: "置信度不足，无法可靠判断药材种类，请重新拍摄清晰照片或补充叶、茎、花、果等部位",
       NOT_IN_VOCAB: "识别出的植物不在已收录的药典药材范围内，无法给出确定结论",
       NOT_A_HERB: "图中可能不是药材，无法识别",
     }[d.reason] || "无法可靠识别，请换一张清晰的药材照片";
-    box.innerHTML = `<div class="notice">未能识别：${esc(reasonText)}</div>`;
+    pushRecogMessage(`<div class="notice">未能识别：${esc(reasonText)}</div>`);
     return;
   }
 
@@ -772,6 +810,8 @@ function renderRecognize(d, reselect) {
   // clearRecog 会清掉缩略图；识别场景下照片仍有效，恢复后再同步上下文条
   if (!state.thumbUrl && state.files[0]) state.thumbUrl = URL.createObjectURL(state.files[0]);
   updateQaCtx();
+
+  recogData = { d, results, top, llm, awaiting };
 
   const selName = state.lastHerb;
   const sel = results.find(r => recogName(r) === selName) || (!awaiting ? top : null);
@@ -796,7 +836,7 @@ function renderRecognize(d, reselect) {
       <p class="muted" style="margin:0;">该候选不是首选识别结果，暂无对应图谱卡片。可到问答页追问它的性味、主治、禁忌等。</p>
     </div>` : "");
 
-  box.innerHTML = `
+  const html = `
     ${llm ? `<div class="llm-note">本次由大模型兜底识别，无确定性置信度，结果仅供参考。</div>` : ""}
     ${awaiting && !sel ? `<div class="recog-warn">识别不够确定：请点选更相符的候选，或补充叶形、茎、花色、气味等特征再问。</div>` : ""}
     ${sel ? `<div class="top1"><div class="big">${esc(recogName(sel))}</div>
@@ -804,27 +844,10 @@ function renderRecognize(d, reselect) {
     ${results.length ? `<div class="card"><h3 style="margin:0 0 6px;">候选列表${awaiting && !sel ? "（请点选一个）" : ""}</h3>${cands}</div>` : ""}
     ${cardBlock}
     ${sel ? renderFollowups() : ""}
-    ${sel ? `<button class="btn ghost" style="margin-top:12px;" id="btnFollow">去追问这味药 →</button>` : ""}
+    ${sel ? `<button class="btn ghost follow-btn" style="margin-top:12px;">去追问这味药 →</button>` : ""}
   `;
-
-  box.querySelectorAll(".cand.clickable").forEach(el => {
-    el.addEventListener("click", () => {
-      const cand = results.find(r => recogName(r) === el.dataset.name);
-      if (!cand) return;
-      applyRecog(cand, cand === top ? (d.context_id || null) : null, llm);
-      renderRecognize(d, true);
-    });
-  });
-
-  const follow = document.getElementById("btnFollow");
-  if (follow) follow.addEventListener("click", () => document.getElementById("qaInput").focus());
-
-  box.querySelectorAll(".fq").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.getElementById("qaInput").value = btn.dataset.q;
-      askQuestion();
-    });
-  });
+  if (reselect) updateRecogMessage(html);
+  else pushRecogMessage(html);
 }
 
 /* ================= 问答 ================= */
@@ -853,17 +876,23 @@ function renderChat() {
     return;
   }
   box.innerHTML = state.chat.map(m => {
-    const cls = m.refused ? " refused" : "";
+    const isHtml = m.html != null;
+    const live = m === recogLive ? " recog-live" : "";
+    const cls = (m.refused ? " refused" : "") + (isHtml ? " recog" : "") + live;
     const cite = m.citeHtml || "";
     const imgs = (m.images || []).map(u => `<img src="${esc(u)}" class="msg-img">`).join("");
-    return `<div class="msg ${m.who}${cls}">${imgs}${esc(m.text)}${cite}</div>`;
+    const body = isHtml ? m.html : (imgs + esc(m.text) + cite);
+    return `<div class="msg ${m.who}${cls}">${body}</div>`;
   }).join("");
   box.scrollTop = box.scrollHeight;
+  attachRecogHandlers(box);
 }
 
 document.getElementById("btnNewChat")?.addEventListener("click", () => {
   if (document.getElementById("qaSend").disabled) return;
   state.chat = [];
+  recogData = null;
+  recogLive = null;
   state.files = [];
   renderPreviews();
   clearRecog();
