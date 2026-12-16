@@ -686,6 +686,82 @@ photoPicker.onchange = () => {
   addPhotoFiles(picked);
 };
 
+/* 摄像头拍照：桌面端用 getUserMedia 唤醒摄像头，拍完自动加入待识别图片 */
+const cameraBtn = document.getElementById("qaCamera");
+const cameraModal = document.getElementById("cameraModal");
+const cameraVideo = document.getElementById("cameraVideo");
+const cameraCanvas = document.getElementById("cameraCanvas");
+const cameraError = document.getElementById("cameraError");
+const cameraShoot = document.getElementById("cameraShoot");
+const cameraClose = document.getElementById("cameraClose");
+const cameraCancel = document.getElementById("cameraCancel");
+const cameraMask = cameraModal.querySelector(".modal-mask");
+let cameraStream = null;
+
+function showCameraError(msg) {
+  cameraError.textContent = msg;
+  cameraError.classList.remove("hidden");
+}
+
+function stopCameraStream() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(t => t.stop());
+    cameraStream = null;
+  }
+  cameraVideo.srcObject = null;
+}
+
+function closeCamera() {
+  stopCameraStream();
+  cameraModal.classList.add("hidden");
+}
+
+async function openCamera() {
+  cameraModal.classList.remove("hidden");
+  cameraError.classList.add("hidden");
+  cameraError.textContent = "";
+  cameraShoot.disabled = true;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("当前浏览器不支持摄像头");
+    }
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false,
+    });
+    cameraVideo.srcObject = cameraStream;
+    await cameraVideo.play().catch(() => {});
+    cameraShoot.disabled = false;
+  } catch (err) {
+    stopCameraStream();
+    showCameraError(
+      err && err.name === "NotAllowedError"
+        ? "未获得摄像头权限，请在浏览器地址栏允许访问摄像头后重试。"
+        : "无法打开摄像头：" + (err.message || err.name)
+    );
+  }
+}
+
+cameraBtn.onclick = openCamera;
+
+cameraShoot.onclick = () => {
+  if (!cameraStream || !cameraVideo.videoWidth) return;
+  const w = cameraVideo.videoWidth;
+  const h = cameraVideo.videoHeight;
+  cameraCanvas.width = w;
+  cameraCanvas.height = h;
+  cameraCanvas.getContext("2d").drawImage(cameraVideo, 0, 0, w, h);
+  cameraCanvas.toBlob(blob => {
+    if (!blob) { showCameraError("拍照失败，请重试。"); return; }
+    addPhotoFiles([new File([blob], "camera-" + Date.now() + ".jpg", { type: "image/jpeg" })]);
+    closeCamera();
+  }, "image/jpeg", 0.92);
+};
+
+cameraClose.onclick = closeCamera;
+cameraCancel.onclick = closeCamera;
+cameraMask.onclick = closeCamera;
+
 /* 拖拽图片到输入框即可上传（与文件上传共用同一套校验） */
 const qaComposer = document.getElementById("qaComposer");
 if (qaComposer) {
@@ -704,6 +780,7 @@ function renderPhotos(warning = "") {
   const files = photoDrafts.get(t) || [];
   const busy = pending.has(active);
   attach.disabled = busy || files.length >= 4;
+  cameraBtn.disabled = busy || files.length >= 4;
   document.getElementById("qaRecogClear").disabled = busy;
   document.getElementById("qaAttachments").hidden = !files.length && !warning;
   previews.querySelectorAll("img").forEach(img => URL.revokeObjectURL(img.src));

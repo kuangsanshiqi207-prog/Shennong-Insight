@@ -390,13 +390,6 @@ body {
 .qa-msg.user { background: var(--brand); color: #fff; margin-left: auto; }
 .qa-msg .cite { display: block; font-size: 12px; color: #999; margin-top: 6px; }
 
-.qa-input-row { display: flex; gap: 10px; }
-#qaAttach {
-  flex: none; width: 44px; display: grid; place-items: center; cursor: pointer;
-  border: 1px solid #d7dbd5; border-radius: 12px; background: #f7f9f6; color: #35412f;
-}
-#qaAttach:hover { color: var(--brand); border-color: currentColor; }
-#qaAttach:disabled { cursor: wait; opacity: .55; }
 #qaAttachments { padding: 8px 0; color: #373c34; }
 #qaPreviews { display: flex; gap: 10px; flex-wrap: wrap; }
 #qaPreviews button { position: relative; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -423,16 +416,6 @@ body {
 }
 .qa-recog-msg .qa-recog-cand:hover { border-color: var(--brand); background: var(--brand-light); color: #33432b; }
 .qa-recog-msg .qa-recog-cand.sel { background: var(--brand); color: #fff; border-color: var(--brand); }
-.qa-input-row input {
-  flex: 1;
-  padding: 12px 18px;
-  border: 1px solid #e5e5e5;
-  border-radius: 999px;
-  outline: none;
-  font-size: 14px;
-}
-.qa-input-row input:focus { border-color: var(--brand); }
-.qa-input-row .btn-primary { margin-top: 0; padding: 12px 32px; }
 
 /* ---------- 弹层 ---------- */
 .modal { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; }
@@ -1936,7 +1919,7 @@ body {
   margin-top: 6px;
   flex-wrap: wrap;
 }
-#qaAttach.qa-attach-btn {
+.qa-attach-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1950,8 +1933,24 @@ body {
   cursor: pointer;
   transition: border-color .18s ease, color .18s ease, background .18s ease;
 }
-#qaAttach.qa-attach-btn:hover { border-color: #4c6340; color: #4c6340; }
-#qaAttach.qa-attach-btn:disabled { opacity: .5; cursor: wait; }
+.qa-attach-btn:hover { border-color: #4c6340; color: #4c6340; }
+.qa-attach-btn:disabled { opacity: .5; cursor: wait; }
+
+/* ========== 摄像头拍照弹层 ========== */
+.camera-body { max-width: 520px; width: min(520px, 94vw); }
+.camera-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #1b1e19;
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 16px 0;
+}
+.camera-stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.camera-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
+.camera-actions .btn-primary,
+.camera-actions .btn-ghost { margin-top: 0; padding: 9px 22px; }
 .qa-composer-actions .qa-web-mode { margin: 0 0 0 auto; font-size: 12px; color: #4d504c; gap: 4px; }
 .qa-composer-actions .qa-web-mode select {
   font-size: 12px;
@@ -1991,12 +1990,12 @@ body {
   box-shadow: 0 3px 10px rgba(60, 75, 45, .25);
 }
 .qa-composer-actions .qa-send-btn:hover:not(:disabled) { background: #3d4b37; }
-#qaAttach.qa-attach-btn {
+.qa-attach-btn {
   border-color: #dde5d5;
   background: #f8faf5;
   color: #47583d;
 }
-#qaAttach.qa-attach-btn:hover { border-color: #7f916e; color: #3d4b37; }
+.qa-attach-btn:hover { border-color: #7f916e; color: #3d4b37; }
 
 /* ========== 拍照识药 · 问答：空态只显示搜索框 + 历史会话折叠 ========== */
 .chat-empty-hero { display: none; }

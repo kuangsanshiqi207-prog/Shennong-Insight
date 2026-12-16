@@ -132,6 +132,13 @@
                 </svg>
                 <span>上传图片</span>
               </button>
+              <button type="button" id="qaCamera" class="qa-attach-btn" aria-label="打开摄像头拍照" title="打开摄像头拍摄药材照片">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M4 7h2l2-3h8l2 3h2a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/>
+                  <circle cx="12" cy="13" r="3.5"/>
+                </svg>
+                <span>拍照</span>
+              </button>
 
               <button id="qaSend" class="btn-primary qa-send-btn">发送</button>
             </div>
@@ -480,6 +487,25 @@
   <div class="modal-body">
     <button id="modalClose" class="modal-close">×</button>
     <div id="modalContent"></div>
+  </div>
+</div>
+
+<!-- ========== 摄像头拍照弹层 ========== -->
+<div id="cameraModal" class="modal hidden">
+  <div class="modal-mask"></div>
+  <div class="modal-body camera-body">
+    <button id="cameraClose" class="modal-close">×</button>
+    <div class="detail-title">拍照识药</div>
+    <p class="muted" style="margin:4px 0 0;font-size:13px;">对准药材拍摄，点击「拍照」后自动加入待识别图片。</p>
+    <div class="camera-stage">
+      <video id="cameraVideo" autoplay playsinline muted></video>
+      <canvas id="cameraCanvas" hidden></canvas>
+    </div>
+    <div id="cameraError" class="auth-error hidden"></div>
+    <div class="camera-actions">
+      <button type="button" id="cameraShoot" class="btn-primary">拍照</button>
+      <button type="button" id="cameraCancel" class="btn-ghost">取消</button>
+    </div>
   </div>
 </div>
 
