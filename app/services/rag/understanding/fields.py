@@ -46,6 +46,32 @@ FIELDS = {
 }
 
 
+# A general introduction is a multi-field request, even without field words.
+OVERVIEW_GROUPS = (
+    ("药材来源", ("origin", "part")),
+    ("性味与归经", ("nature", "meridian")),
+    ("传统功效与主治", ("effects", "indications")),
+    ("使用注意", ("contraindications",)),
+)
+OVERVIEW_FIELDS = tuple(key for _, keys in OVERVIEW_GROUPS for key in keys)
+
+
+def herb_overview(question, name):
+    if not name:
+        return False
+    text = re.sub(r"[\s，,。！!？?]", "", question)
+    return bool(re.fullmatch(
+        r"(?:请问|请|帮我|我想了解|我想知道|给我|能否|能不能|详细|全面|综合|简单|科普|"
+        r"介绍|说说|讲讲|一下|什么是|什么叫做?|中药材?|药材)*"
+        + re.escape(name)
+        + r"(?:这味|这种|这是什么|这个|是一种|是什么|是个什么|是啥|样的|什么|中药材?|药材|药物|药|"
+          r"的|基本|详细|全面|综合|介绍|简介|概述|资料|信息|呢|吗)*",
+        text,
+    )) and any(word in text.replace(name, "", 1) for word in (
+        "什么", "是啥", "介绍", "了解", "简介", "概述", "科普", "资料", "信息", "说说", "讲讲"
+    ))
+
+
 def requested_fields(question):
     keys = [key for key, (_, pattern) in FIELDS.items() if re.search(pattern, question)]
     if POPULATION.search(question) and "contraindications" not in keys:
