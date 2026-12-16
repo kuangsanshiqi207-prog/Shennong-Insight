@@ -158,7 +158,7 @@ def warning_parts(topic, parts):
 def herb_topic(request, coordinator, *, only=None, books=None):
     """Build a public topic from the plan. Do not forward free text or previous turns."""
     from ..understanding.entities import build_index
-    from ..understanding.fields import ALIAS, FIELDS
+    from ..understanding.fields import ALIAS, FIELDS, OVERVIEW_FIELDS, herb_overview
 
     question, name = request.question, request.scope.name
     if (
@@ -208,13 +208,8 @@ def herb_topic(request, coordinator, *, only=None, books=None):
         labels.extend(public_fields(question))
     if not labels and historical:
         labels = ["记载"]
-    if not labels and re.fullmatch(
-        r"(?:请问|请|介绍一下|介绍|什么是)*"
-        + name
-        + r"(?:是什么|是什么药|简介|介绍)?[？?。]*",
-        question,
-    ):
-        labels = ["基原", "性味", "归经"]
+    if not labels and only is None and (name == question.strip() or herb_overview(question, name)):
+        labels = [FIELDS[key][0] for key in OVERVIEW_FIELDS]
     if not labels:
         return None
     source = "、".join(f"《{t}》" for t in titles) or (

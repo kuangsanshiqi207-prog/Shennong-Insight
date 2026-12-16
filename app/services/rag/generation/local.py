@@ -22,6 +22,7 @@ from ..search.web_search import herb_topic
 from ..understanding.fields import ALIAS, FIELDS
 from ..understanding.traits import observations, target_parts
 from ..validation.citation import sufficient
+from .formatter import format_overview
 from .generator import generate
 from .responses import _degraded_result, answer_pair, refusal
 
@@ -101,7 +102,7 @@ async def answer_local(service, request, extract_only, batch, aspect, online):
             requested & {"effects", "indications"}
             and requested & {"contraindications", "toxicity"}
         )
-        if combined:
+        if combined and not request.overview:
             wanted += [FIELDS["indications"], FIELDS["toxicity"]]
         records = filter_records(records, wanted)
     missing = missing_books(records, decision)
@@ -190,9 +191,11 @@ async def answer_local(service, request, extract_only, batch, aspect, online):
             if ref not in citations:
                 citations.append(ref)
             answer += f"\n\n{caution['text']}[{citations.index(ref) + 1}]"
-        elif not caution:
+        elif not caution and not request.overview:
             answer += "\n\n本次未查到可核实的用药注意事项，不能据此判断用药安全。"
             degraded_reasons.append("missing_cautions")
+    if request.overview and any("local_excerpts" in reason for reason in degraded_reasons):
+        answer, citations = format_overview(scope.name, citations) or (answer, citations)
     notice = channel_notice(
         decision, records, missing, data.get("failures", {}), degraded_reasons
     )

@@ -23,6 +23,7 @@ from .search.coverage import (
     mark_partial,
     evidence_gaps,
     remaining_web_fields,
+    review_open_answer,
 )
 from .search.planner import prepare
 from .search.router import CLASSIC_SOURCE
@@ -108,6 +109,7 @@ class GroundedRagService(RagService):
                 pool.records.extend(batch.records)
             elif (
                 not extract_only
+                and not request.overview
                 and self.mode == "course-llm"
                 and result["route"] == "HYBRID"
                 and any(row["source_type"] == "WEB" for row in batch.records)
@@ -190,7 +192,18 @@ class GroundedRagService(RagService):
         gaps, uncovered = evidence_gaps(request, citations)
         missing = missing_books(citations, decision)
         step("coverage", gaps=len(gaps), books=len(missing))
-        if result.get("refused") or (online and uncovered):
+        if online and not extract_only and not uncovered and not result.get("refused"):
+            verdict = await review_open_answer(request, result, self.llm, deadline)
+            if verdict is not None:
+                step("relevance", accepted=verdict)
+                uncovered = not verdict
+        if uncovered and not result.get("refused"):
+            # Never reuse off-topic evidence as a fallback after a failed web search.
+            step("irrelevant_evidence", discarded=len(citations))
+            batch.records.clear()
+            result = refusal(decision.route, "EVIDENCE_NOT_FOUND")
+            citations = []
+        if result.get("refused"):
             if not online or (result.get("refused") and result["reason"] not in {
                 "EVIDENCE_NOT_FOUND",
                 "TABOO_RULES_UNAVAILABLE",
@@ -235,7 +248,7 @@ class GroundedRagService(RagService):
                 )
             return remote
 
-        if not (gaps or missing) or (uncovered and not online):
+        if not (gaps or missing):
             return result
         if not online:
             return mark_partial(result, gaps)

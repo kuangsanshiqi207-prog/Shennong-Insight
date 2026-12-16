@@ -60,13 +60,15 @@ class Turn:
         accepted = self.scope if not result.get("refused") else None
         subjects = result.pop("_subjects", {})
         tail = result.pop("_comparison_tail", "")
+        formula_list = result.pop("_formula_list", False)
+        classic_refs = result.pop("_classic_refs", None)
         if self.contexts is None:
             return result
         if route == "TEXT_ID" and self.stored and self.stored.name:
             self.context_id = None
             self.memory, self.revision = SessionState(), 0
         if not self.context_id and (
-            self.scope or group or self.pending or route == "TEXT_ID"
+            self.scope or group or formula_list or classic_refs or self.pending or route == "TEXT_ID"
         ):
             self.context_id = await self.contexts.create(accepted or Scope(""))
         result["context_id"] = self.context_id
@@ -74,6 +76,10 @@ class Turn:
             return result
 
         saved = dict(result)
+        if classic_refs:
+            saved["_classic_refs"] = classic_refs
+        if formula_list:
+            saved["_formula_list"] = True
         if self.scope:
             subjects[self.scope.name] = self.scope.herb_id
         if subjects:
@@ -90,7 +96,7 @@ class Turn:
             saved["_followup_labels"] = self.labels
         save_pending(saved, self.pending)
         # A comparison supersedes the old single subject, even after a later chat.
-        target = Scope("") if group else accepted
+        target = Scope("") if group or formula_list else accepted
         if (
             target
             and self.stored

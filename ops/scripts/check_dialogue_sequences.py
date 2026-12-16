@@ -20,12 +20,16 @@ from app.services.rag.service import GroundedRagService
 
 async def run_sequence(qa, label, turns):
     """turns: [(question, expect_dict)]；expect 支持 route/entry/contains/not_contains/refused。"""
-    cid = None
+    cid = entry = None
     for i, (question, expect) in enumerate(turns, 1):
-        result = await qa.ask(context_id=cid, question=question)
+        result = await qa.ask(context_id=cid, question=question, entry=entry if expect.get("web") else None)
+        entry = result.get("entry") or entry
         cid = result.get("context_id") or cid
         answer = result.get("answer") or ""
         problems = []
+        if "subjects" in expect:
+            assert result.get("is_comparison") and result["matches"] == expect["subjects"], result
+            assert len({ref["doc_id"] for ref in result["citations"]}) >= len(expect["subjects"]), result
         if "route" in expect and result.get("route") != expect["route"]:
             problems.append(f"route={result.get('route')}≠{expect['route']}")
         if "entry" in expect and result.get("entry") != expect["entry"]:
@@ -53,6 +57,30 @@ async def main(tmp):
         RetrievalCoordinator(get_service(), HybridRetriever(None, include_pending=True)),
         mode="local",
     )
+
+    await run_sequence(qa, "连续单查再比较", [
+        ("甘草适合什么时候采摘", {"entry": "甘草", "web": True}),
+        ("五味子采摘", {"entry": "五味子", "web": True}),
+        ("两个药材对比", {"subjects": ["甘草", "五味子"], "contains": ["采收", "甘草", "五味子"],
+                     "not_contains": ["主治"], "web": True}),
+        ("第二个的归经呢", {"entry": "五味子", "web": True}),
+    ])
+    await run_sequence(qa, "指定字段优先", [
+        ("黄连的归经", {"entry": "黄连"}),
+        ("人参的归经", {"entry": "人参"}),
+        ("比较一下这两味药材的性味", {"subjects": ["黄连", "人参"], "contains": ["性味"]}),
+    ])
+    await run_sequence(qa, "缺少比较对象", [
+        ("甘草的性味", {"entry": "甘草"}),
+        ("它的归经", {"entry": "甘草"}),
+        ("两者有什么区别", {"refused": True, "not_contains": ["功效包括"]}),
+    ])
+    await run_sequence(qa, "三个不同对象", [
+        ("黄连的归经", {"entry": "黄连"}),
+        ("人参的归经", {"entry": "人参"}),
+        ("甘草的归经", {"entry": "甘草"}),
+        ("这三个药材对比一下", {"subjects": ["黄连", "人参", "甘草"], "contains": ["归经"]}),
+    ])
 
     # 1. 单味：问性味 → 元回忆只报药名 → 性状回退古籍 → 性味追问
     await run_sequence(qa, "单味甘草", [

@@ -1,7 +1,6 @@
 """Offline route failures, citation attribution, concurrent traces and privacy."""
 import asyncio
 import json
-import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -22,7 +21,7 @@ BOOK = dict(doc_id="s", chunk_id="t", title="本草纲目", section=NAME,
 def build(card, books):
     kg = SimpleNamespace(get_card=AsyncMock(return_value=card))
     co = RetrievalCoordinator(kg, SimpleNamespace(search=AsyncMock(return_value=books)), timeout=0.2)
-    co._entity_index = EntityIndex({NAME: SCOPE.herb_id}, {})
+    co._entity_index = EntityIndex({NAME: SCOPE.herb_id}, {}, {})
     return GroundedRagService(None, co, mode="local")
 
 
@@ -116,10 +115,12 @@ def attribution():
 
 async def traces():
     qa = build(CARD, [BOOK])
-    with patch("app.services.rag.observability.trace._log.info") as log, patch.dict(os.environ, SN_QA_TRACE="0"):
+    with patch("app.services.rag.observability.trace._log.info") as log, patch(
+        "app.services.rag.observability.trace.settings", qa_trace=False
+    ) as config:
         await qa.ask(question="你好")
         log.assert_not_called()
-        os.environ["SN_QA_TRACE"] = "1"
+        config.qa_trace = True
         await asyncio.gather(qa.ask(question=NAME + "的性味"), qa.ask(question="你好"))
         events = [json.loads(call.args[1]) for call in log.call_args_list]
         assert len(events) == len({e["turn"] for e in events}) == 2

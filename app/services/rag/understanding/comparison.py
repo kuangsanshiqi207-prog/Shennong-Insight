@@ -7,6 +7,27 @@ from .conversation import unresolved_subject
 from .entities import _hits, build_index, named_scope
 from .fields import requested_fields
 
+COMPARE_INTENT = re.compile(r"对比|比较|区别|差异|异同|不同|有何分别|有什么不一样|比一比")
+PLURAL = re.compile(
+    r"(?P<count>[两二三23])(?:味|个|种)(?:药材|中药|药物|药)?|"
+    r"(?P<pair>两者|二者|这俩)|它们|他们|她们|这几味药材?"
+)
+
+
+def implicit_count(text):
+    """Required arity for a comparison without named subjects; zero means active set."""
+    if not COMPARE_INTENT.search(text) or re.search(r"药典|古籍|古代|现代|《|配伍|相克", text):
+        return None
+    plural = PLURAL.search(text)
+    if plural:
+        if plural["count"]:
+            return 3 if plural["count"] in ("三", "3") else 2
+        return 2 if plural["pair"] else 0
+    if re.fullmatch(r"(?:请|帮我|把|再|那|来|做个|进行)*(?:对比|比较|比一比)(?:一下|下|看看|呢)?", text):
+        return 0
+    return None
+
+
 PAIR_FIELDS = ("功效", "主治", "性味", "归经", "药用部位", "基原")
 PAIR_QUERY = "的" + "、".join(PAIR_FIELDS)
 
@@ -73,9 +94,8 @@ def comparison(question, coordinator):
     tail = q[pos + len(last) :].lstrip("，,")
     if not (
         requested_fields(tail)
-        or re.search(
-            "区别|差异|异同|不同|对比|比较|别名|又叫|古籍|介绍|方剂|药方", prefix + tail
-        )
+        or COMPARE_INTENT.search(prefix + tail)
+        or re.search("别名|又叫|古籍|介绍|方剂|药方", prefix + tail)
     ):
         return None
     if len(hits) > 3:

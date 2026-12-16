@@ -2,7 +2,7 @@
 
 from ..contracts import QueryPlan
 from ..evidence.classics import focus_keys
-from ..understanding.fields import requested_fields, subqueries
+from ..understanding.fields import OVERVIEW_FIELDS, herb_overview, requested_fields, subqueries
 from ..understanding.traits import trait_key
 from .router import plan
 
@@ -14,7 +14,8 @@ async def prepare(coordinator, question, scope, exclude_chunks=()):
     if trait_key(question) and scope.name != original.name:
         scope, card = original, None
     decision = plan(question, scope)
-    fields = tuple(requested_fields(question))
+    overview = herb_overview(question, original.name)
+    fields = OVERVIEW_FIELDS if overview else tuple(requested_fields(question))
     focus = (
         focus_keys(question, fields) if decision.route in {"VECTOR", "HYBRID"} else ()
     )
@@ -27,6 +28,7 @@ async def prepare(coordinator, question, scope, exclude_chunks=()):
         card,
         error,
         focus,
+        overview=overview,
     )
 
 

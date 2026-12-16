@@ -37,6 +37,27 @@ def _jaccard(a, b):
     return len(A & B) / len(A | B)
 
 
+def _latin_names(text):
+    """Botanical Latin binomials from an origin sentence, without author tokens."""
+    names = set()
+    for match in re.finditer(r"(?<![A-Za-z])[A-Z][a-zA-Z]*(?:\s+[a-zA-Z]+){1,5}", text or ""):
+        tokens = [t for t in match.group(0).split()
+                  if t not in {"Mill", "L", "Thunb", "Nakai", "Fort", "Willd"}]
+        if len(tokens) >= 2:
+            names.add(" ".join(tokens).lower())
+    return names
+
+
+def _botanical_names(origin):
+    """Chinese and Latin botanical names stated in a pharmacopoeia origin sentence."""
+    text = origin or ""
+    names = set()
+    for match in re.finditer(r"植物([\u4e00-\u9fff]{2,12})", text):
+        names.add(match.group(1))
+    names.update(_latin_names(text))
+    return names
+
+
 class KnowledgeGraphRepository:
     """中医药知识图谱查询服务。"""
 

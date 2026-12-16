@@ -10,7 +10,7 @@ from app.core.config.rag import GENERAL_MAX_TOKENS
 from ..generation.templates import prompt
 from ..search.router import BOOKS
 from ..search.terms import glossary, lookup
-from ..validation.safety import personal, unsafe
+from ..validation.safety import medical_request, personal, unsafe
 
 SYSTEM = prompt("conversation")
 
@@ -59,6 +59,29 @@ def needs_evidence(question):
     return bool(DOMAIN.search(q) or any(book in q for book in BOOKS))
 
 
+def topic_scope(question):
+    """Resolve the requested subject before a previous entity can fill it."""
+    text = re.sub(r"^(?:请问|请|我想知道|帮我查一下|那么|那)+", "", question.strip())
+    if re.search(r"全库|整个知识库|所有药材|全部药材", text):
+        return "collection"
+    if re.search(r"它们|上述|其中|两者|二者|这(?:两|几|三)(?:味|种|个)|刚才的药材", text):
+        if re.search(r"(?<!有)哪(?:些|个|种|几味|一?味)", text):
+            return "group_filter"
+        return "group"
+    if re.search(r"它|此药|该药|这味|这种|刚才|前面|上一个|第[一二三123]个", text):
+        return "context"
+    entity = r"(?:中草药|中药材|药材|中药|草药|药物|方剂|药方|方子)"
+    if re.match(r"^(?:有)?(?:哪些|哪几(?:味|种|个)|什么|哪种)(?:常见的?|中医的?)?" + entity, text) or re.search(
+        r"^.+的" + entity + r"(?:都|分别)?有哪些[呢吗？?。]*$", text
+    ):
+        return "collection"
+    if re.match(r"(?:什么是|什么叫|如何理解|怎么理解|解释一下|解释下|名词解释|术语解释|请解释|解释).+", text) or re.search(
+        r".+(?:什么意思|是什么意思|指的是什么|如何定义|怎么理解|怎么解释|含义|是指什么|是什么)[呢？?。]*$", text
+    ):
+        return "definition"
+    return "unspecified"
+
+
 def unresolved_subject(question):
     """A named but unrecognized subject must not silently inherit the previous herb."""
     text = re.sub(
@@ -84,7 +107,15 @@ def unresolved_subject(question):
     )
 
 
-async def general_reply(question, llm):
+def valid_explanation(answer):
+    return (
+        isinstance(answer, str) and bool(answer.strip())
+        and not unsafe(answer) and not personal(answer) and not medical_request(answer)
+        and not re.search(r"\[\d+\]|【\d+】|《|https?://|出处[：:]|原文[：:]|据.{0,12}记载|建议.{0,8}服", answer)
+    )
+
+
+async def general_reply(question, llm, *, concept_only=False):
     # One request handles both classification and generation. Never display
     # free-form output, failed classification or model-supplied citations.
     if llm is not None:
@@ -104,6 +135,9 @@ async def general_reply(question, llm):
                     term = data.get("term")
                     if isinstance(term, str) and term in glossary()[1]:
                         return lookup(term)
+                    explanation = data.get("answer")
+                    if isinstance(term, str) and term.strip() and valid_explanation(explanation):
+                        return reply("GENERAL", "AI 辅助释义（本地术语库未收录）\n\n" + explanation.strip())
                     return dict(
                         reply(
                             "REFUSE",
@@ -115,7 +149,7 @@ async def general_reply(question, llm):
                 if route in ("DOMAIN", "SAFETY", "CLARIFY"):
                     return route
                 answer = data.get("answer")
-                if route == "GENERAL" and isinstance(answer, str) and answer.strip():
+                if not concept_only and route == "GENERAL" and isinstance(answer, str) and answer.strip():
                     if unsafe(answer) or personal(answer):
                         return "SAFETY"
                     if not re.search(r"\[\d+\]|《.{1,15}》记载", answer):

@@ -33,6 +33,7 @@ class Answer(BaseModel):
     reason: str
     route: Literal["KG", "VECTOR", "HYBRID", "REFUSE", "GENERAL", "CHAT", "SYSTEM", "CONCEPT", "TEXT_ID", "WEB"]
     matches: list[str] = []
+    is_comparison: bool = False
     evidence_count: int
     degraded: bool = False
     degraded_reasons: list[str] = []

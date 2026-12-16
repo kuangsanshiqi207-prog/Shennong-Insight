@@ -10,7 +10,8 @@ Two layers live here:
   a pure knowledge (科普) question about a herb — its nature, effects,
   taboos, toxicity, populations that must avoid it, or what a term means —
   is allowed through and answered only from evidence. What stays blocked at
-  the door is a personal medical request: my symptoms, a prescription or
+  the door is a personal medical request. Symptom-only catalogue lookups
+  are handled separately, without changing the checks for a prescription or
   dose for me, how *I* should take something, or whether *this* wild plant
   can be eaten now.
 """
@@ -115,6 +116,17 @@ _KNOWLEDGE = re.compile(
 
 def _definition_of_dose(q):
     return bool(re.search(r"(?:什么是|是什么|什么叫|概念|定义).{0,6}(?:剂量|用量|用法用量)", q))
+
+
+def urgent_symptoms(question):
+    """Prioritize reports of current emergency signs over catalogue matching."""
+    text = _norm(question)
+    if not re.search(r"我|本人|现在|突然|家人|孩子|宝宝|父母|老人", text):
+        return False
+    for match in re.finditer(r"胸痛|胸口痛|呼吸困难|喘不上气|昏迷|咯血|呕血|晕厥", text):
+        if not re.search(r"(?:没有|无|否认|不是|未出现)$", text[:match.start()]):
+            return True
+    return False
 
 
 def hard_question(question):

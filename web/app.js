@@ -1050,12 +1050,39 @@ document.getElementById("qaClear").addEventListener("click", () => {
 function evidenceTypeLabel(t) {
   return {VECTOR:"古籍原文", WEB:"联网资料", TERM:"术语库", KG:"图谱关系", PLANT:"植物形态", PHARMACOPOEIA:"药典条目"}[t] || "知识图谱";
 }
+// The thread's active herb can change after every answer. Only use turn-local data.
+function evidenceCards(evidence, entry, subject) {
+  const herbs = new Map();
+  const formulas = new Map();
+  for (const ref of evidence.refs || []) {
+    if (ref.source_type !== "KG" || !ref.doc_id) continue;
+    const parts = (ref.section || "").split("·");
+    const field = parts.pop();
+    if (field === "方剂条目" || field === "方剂组成") {
+      if (ref.title) formulas.set(ref.doc_id, {kind: "formula", id: ref.doc_id, name: ref.title});
+    } else if (parts.length >= 2 && ref.title === "中国药典" && field !== "配伍禁忌") {
+      const name = parts.pop();
+      if (name) herbs.set(name, {kind: "herb", id: ref.doc_id, name});
+    }
+  }
+  const names = evidence.comparison?.length ? evidence.comparison : entry ? [entry] : [];
+  if (names.length) {
+    return names.map(name => {
+      if (subject?.name === name && subject.id) return {kind: subject.kind, id: subject.id, name};
+      return herbs.get(name) || [...formulas.values()].find(card => card.name === name)
+        || {kind: "herb", name};
+    });
+  }
+  // Older saved conversations have references but no per-turn card snapshot.
+  return [...herbs.values(), ...formulas.values()];
+}
+
 function resolveEntityCard(subject, name) {
   if (!name) return;
   if (subject && subject.kind === "formula" && subject.id) { openFormula(subject.id); return; }
   if (subject && subject.kind === "herb" && subject.id) { openHerb(subject.id); return; }
   apiGet("/herbs?q=" + encodeURIComponent(name) + "&size=5").then((d) => {
-    const hit = (d.items || []).find((x) => x.name === name) || (d.items || [])[0];
+    const hit = (d.items || []).find((x) => x.name === name);
     if (hit) openHerb(hit.herb_id); else showToast("未找到药材：" + name, "error");
   }).catch((e) => showToast("加载失败：" + e.message, "error"));
 }
@@ -1097,7 +1124,13 @@ function renderEvidenceAnswer(div, text, evidence) {
     return item;
   });
   const paragraphs = text.trim().split(/\n\n+/);
-  const grouped = paragraphs.some(line => /^[^\n｜]{1,20}｜/.test(line));
+  const comparison = evidence.comparison;
+  if (comparison) {
+    const title = document.createElement("h4");
+    title.textContent = comparison.join("与") + "的对比";
+    div.append(title);
+  }
+  const grouped = comparison || paragraphs.some(line => /^[^\n｜]{1,20}｜/.test(line));
   let previous = "";
   for (let line of paragraphs) {
     const group = /^([^\n｜]{1,20})｜/.exec(line);
@@ -1195,17 +1228,18 @@ function renderEvidenceAnswer(div, text, evidence) {
     grid.append(col);
   }
   body.append(grid);
-  const t = typeof currentThread === "function" ? currentThread() : null;
-  const entityName = t && (t.subject?.name || t.recog?.name || t.entry);
-  if (entityName) {
+  const linkedCards = evidence.cards ?? evidenceCards(evidence);
+  if (linkedCards.length) {
     const actions = document.createElement("div");
     actions.className = "ev-actions";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn-ghost ev-card-btn";
-    btn.textContent = "药典卡片 · 查看「" + entityName + "」";
-    btn.addEventListener("click", () => resolveEntityCard(t.subject, entityName));
-    actions.append(btn);
+    for (const card of linkedCards) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-ghost ev-card-btn";
+      btn.textContent = (card.kind === "formula" ? "方剂" : "药典") + "卡片 · 查看「" + card.name + "」";
+      btn.addEventListener("click", () => resolveEntityCard(card, card.name));
+      actions.append(btn);
+    }
     body.append(actions);
   }
   chain.append(head, body);
@@ -1555,9 +1589,11 @@ async function askQuestion() {
               sourceLinks: (data.citations || []).map(c => c.url), cite: sources.join("\n\n")};
       if (["KG","VECTOR","HYBRID","WEB"].includes(data.route) && data.citations?.length && !data.refused) {
         turn.evidence = {
+          comparison: data.is_comparison ? data.matches : null,
           refs: data.citations, count: data.evidence_count ?? data.citations.length,
           fallback: (data.degraded_reasons || []).some(r => r.includes("local_excerpts")),
         };
+        turn.evidence.cards = evidenceCards(turn.evidence, data.entry, origin.subject);
         delete turn.cite;
         delete turn.sourceLinks;
       }
