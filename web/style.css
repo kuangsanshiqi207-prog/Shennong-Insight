@@ -2670,3 +2670,414 @@ h1, h2, h3, .detail-title, .section-head h2, .chat-head h2, .qa-heading strong,
 .card-page-legend .kg-legend-item i { box-shadow: 0 0 0 1px rgba(255, 255, 255, .28); }
 .card-page-legend .kg-legend-item em { color: #8fa3b8; }
 .card-page-legend[hidden] { display: none; }
+
+/* ===== 用户消息里的上传图片缩略图 ===== */
+.qa-msg.user .qa-user-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.qa-msg.user .qa-user-thumbs:last-child { margin-bottom: 0; }
+.qa-msg.user .qa-user-thumbs img {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .45);
+  display: block;
+}
+
+/* 回答里的识别图：数据库药材图；没有图时不占位 */
+.qa-recog-msg .thumbs:empty { display: none; }
+
+/* 辨药对照弹层盖在知识卡片页（z-index:300）之上，点击后立即可见，不用先返回 */
+#compareModal { z-index: 400; }
+
+/* 讲解路线起点：50 味药材 chips，面板限高可滚动 */
+.kg-tour-choices { max-height: 190px; overflow-y: auto; padding-right: 4px; }
+
+/* ===== 自定义确认弹层（清空本对话等） ===== */
+#confirmModal { z-index: 400; }
+.confirm-body {
+  width: min(420px, 92vw);
+  max-width: 420px;
+  padding: 22px 24px 18px;
+  border-radius: 14px;
+  background: var(--paper-2);
+}
+.confirm-body .detail-title {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  color: var(--ink);
+  margin: 0 0 10px;
+}
+.confirm-message {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--ink-soft);
+  margin: 0 0 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.confirm-actions .btn-primary,
+.confirm-actions .btn-ghost {
+  height: 36px;
+  margin-top: 0;
+  padding: 0 18px;
+  font-size: 13px;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.confirm-actions .btn-primary:hover:not(:disabled) { transform: none; box-shadow: none; }
+.confirm-actions .btn-ghost:hover { background: var(--brand-light); }
+
+/* ===== 图谱管理：首行标题栏改版 + 筛选行排版 ===== */
+#tab-admin .admin-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--seal);
+  border-radius: 12px;
+  box-shadow: none;
+}
+.admin-title-wrap { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.admin-seal {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 17px;
+  border-radius: 6px;
+  color: var(--seal);
+  background: #fbf3ec;
+  border: 1px solid rgba(178, 58, 43, .35);
+  flex: 0 0 auto;
+}
+#tab-admin .admin-head h2 { margin: 0; font-family: var(--serif); font-size: 22px; letter-spacing: .06em; color: var(--ink); line-height: 1.2; }
+.admin-sub { margin: 4px 0 0; font-size: 12px; color: var(--ink-soft); line-height: 1.5; }
+.admin-sub .admin-backend { color: var(--ink-soft); }
+#tab-admin .admin-refresh {
+  margin-left: auto;
+  margin-top: 0;
+  height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+#tab-admin .admin-refresh:hover { background: var(--brand-light); }
+#tab-admin .filter-bar input { flex: 1 1 170px; max-width: none; min-width: 140px; }
+#tab-admin .filter-bar select { flex: 1 1 150px; max-width: 220px; }
+#tab-admin .filter-bar .btn-primary,
+#tab-admin .filter-bar .btn-ghost { flex: 0 0 auto; height: 42px; margin-top: 0; padding: 0 18px; font-size: 13px; }
+
+/* ===== 图谱管理：中文名 → 三元关系 小提示 ===== */
+.admin-tip {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--brand);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.8;
+}
+.admin-tip > summary {
+  cursor: pointer;
+  font-family: var(--serif);
+  font-size: 13px;
+  letter-spacing: .04em;
+  color: var(--ink);
+  list-style: none;
+  user-select: none;
+}
+.admin-tip > summary::-webkit-details-marker { display: none; }
+.admin-tip > summary::after { content: " ▾"; color: var(--ink-soft); font-size: 11px; }
+.admin-tip[open] > summary::after { content: " ▴"; }
+.admin-tip-list { margin: 6px 0 0 18px; padding: 0; }
+.admin-tip-list li { margin: 2px 0; }
+.admin-tip code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  background: #f4f1e8;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--ink);
+}
+.admin-tip b { color: var(--ink); }
+
+/* ===== 顶栏用户信息：头像 + 昵称 + 身份一行 ===== */
+.user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+}
+.user-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-light);
+  color: var(--brand-dark);
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.user-meta { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.user-chip .user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  max-width: 120px;
+}
+.user-identity {
+  font-size: 11px;
+  color: var(--ink-soft);
+  margin-top: 2px;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+.user-identity.role-vip { color: #a07a1e; }
+.user-identity.role-admin { color: var(--seal); }
+.user-identity.role-user { color: var(--ink-soft); }
+
+/* 非管理员隐藏“图谱管理”侧栏入口 */
+.tab[hidden] { display: none !important; }
+
+/* 顶部搜索栏移除后：免责声明 + 登录区靠右 */
+.topbar-inner { justify-content: flex-end; }
+
+/* ===== 侧栏改版：导航卡片撑满中段 + 今日一药 + 图谱规模 ===== */
+.sidebar-today[hidden] { display: none; }
+.sidebar-today {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-2);
+}
+.sidebar-today-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: .05em;
+  color: var(--ink-soft);
+}
+.sidebar-today-head .seal { font-size: 11px; padding: 1px 4px; color: var(--seal); }
+.sidebar-today-date { margin-left: auto; font-size: 10px; letter-spacing: 0; color: var(--ink-soft); }
+.sidebar-today-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.sidebar-today-body:hover .sidebar-today-name { color: var(--brand); }
+.sidebar-today-body:disabled { cursor: default; }
+.sidebar-today-name {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  line-height: 1.3;
+  color: var(--ink);
+  transition: color .15s;
+}
+.sidebar-today-meta {
+  display: block;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+}
+.sidebar-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.sidebar-quote-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: .05em;
+  color: var(--ink-soft);
+}
+.sidebar-quote-head .seal { font-size: 11px; padding: 1px 4px; color: var(--seal); }
+.sidebar-quote-swap {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.sidebar-quote-swap:hover { color: var(--brand); }
+.sidebar-quote-text {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.9;
+  letter-spacing: .03em;
+  color: var(--ink);
+}
+.sidebar-quote-src {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ink-soft);
+  text-align: right;
+}
+@media (min-width: 821px) {
+  .sidebar { width: 244px; flex-basis: 244px; }
+  /* 导航：横排条目（印章在左 + 横排文字），一行一条 */
+  .sidebar-nav {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-height: 0;
+  }
+  .sidebar .tab {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 54px;
+    padding: 9px 12px 9px 10px;
+    border-radius: 8px;
+  }
+  .sidebar .tab .seal {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+    flex: none;
+    border-radius: 5px;
+  }
+  .sidebar .tab .tab-text {
+    writing-mode: horizontal-tb;
+    text-orientation: mixed;
+    letter-spacing: 1.5px;
+    font-size: 15px;
+    line-height: 1.2;
+  }
+  /* 已选指引的小箭头 */
+  .sidebar .tab::after {
+    content: "›";
+    margin-left: auto;
+    font-family: var(--serif);
+    font-size: 16px;
+    line-height: 1;
+    opacity: .32;
+  }
+  /* 今日一药卡填充剩余高度（限高，避免又拉成长条） */
+  .sidebar-today { flex: 1 1 auto; min-height: 104px; max-height: 230px; justify-content: center; }
+  .sidebar-quote { flex: 0 0 auto; }
+  .sidebar-foot { margin-top: auto; padding-bottom: 2px; }
+}
+@media (max-width: 820px) {
+  .sidebar-today, .sidebar-quote { display: none; }
+}
+
+/* ===== 品牌徽标：朱砂印 + 本草叶 + 典籍书页 ===== */
+.sn-logo-svg { display: block; width: 100%; height: 100%; }
+.sidebar-logo {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  box-shadow: none;
+  transform: none;
+  filter: drop-shadow(0 2px 4px rgba(120, 40, 20, .24));
+}
+.sidebar-logo .sn-logo-svg { width: 100%; height: 100%; }
+.book-seal {
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  box-shadow: none;
+  transform: none;
+  border-radius: 0;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .3));
+}
+.book-seal .sn-logo-svg { width: 100%; height: 100%; }
+.welcome-logo-mark {
+  width: 88px;
+  height: 88px;
+  align-self: flex-start;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .22));
+}
+.welcome-logo-mark .sn-logo-svg { width: 100%; height: 100%; }
+.welcome-logo-mark + .welcome-logo { margin-top: 14px; }
+
+/* ===== 欢迎页品牌区：徽标 + 书名一行，去掉胶囊标签 ===== */
+.welcome-brand { display: flex; align-items: center; gap: 14px; }
+.welcome-brand .welcome-logo-mark {
+  width: 46px;
+  height: 46px;
+  margin: 0;
+  align-self: center;
+  flex: none;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, .22));
+}
+.welcome-brand .welcome-logo {
+  margin: 0;
+  font-size: 52px;
+  font-weight: 800;
+  letter-spacing: .12em;
+  line-height: 1.15;
+}
+.welcome-hero .welcome-slogan {
+  margin: 12px 0 0;
+  font-size: 15px;
+  opacity: .82;
+  letter-spacing: .08em;
+}
+@media (max-width: 820px) {
+  .welcome-brand { gap: 10px; }
+  .welcome-brand .welcome-logo-mark { width: 36px; height: 36px; }
+  .welcome-brand .welcome-logo { font-size: 40px; }
+  .welcome-hero .welcome-slogan { margin-top: 10px; font-size: 14px; }
+}

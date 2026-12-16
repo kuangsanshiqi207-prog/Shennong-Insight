@@ -19,6 +19,14 @@
 
   const $ = (id) => document.getElementById(id);
 
+function canManage() {
+  try {
+    const u = typeof currentUser === "function" ? currentUser() : null;
+    return !!(u && typeof getToken === "function" && getToken()
+      && String(u.role || "").toLowerCase() === "admin");
+  } catch (e) { return false; }
+}
+
   /* ---------- 请求 ---------- */
   async function api(method, path, body) {
     const opts = { method, headers: authHeaders() };
@@ -303,6 +311,7 @@
 
   /* ---------- 事件绑定 ---------- */
   $("adminRefresh").addEventListener("click", () => {
+    if (!canManage()) return;
     loadStats(); loadTriples(); loadNodes(); loadLog();
   });
   $("tSearch").addEventListener("click", () => {
@@ -343,6 +352,7 @@
   const adminTab = document.querySelector('.tab[data-tab="admin"]');
   if (adminTab) {
     adminTab.addEventListener("click", () => {
+      if (!canManage()) return;
       if (state.loaded) return;
       state.loaded = true;
       loadSchema().then(() => {

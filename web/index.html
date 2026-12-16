@@ -4,10 +4,33 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>神农智鉴 · 中草药识别与知识科普</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="terms.css">
 </head>
 <body>
+
+<!-- 品牌徽标定义（朱砂印 + 本草叶 + 典籍书页） -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+  <symbol id="snLogo" viewBox="0 0 64 64">
+    <defs>
+      <linearGradient id="snLogoGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#c64e39"/>
+        <stop offset="1" stop-color="#9b2b1f"/>
+      </linearGradient>
+    </defs>
+    <rect x="3" y="3" width="58" height="58" rx="14" fill="url(#snLogoGrad)"/>
+    <rect x="7.4" y="7.4" width="49.2" height="49.2" rx="10.2" fill="none" stroke="#f7e7d3" stroke-opacity=".5" stroke-width="1.4"/>
+    <path d="M32.2 47.6c-.3-5.6-.3-10.2 0-15.2" fill="none" stroke="#fbf1df" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M32 37c-6 0-11.2-3.4-12.4-9.4 6.2-.4 11.3 3 12.4 9.4z" fill="#fbf1df"/>
+    <path d="M32 31.5c5.6-.7 10.2-4.3 11.6-9.9-6.4-.4-11 3.4-11.6 9.9z" fill="#fbf1df"/>
+    <path d="M26.2 32.2c1.7 1.6 3.6 3 5.8 4.2M37.6 26.2c-1.5 1.8-3.2 3.4-5 4.8" fill="none" stroke="#b23a2b" stroke-width="1.05" stroke-linecap="round" opacity=".7"/>
+    <g fill="none" stroke="#fbf1df" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M17 49.2c4.6-2.2 9.8-2.6 15 1.1 5.2-3.7 10.4-3.3 15-1.1"/>
+      <path d="M17 49.2v-5.1c4.6-2.2 9.8-2.6 15 1.1 5.2-3.7 10.4-3.3 15-1.1v5.1"/>
+    </g>
+  </symbol>
+</svg>
 
 <!-- ========== 欢迎页（进入正式功能前） ========== -->
 <div id="welcomePage" class="welcome-page book-welcome is-closed">
@@ -15,18 +38,20 @@
   <div class="book-stage" id="bookStage">
     <div class="book-closed" id="bookClosed" role="button" tabindex="0" aria-label="翻开《神农智鉴》">
       <div class="book-cover-front">
-        <span class="book-seal">神</span>
+        <span class="book-seal" aria-hidden="true"><svg class="sn-logo-svg" viewBox="0 0 64 64"><use href="#snLogo"></use></svg></span>
         <div class="book-title">神农智鉴</div>
         <span class="book-subtitle">中草药识别与知识科普</span>
-        <span class="book-open-hint">轻启书页</span>
+        <span class="book-open-hint">鼠标移近翻开</span>
       </div>
       <div class="book-pages-edge" aria-hidden="true"></div>
     </div>
   </div>
   <div class="welcome-inner" id="bookSpread">
     <div class="welcome-hero">
-      <div class="welcome-badge">中草药识别与知识科普</div>
-      <h1 class="welcome-logo">神农智鉴</h1>
+      <div class="welcome-brand">
+        <div class="welcome-logo-mark" aria-hidden="true"><svg class="sn-logo-svg" viewBox="0 0 64 64"><use href="#snLogo"></use></svg></div>
+        <h1 class="welcome-logo">神农智鉴</h1>
+      </div>
       <p class="welcome-slogan">问其性味，考其出处</p>
     </div>
     <div class="welcome-card">
@@ -48,16 +73,39 @@
 <!-- ========== 顶部橙条 ========== -->
 <div class="app-shell">
 <aside class="sidebar">
-  <div class="sidebar-brand"><span class="sidebar-logo">神</span><span>神农智鉴</span></div>
+  <div class="sidebar-brand"><span class="sidebar-logo" aria-hidden="true"><svg class="sn-logo-svg" viewBox="0 0 64 64"><use href="#snLogo"></use></svg></span><span>神农智鉴</span></div>
   <nav class="sidebar-nav">
     <a class="tab active" data-tab="recognize" style="--i:0"><span class="seal">识</span><span class="tab-text">拍照识药</span></a>
-    <a class="tab" data-tab="syndrome" style="--i:1"><span class="seal">证</span><span class="tab-text">辨证</span></a>
-    <a class="tab" data-tab="library" style="--i:2"><span class="seal">药</span><span class="tab-text">药材库</span></a>
-    <a class="tab" data-tab="formula" style="--i:3"><span class="seal">方</span><span class="tab-text">方剂</span></a>
-    <a class="tab" data-tab="classics" style="--i:4"><span class="seal">典</span><span class="tab-text">知识库</span></a>
+    <a class="tab" data-tab="syndrome" style="--i:1"><span class="seal">证</span><span class="tab-text">辨证寻方</span></a>
+    <a class="tab" data-tab="library" style="--i:2"><span class="seal">药</span><span class="tab-text">药材图鉴</span></a>
+    <a class="tab" data-tab="formula" style="--i:3"><span class="seal">方</span><span class="tab-text">经典方剂</span></a>
+    <a class="tab" data-tab="classics" style="--i:4"><span class="seal">典</span><span class="tab-text">古籍知识</span></a>
     <a class="tab" data-tab="graph" style="--i:5"><span class="seal">谱</span><span class="tab-text">知识图谱</span></a>
-    <a class="tab" data-tab="admin" style="--i:6"><span class="seal">理</span><span class="tab-text">图谱管理</span></a>
+    <a class="tab" data-tab="admin" id="tabAdminLink" style="--i:6" hidden><span class="seal">理</span><span class="tab-text">图谱管理</span></a>
   </nav>
+
+  <section class="sidebar-today" id="sidebarToday" aria-label="今日一药">
+    <div class="sidebar-today-head">
+      <span class="seal">药</span>
+      <span>今日一药</span>
+      <span class="sidebar-today-date" id="sidebarTodayDate"></span>
+    </div>
+    <button type="button" class="sidebar-today-body" id="sidebarTodayBody" title="查看药典卡片">
+      <span class="sidebar-today-name">加载中…</span>
+      <span class="sidebar-today-meta">正在从药典读取</span>
+    </button>
+  </section>
+
+  <section class="sidebar-quote" id="sidebarQuote" aria-label="本草箴言">
+    <div class="sidebar-quote-head">
+      <span class="seal">言</span>
+      <span>本草箴言</span>
+      <button type="button" class="sidebar-quote-swap" id="sidebarQuoteSwap" title="换一句">换一句</button>
+    </div>
+    <p class="sidebar-quote-text" id="sidebarQuoteText">药有酸咸甘苦辛五味，又有寒热温凉四气。</p>
+    <p class="sidebar-quote-src" id="sidebarQuoteSrc">——《神农本草经·序录》</p>
+  </section>
+
   <div class="sidebar-foot">仅供学习参考<br>不构成诊疗建议</div>
 </aside>
 <div class="app-main">
@@ -65,10 +113,6 @@
 <!-- ========== 顶部橙条 ========== -->
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="search-box">
-      <input id="searchInput" placeholder="搜索药材，如：人参、桑叶、地黄">
-      <button id="searchBtn">搜索</button>
-    </div>
     <div class="top-right">
       <span class="badge">仅供学习参考</span>
       <div id="authArea" class="auth-area"></div>
@@ -253,9 +297,14 @@
   <!-- ========== 图谱管理 ========== -->
   <section id="tab-admin" class="tab-panel">
     <div class="admin-head">
-      <h2>图谱管理</h2>
-      <span class="muted" id="adminBackend"></span>
-      <button class="btn-ghost" id="adminRefresh" style="margin-left:auto">刷新</button>
+      <div class="admin-title-wrap">
+        <span class="seal admin-seal">理</span>
+        <div>
+          <h2>图谱管理</h2>
+          <p class="admin-sub">知识图谱后台 · 三元组 / 实体 / 变更日志 <span class="admin-backend" id="adminBackend"></span></p>
+        </div>
+      </div>
+      <button class="btn-ghost admin-refresh" id="adminRefresh" title="重新加载统计与列表">↻ 刷新</button>
     </div>
 
     <div id="adminStats" class="stat-cards"></div>
@@ -265,6 +314,16 @@
       <button class="admin-tab" data-admin="nodes">实体</button>
       <button class="admin-tab" data-admin="log">变更日志</button>
     </div>
+
+    <details class="admin-tip" open>
+      <summary>小提示：怎么用中文名改出一条三元关系？</summary>
+      <ol class="admin-tip-list">
+        <li>到<b>「实体」</b>页签按中文名搜索（例：地骨皮），列表第一列就是节点 <code>id</code>（<code>lycii-cortex</code>）；也可点「编辑」，标题下方显示 <code>类型 · id</code>。</li>
+        <li>回<b>「三元组」</b>页签，找到要改的关系点<b>「编辑」</b>：主语 id / 宾语 id 填上一步复制的 id，谓词从下拉里选（<code>TREATS</code> / <code>CONTAINS</code> / <code>FROM_PLANT</code> …）。</li>
+        <li>保存即写入三元组库并记入变更日志，知识图谱按新关系显示；改名、性味、主治等文字请到「实体」页签改，不需要改三元组。</li>
+        <li>改关系只改这一条边，不会自动同步反向边或知识卡片里的属性文字；改完建议重启服务，让药材库 / 方剂库等内存副本同步。</li>
+      </ol>
+    </details>
 
     <!-- 三元组 -->
     <div id="pane-triples" class="admin-pane active">
@@ -333,6 +392,7 @@
         <button class="btn-ghost" id="logNext">下一页</button>
       </div>
     </div>
+
   </section>
 
   <!-- ========== 知识图谱 ========== -->
@@ -459,6 +519,18 @@
     <button id="compareClose" class="modal-close">×</button>
     <div class="detail-title" id="compareTitle">辨药对照</div>
     <div id="compareContent" class="compare-content"></div>
+  </div>
+</div>
+<!-- ========== 自定义确认弹层（清空对话等，替代浏览器 confirm） ========== -->
+<div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="modal-mask" data-confirm-cancel></div>
+  <div class="modal-body confirm-body">
+    <div class="detail-title" id="confirmTitle">清空本对话</div>
+    <p id="confirmMessage" class="confirm-message"></p>
+    <div class="confirm-actions">
+      <button type="button" id="confirmCancel" class="btn-ghost">取消</button>
+      <button type="button" id="confirmOk" class="btn-primary">确定</button>
+    </div>
   </div>
 </div>
 <!-- ========== 登录 / 注册弹层 ========== -->

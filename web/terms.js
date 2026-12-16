@@ -84,8 +84,7 @@
     el("termView").hidden = !terms;
     el("showBooks").setAttribute("aria-pressed", String(!terms));
     el("showTerms").setAttribute("aria-pressed", String(terms));
-    el("searchInput").placeholder = terms ? "搜索中医药术语" : "搜索古籍片段，如：甘草 蜜草";
-    if (terms) load();
+      if (terms) load();
   }
   input.oninput = () => { page = 0; render(); };
   for (const [id, step] of [["termPrev", -1], ["termNext", 1]]) {

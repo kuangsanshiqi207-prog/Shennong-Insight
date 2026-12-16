@@ -117,47 +117,26 @@ async function envelopeGet(path) {
 /* ---------- Tab 切换 ---------- */
 document.querySelectorAll(".tab").forEach((el) => {
   el.addEventListener("click", () => {
+    if (el.dataset.tab === "admin" && !isAdminSession()) {
+      const reco = document.querySelector('.tab[data-tab="recognize"]');
+      if (reco) reco.click();
+      return;
+    }
     document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
     document.querySelectorAll(".tab-panel").forEach((x) => x.classList.remove("active"));
     el.classList.add("active");
-    document.getElementById("searchInput").placeholder = el.dataset.tab === "classics"
-      ? "搜索古籍片段，如：甘草 蜜草" : "搜索药材，如：人参、桑叶、地黄";
     document.getElementById("tab-" + el.dataset.tab).classList.add("active");
     if (el.dataset.tab === "recognize") qaHistory.scrollTop = qaHistory.scrollHeight;
   });
 });
 
-/* ---------- 顶部搜索 ---------- */
-document.getElementById("searchBtn").addEventListener("click", doSearch);
-document.getElementById("searchInput").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") doSearch();
-});
+/* ---------- 药材库搜索 ---------- */
 document.getElementById("libSearch").addEventListener("input", (e) => {
   state.herbs.q = e.target.value.trim();
   state.herbs.page = 0;
   loadHerbs();
 });
 
-function doSearch() {
-  const q = document.getElementById("searchInput").value.trim();
-  if (document.getElementById("tab-classics").classList.contains("active")) {
-    if (!document.getElementById("termView").hidden) {
-      const input = document.getElementById("termQuery");
-      input.value = q;
-      input.dispatchEvent(new Event("input"));
-      return;
-    }
-    document.getElementById("bookQuery").value = q;
-    document.getElementById("bookForm").requestSubmit();
-    return;
-  }
-  if (!q) return;
-  document.querySelector('.tab[data-tab="library"]').click();
-  document.getElementById("libSearch").value = q;
-  state.herbs.q = q;
-  state.herbs.page = 0;
-  loadHerbs();
-}
 
 /* ---------- 药材库 ---------- */
 async function loadHerbs() {
@@ -656,6 +635,7 @@ window.addEventListener("storage", e => {
 const threads = new Map();
 const drafts = new Map();
 const pending = new Map();
+const pendingThumbs = new Map();
 // Files belong to a draft, never to the serialized conversation.
 const photoDrafts = new WeakMap();
 const photoPicker = document.getElementById("qaPhotos");
@@ -934,11 +914,11 @@ function renderConversation() {
   if (qaNewBtn) qaNewBtn.disabled = pending.has(active);
   if (!t.turns.length && !pending.has(active)) addQaMsg(t.subject ? "已选择" + t.subject.name + "，可以直接追问。" : welcome, "bot");
   for (const turn of t.turns) {
-    addQaMsg(turn.q, "user");
+    addQaMsg(turn.q, "user", undefined, [], [], undefined, turn.photos || (photoResults.get(turn) || {}).thumbs);
     addQaMsg(turn.answer, "bot", turn.cite, turn.sourceTypes, turn.sourceLinks, turn.evidence);
     if (photoResults.has(turn)) renderQaRecogMsg(turn, t);
   }
-  if (pending.has(active)) addQaMsg(pending.get(active), "user");
+  if (pending.has(active)) addQaMsg(pending.get(active), "user", undefined, [], [], undefined, pendingThumbs.get(active));
   const send = document.getElementById("qaSend");
   send.disabled = pending.has(active);
   send.textContent = send.disabled ? (photoDrafts.get(t)?.length ? "辨药中…" : "研药中…") : "发送";
@@ -1132,9 +1112,22 @@ function renderEvidenceAnswer(div, text, evidence) {
   toggle.addEventListener("click", () => setChainOpen(evBody.hidden));
   div.append(chain);
 }
-function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence) {
+function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence, photos) {
   const div = document.createElement("div");
   div.className = "qa-msg " + who;
+  let display = text;
+  let strip = null;
+  if (Array.isArray(photos) && photos.length) {
+    strip = document.createElement("div");
+    strip.className = "qa-user-thumbs";
+    photos.forEach((src) => {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "上传图片";
+      strip.append(img);
+    });
+    display = String(text == null ? "" : text).replace(/^\uD83D\uDCF7 \d+ \u5F20\u56FE\u7247\s*/, "");
+  }
   if (evidence?.refs?.length && who === "bot") {
     div.classList.add("qa-grounded");
     renderEvidenceAnswer(div, text, evidence);
@@ -1142,7 +1135,8 @@ function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence)
     qaHistory.scrollTop += div.getBoundingClientRect().top - qaHistory.getBoundingClientRect().top;
     return;
   }
-  div.textContent = text;
+  div.textContent = display;
+  if (strip) div.prepend(strip);
   const labels = {PLANT: "植物形态资料", TERM: "中医药术语", AI: "AI 生成", PHARMACOPOEIA: "中国药典", KG: "知识图谱", VECTOR: "古籍文献"};
   const badges = sourceTypes.map(type => labels[type]).filter(Boolean);
   if (badges.length) {
@@ -1174,13 +1168,60 @@ function addQaMsg(text, who, cite, sourceTypes = [], sourceLinks = [], evidence)
   qaHistory.scrollTop = qaHistory.scrollHeight;
 }
 
-document.getElementById("qaErase").onclick = () => {
+/* ---------- 自定义确认弹层（替代浏览器 confirm，用于“清空本对话”） ---------- */
+const confirmUi = document.getElementById("confirmModal");
+let confirmResolve = null;
+function askConfirm(options) {
+  options = options || {};
+  return new Promise((resolve) => {
+    if (!confirmUi) { resolve(window.confirm(options.message || "")); return; }
+    const titleEl = document.getElementById("confirmTitle");
+    const msgEl = document.getElementById("confirmMessage");
+    const okEl = document.getElementById("confirmOk");
+    const cancelEl = document.getElementById("confirmCancel");
+    titleEl.textContent = options.title || "请确认";
+    msgEl.textContent = options.message || "";
+    okEl.textContent = options.okText || "确定";
+    cancelEl.textContent = options.cancelText || "取消";
+    confirmResolve = resolve;
+    confirmUi.classList.remove("hidden");
+    if (cancelEl) cancelEl.focus();
+  });
+}
+function closeConfirm(result) {
+  if (!confirmUi || confirmUi.classList.contains("hidden")) return;
+  confirmUi.classList.add("hidden");
+  const fn = confirmResolve;
+  confirmResolve = null;
+  if (fn) fn(!!result);
+}
+(function bindConfirmModal() {
+  if (!confirmUi) return;
+  document.getElementById("confirmCancel").addEventListener("click", () => closeConfirm(false));
+  document.getElementById("confirmOk").addEventListener("click", () => closeConfirm(true));
+  confirmUi.querySelector(".modal-mask").addEventListener("click", () => closeConfirm(false));
+  document.addEventListener("keydown", (e) => {
+    if (confirmUi.classList.contains("hidden")) return;
+    if (e.key === "Escape") { e.preventDefault(); closeConfirm(false); }
+    else if (e.key === "Enter") { e.preventDefault(); closeConfirm(true); }
+  });
+})();
+
+document.getElementById("qaErase").onclick = async () => {
   const t = threads.get(active);
-  if (!confirm("清空「" + (t.subject?.name || "自由问答") + "」的全部记录？其他会话不受影响。")) return;
+  const ok = await askConfirm({
+    title: "清空本对话",
+    message: "清空「" + (t.subject?.name || "自由问答") + "」的全部记录？其他会话不受影响。",
+    okText: "确定清空",
+    cancelText: "取消",
+  });
+  if (!ok) return;
+  if (threads.get(active) !== t) return;
   const key = active;
   threads.delete(key);
   threads.set(key, {key, subject: t.subject, turns: [], updated: 0, entry: null, context_id: null, recog: null});
   pending.delete(key);
+  pendingThumbs.delete(key);
   drafts.delete(key);
   clearRecogCtx();
   qaInput.value = "";
@@ -1222,12 +1263,6 @@ function renderQaRecogMsg(turn, thread) {
   box.className = "qa-msg bot qa-recog-msg";
   const strip = document.createElement("div");
   strip.className = "thumbs";
-  for (const url of thumbs) {
-    const img = document.createElement("img");
-    img.src = url;
-    img.alt = "识别图片";
-    strip.append(img);
-  }
   box.append(strip);
   const top = results[0];
   if (top && (llm || top.confidence < HIGH_CONF)) {
@@ -1260,6 +1295,19 @@ function renderQaRecogMsg(turn, thread) {
   box.append(choices);
   const sel = results.find((r) => r.name === thread.recog?.name) || top;
   if (sel) {
+    /* 回答里的图片改用数据库药材图（/herb 的 image），不再重复展示用户上传的照片 */
+    if (sel.herb_id) {
+      const showDbImage = (url) => {
+        if (!url || !box.isConnected) return;
+        strip.innerHTML = "";
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = (sel.name || "") + " · 药典药材图";
+        strip.append(img);
+      };
+      if (info.card && info.card.herb_id === sel.herb_id && info.card.image) showDbImage(info.card.image);
+      else apiGet("/herb/" + encodeURIComponent(sel.herb_id)).then((h) => { if (h && h.image) showDbImage(h.image); }).catch(() => {});
+    }
     const basis = document.createElement("div");
     basis.className = "recog-basis";
     const bits = [];
@@ -1313,6 +1361,8 @@ async function askQuestion() {
   const origin = threads.get(key);
   const files = photoDrafts.get(origin) || [];
   if ((!q && !files.length) || pending.has(key)) return;
+  let thumbs = [];
+  if (files.length) thumbs = (await Promise.all(files.map(makeThumb))).filter(Boolean);
   if (!files.length && origin.awaitingChoice && !origin.entry) {
     renderPhotos("请先点选候选药材，或点击按钮跳过识别。");
     const skip = document.createElement("button");
@@ -1325,6 +1375,7 @@ async function askQuestion() {
   let context = origin.context_id;
   let entry = origin.entry || origin.subject?.name;
   const label = files.length ? "📷 " + files.length + " 张图片" + (q ? "\n" + q : "") : q;
+  pendingThumbs.set(key, thumbs);
   pending.set(key, label);
   qaInput.value = "";
   drafts.delete(key);
@@ -1336,7 +1387,6 @@ async function askQuestion() {
   try {
     if (identifying) {
       const photo = await identifyPhotos(files);
-      const thumbs = (await Promise.all(files.map(makeThumb))).filter(Boolean);
       if (threads.get(key) !== origin) return;
       identifying = false;
       photoDrafts.delete(origin);
@@ -1407,6 +1457,8 @@ async function askQuestion() {
   }
   if (threads.get(key) !== origin) return;
   pending.delete(key);
+  pendingThumbs.delete(key);
+  if (thumbs.length && !turn.photos) turn.photos = thumbs;
   if (photoResult) photoResults.set(turn, photoResult);
   origin.turns.push(turn);
   origin.updated = Date.now();
@@ -1425,13 +1477,46 @@ const authSwitch = document.getElementById("authSwitch");
 const authError = document.getElementById("authError");
 let authMode = "login";
 
+/* 用户身份显示：vip / 普通用户 / 管理员（后端 user.role：user / admin / vip） */
+function identityKey(role) {
+  const r = String(role || "").trim().toLowerCase();
+  if (r === "admin" || r === "administrator" || r === "管理员") return "admin";
+  if (r === "vip" || r === "会员") return "vip";
+  return "user";
+}
+function identityLabel(role) {
+  const k = identityKey(role);
+  return k === "admin" ? "管理员" : k === "vip" ? "VIP" : "普通用户";
+}
+function isAdminSession() {
+  const u = currentUser();
+  return !!(u && getToken() && identityKey(u.role) === "admin");
+}
+function syncAdminTab() {
+  const tab = document.querySelector('.tab[data-tab="admin"]');
+  const allowed = isAdminSession();
+  if (tab) tab.hidden = !allowed;
+  if (allowed) return;
+  const panel = document.getElementById("tab-admin");
+  if (panel && panel.classList.contains("active")) {
+    const reco = document.querySelector('.tab[data-tab="recognize"]');
+    if (reco) reco.click();
+  }
+}
 function renderAuth() {
   const area = document.getElementById("authArea");
   const user = currentUser();
   const logged = !!(user && getToken());
   if (logged) {
+    const roleKey = identityKey(user.role);
     area.innerHTML = `
-      <span class="user-name">${escapeHtml(user.nickname || user.account)}</span>
+      <div class="user-chip" title="账号：${escapeHtml(user.account || "")} · 角色：${escapeHtml(user.role || "user")}">
+        <span class="user-avatar">${escapeHtml((user.nickname || user.account || "?").charAt(0).toUpperCase())}</span>
+        <span class="user-meta">
+          <span class="user-name">${escapeHtml(user.nickname || user.account)}</span>
+          <span class="user-identity role-${roleKey}">${escapeHtml(identityLabel(user.role))}</span>
+        </span>
+      </div>
       <button type="button" class="auth-btn ghost" id="logoutBtn">退出</button>
     `;
     document.getElementById("logoutBtn").addEventListener("click", doLogout);
@@ -1444,6 +1529,7 @@ function renderAuth() {
     document.getElementById("registerBtn").addEventListener("click", () => openAuth("register"));
   }
   renderWelcome(logged, user);
+  syncAdminTab();
 }
 
 /* 欢迎页（进入正式功能前的入口） */
@@ -1489,7 +1575,7 @@ function playAppEnter() {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
   });
   if (skip) skip.addEventListener("click", open);
-  setTimeout(open, 1900);            // 没操作时自动翻开
+  cover.addEventListener("mouseenter", open);   // 鼠标移到书本上才开始翻开（不再自动翻开）
 })();
 
 function showWelcome() {
@@ -1592,7 +1678,6 @@ authSwitch.addEventListener("click", () => openAuth(authMode === "login" ? "regi
 authForm.addEventListener("submit", submitAuth);
 
 /* ---------- 今日一药（空态卡片；内容全部来自现有接口） ---------- */
-let dailyOffset = 0;
 function dateHash(str) {
   let h = 0;
   for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
@@ -1606,7 +1691,7 @@ async function renderDailyHerb() {
     const total = list.total || 0;
     if (!total) { box.hidden = true; return; }
     const day = new Date().toISOString().slice(0, 10);
-    const idx = (dateHash(day) + dailyOffset) % total;
+    const idx = dateHash(day) % total;
     const one = await apiGet("/herbs?page=" + idx + "&size=1");
     const item = (one.items || [])[0];
     if (!item) { box.hidden = true; return; }
@@ -1617,8 +1702,7 @@ async function renderDailyHerb() {
       '<div class="daily-herb-head">' +
         '<span class="seal daily-herb-seal">今日一药</span>' +
         '<span class="daily-herb-date">' + escapeHtml(day) + '</span>' +
-        '<button type="button" class="daily-herb-swap" id="dailyHerbSwap" title="换一味">换一味</button>' +
-      '</div>' +
+        '</div>' +
       '<div class="daily-herb-body">' +
         '<div class="daily-herb-name">' + escapeHtml(h.name) + '</div>' +
         '<div class="daily-herb-latin">' + escapeHtml(h.latin_name || "") + '</div>' +
@@ -1633,7 +1717,6 @@ async function renderDailyHerb() {
           '<button type="button" class="btn-ghost daily-herb-ask">问它：有哪些功效与禁忌？</button>' +
         '</div>' +
       '</div>';
-    box.querySelector(".daily-herb-swap").addEventListener("click", () => { dailyOffset += 1; renderDailyHerb(); });
     box.querySelector(".daily-herb-open").addEventListener("click", () => openHerb(h.herb_id || item.herb_id));
     box.querySelector(".daily-herb-ask").addEventListener("click", () => {
       qaInput.value = "请介绍「" + h.name + "」的功效与禁忌。";
@@ -1645,9 +1728,68 @@ async function renderDailyHerb() {
   }
 }
 
+/* ---------- 侧栏：今日一药 + 知识图谱规模 ---------- */
+async function renderSidebarToday() {
+  const box = document.getElementById("sidebarToday");
+  const body = document.getElementById("sidebarTodayBody");
+  if (!box || !body) return;
+  try {
+    const list = await apiGet("/herbs?page=0&size=1");
+    const total = list.total || 0;
+    if (!total) { box.hidden = true; return; }
+    const day = new Date().toISOString().slice(0, 10);
+    const idx = dateHash(day) % total;
+    const one = await apiGet("/herbs?page=" + idx + "&size=1");
+    const item = (one.items || [])[0];
+    if (!item) { box.hidden = true; return; }
+    const h = await apiGet("/herb/" + encodeURIComponent(item.herb_id));
+    const dateEl = document.getElementById("sidebarTodayDate");
+    if (dateEl) dateEl.textContent = day.slice(5);
+    const bits = [];
+    if (h.nature) bits.push(h.nature);
+    if ((h.meridian || []).length) bits.push("归经 " + h.meridian.join("、"));
+    const effects = (h.effects || []).slice(0, 2);
+    if (effects.length) bits.push(effects.join("、"));
+    body.innerHTML =
+      '<span class="sidebar-today-name">' + escapeHtml(h.name) + '</span>' +
+      '<span class="sidebar-today-meta">' + escapeHtml(bits.join(" · ")) + '</span>';
+    body.disabled = false;
+    body.onclick = function () { openHerb(h.herb_id || item.herb_id); };
+  } catch (e) {
+    const meta = body.querySelector(".sidebar-today-meta");
+    if (meta) meta.textContent = "暂不可用";
+    body.disabled = true;
+  }
+}
+/* 侧栏本草箴言（静态古籍摘句，可点击换一句） */
+const SIDEBAR_QUOTES = [
+  { text: "药有酸咸甘苦辛五味，又有寒热温凉四气。", src: "《神农本草经·序录》" },
+  { text: "神农尝百草，一日而遇七十毒。", src: "《淮南子·修务训》" },
+  { text: "上药一百二十种为君，主养命以应天。", src: "《神农本草经·序录》" },
+];
+function initSidebarQuote() {
+  const textEl = document.getElementById("sidebarQuoteText");
+  const srcEl = document.getElementById("sidebarQuoteSrc");
+  const swap = document.getElementById("sidebarQuoteSwap");
+  if (!textEl || !srcEl) return;
+  let qidx = 0;
+  const show = function (i) {
+    const q = SIDEBAR_QUOTES[i % SIDEBAR_QUOTES.length];
+    textEl.textContent = q.text;
+    srcEl.textContent = "——" + q.src;
+  };
+  show(0);
+  if (swap) swap.addEventListener("click", function () {
+    qidx = (qidx + 1) % SIDEBAR_QUOTES.length;
+    show(qidx);
+  });
+}
+
 /* ---------- 启动 ---------- */
 renderAuth();
 restoreSession().finally(switchHistory);
 loadHerbs();
 loadFormulas();
 renderDailyHerb();
+renderSidebarToday();
+initSidebarQuote();

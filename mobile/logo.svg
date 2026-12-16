@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+  <linearGradient id="snLogoGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#c64e39"/>
+    <stop offset="1" stop-color="#9b2b1f"/>
+  </linearGradient>
+</defs>
+<rect x="3" y="3" width="58" height="58" rx="14" fill="url(#snLogoGrad)"/>
+<rect x="7.4" y="7.4" width="49.2" height="49.2" rx="10.2" fill="none" stroke="#f7e7d3" stroke-opacity=".5" stroke-width="1.4"/>
+<path d="M32.2 47.6c-.3-5.6-.3-10.2 0-15.2" fill="none" stroke="#fbf1df" stroke-width="2.4" stroke-linecap="round"/>
+<path d="M32 37c-6 0-11.2-3.4-12.4-9.4 6.2-.4 11.3 3 12.4 9.4z" fill="#fbf1df"/>
+<path d="M32 31.5c5.6-.7 10.2-4.3 11.6-9.9-6.4-.4-11 3.4-11.6 9.9z" fill="#fbf1df"/>
+<path d="M26.2 32.2c1.7 1.6 3.6 3 5.8 4.2M37.6 26.2c-1.5 1.8-3.2 3.4-5 4.8" fill="none" stroke="#b23a2b" stroke-width="1.05" stroke-linecap="round" opacity=".7"/>
+<g fill="none" stroke="#fbf1df" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M17 49.2c4.6-2.2 9.8-2.6 15 1.1 5.2-3.7 10.4-3.3 15-1.1"/>
+  <path d="M17 49.2v-5.1c4.6-2.2 9.8-2.6 15 1.1 5.2-3.7 10.4-3.3 15-1.1v5.1"/>
+</g>
+</svg>

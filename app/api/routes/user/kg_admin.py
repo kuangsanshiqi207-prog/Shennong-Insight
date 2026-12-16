@@ -10,7 +10,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import optional_auth, require_login
+from app.api.deps import optional_auth, require_admin
 from app.core.context import get_request_id
 from app.core.exceptions import InvalidParam, NotFound
 from app.core.result import ok
@@ -71,7 +71,7 @@ async def kg_stats(request: Request, principal: Annotated[object, Depends(option
 
 
 @router.get("/schema", summary="可用的节点类型与谓词")
-async def kg_schema(request: Request, principal: Annotated[object, Depends(optional_auth)]):
+async def kg_schema(request: Request, principal: Annotated[Principal, Depends(require_admin)]):
     return ok(data={
         "node_types": list(NODE_TYPES),
         "predicates": list(PREDICATES),
@@ -135,7 +135,7 @@ async def node_neighbors(
 @router.get("/changelog", summary="变更日志")
 async def changelog(
     request: Request,
-    principal: Annotated[object, Depends(optional_auth)],
+    principal: Annotated[Principal, Depends(require_admin)],
     page: int = Query(0, ge=0),
     size: int = Query(50, ge=1, le=200),
 ):
@@ -148,7 +148,7 @@ async def changelog(
 async def create_triple(
     body: TripleCreate,
     request: Request,
-    principal: Annotated[Principal, Depends(require_login)],
+    principal: Annotated[Principal, Depends(require_admin)],
 ):
     try:
         row = _svc(request).add_triple(
@@ -165,7 +165,7 @@ async def update_triple(
     triple_id: int,
     body: TripleUpdate,
     request: Request,
-    principal: Annotated[Principal, Depends(require_login)],
+    principal: Annotated[Principal, Depends(require_admin)],
 ):
     try:
         row = _svc(request).update_triple(
@@ -182,7 +182,7 @@ async def update_triple(
 async def delete_triple(
     triple_id: int,
     request: Request,
-    principal: Annotated[Principal, Depends(require_login)],
+    principal: Annotated[Principal, Depends(require_admin)],
 ):
     ok_deleted = _svc(request).delete_triple(triple_id, actor=_actor(principal))
     if not ok_deleted:
@@ -195,7 +195,7 @@ async def update_node(
     node_id: str,
     body: NodeUpdate,
     request: Request,
-    principal: Annotated[Principal, Depends(require_login)],
+    principal: Annotated[Principal, Depends(require_admin)],
 ):
     try:
         row = _svc(request).update_node(
@@ -209,7 +209,7 @@ async def update_node(
 @router.post("/export", summary="导出为原 JSON 结构")
 async def export_graph(
     request: Request,
-    principal: Annotated[Principal, Depends(require_login)],
+    principal: Annotated[Principal, Depends(require_admin)],
 ):
     graph = _svc(request).export_graph()
     return ok(data={

@@ -44,6 +44,7 @@ class JwtClaim:
 class Role:
     GUEST = "guest"
     USER = "user"
+    VIP = "vip"
     ADMIN = "admin"
 
 

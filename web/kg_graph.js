@@ -71,7 +71,8 @@
   let ego2d = null;           // ECharts 实例
   let full2d = null;          // ECharts 全库图实例
   let card2d = null;          // 知识卡片页（右）ECharts 实例
-  let currentFocusId = null;  // 当前聚焦节点（切模式时重绘用）
+  let currentFocusId = null;
+  let graphShown = false;  // 画布上是否已展示图谱（空态时隐藏“返回上一级”）  // 当前聚焦节点（切模式时重绘用）
   let focusHistory = [];      // 图谱跳转历史：当前中心节点之前的节点（返回上一级用）
 
   function $(id) { return document.getElementById(id); }
@@ -211,6 +212,7 @@
     if (backBtn) backBtn.addEventListener("click", goBack);
     const cardBack = $("cardGraphBackBtn");
     if (cardBack) cardBack.addEventListener("click", cardGoBack);
+    updateBackUI();
 
     const m2d = $("graphMode2d");
     const m3d = $("graphMode3d");
@@ -451,6 +453,8 @@
     const alive = function () { return my === seq; };
     collectEgo(id, alive).then(function (res) {
       if (!res || !alive()) return;
+      graphShown = true;
+      updateBackUI();
       if (mode2d && window.echarts) {
         drawEgo2D(res.center, res.nodes, res.edges, slot, detail);
       } else if (typeof window.ForceGraph3D === "function") {
@@ -476,7 +480,7 @@
     const n = focusHistory.length;
     b.disabled = n === 0;
     b.textContent = n ? "← 返回上一级（" + n + "）" : "← 返回上一级";
-    b.style.display = fullMode ? "none" : "";
+    b.style.display = (fullMode || !graphShown) ? "none" : "";
   }
 
   /* 2D / 3D 模式切换 */
@@ -1547,6 +1551,7 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
 
   function exitFull() {
     fullMode = false;
+    graphShown = false;
     updateBackUI();
     if (full && full.graph) {
       try { full.graph.pauseAnimation(); } catch (e) { /* ignore */ }
@@ -1847,7 +1852,58 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
       box.innerHTML = '<span class="muted">讲解路线加载失败：' + esc(e.message) + "</span>";
     });
   }
-  function bindExploreTools() {
+  /* ---------- 讲解路线起点：从图谱里取“含于方剂最多的 50 味药材”，不再写死 ---------- */
+let tourChoicesCache = null;
+function loadTourChoices(box) {
+  const render = function (herbs) {
+    const boxEl = box.querySelector(".kg-tour-choices");
+    if (!boxEl) return;
+    if (!herbs.length) { boxEl.innerHTML = '<span class="muted">图谱中暂无可讲解的药材。</span>'; return; }
+    boxEl.innerHTML = herbs.map(function (h) {
+      return '<button type="button" class="kg-tour-start" data-name="' + esc(h.name) + '" title="含于方剂 ' + h.n + ' 首">' + esc(h.name) + "</button>";
+    }).join("");
+    boxEl.querySelectorAll(".kg-tour-start").forEach(function (b) {
+      b.addEventListener("click", function () { startTour(b.dataset.name); });
+    });
+    const step = box.querySelector(".kg-tour-step");
+    if (step) step.textContent = "选一味药开始（共 " + herbs.length + " 味）";
+  };
+  if (tourChoicesCache) { render(tourChoicesCache); return; }
+  kgGet("/kg/triples?predicate=CONTAINS&page=0&size=200").then(function (first) {
+    const total = first.total || 0;
+    const pages = Math.max(1, Math.ceil(total / 200));
+    const rest = [];
+    for (let pg = 1; pg < pages; pg++) rest.push(pg);
+    const chunks = [];
+    for (let i = 0; i < rest.length; i += 6) chunks.push(rest.slice(i, i + 6));
+    return chunks.reduce(function (pr, batch) {
+      return pr.then(function () {
+        return Promise.all(batch.map(function (pg) {
+          return kgGet("/kg/triples?predicate=CONTAINS&page=" + pg + "&size=200").catch(function () { return null; });
+        })).then(function (list) {
+          list.forEach(function (r) { if (r && r.items) first.items.push.apply(first.items, r.items); });
+        });
+      });
+    }, Promise.resolve()).then(function () { return first.items; });
+  }).then(function (items) {
+    const map = new Map();
+    (items || []).forEach(function (t) {
+      if (!t || t.predicate !== "CONTAINS" || !t.object || !t.object_name) return;
+      if (!map.has(t.object)) map.set(t.object, { id: t.object, name: t.object_name, n: 0 });
+      map.get(t.object).n += 1;
+    });
+    const herbs = Array.from(map.values()).sort(function (a, b) {
+      return b.n - a.n || a.name.localeCompare(b.name, "zh-Hans-CN");
+    }).slice(0, 50);
+    tourChoicesCache = herbs;
+    render(herbs);
+  }).catch(function (e) {
+    const boxEl = box.querySelector(".kg-tour-choices");
+    if (boxEl) boxEl.innerHTML = '<span class="muted">加载失败：' + esc(e.message) + '</span>';
+  });
+}
+
+function bindExploreTools() {
     const go = $("kgPathGo");
     if (go) go.addEventListener("click", runPathExplore);
     ["kgPathFrom", "kgPathTo"].forEach(function (id) {
@@ -1862,14 +1918,10 @@ let cardNodeId = null;     // 当前左侧知识卡片对应节点（图谱跳�
       box.innerHTML =
         '<div class="kg-tour-head"><span class="seal">讲解</span><span class="kg-tour-step">选一味药开始</span>' +
         '<button type="button" class="kg-tour-close" title="结束讲解">×</button></div>' +
-        '<div class="kg-tour-choices">' +
-        ["桑叶", "人参", "薄荷", "甘草", "陈皮"].map(function (n) { return '<button type="button" class="kg-tour-start" data-name="' + n + '">' + n + "</button>"; }).join("") +
-        "</div>" +
+        '<div class="kg-tour-choices"><span class="muted">正在从知识图谱加载药材…</span></div>' +
         '<p class="kg-tour-text">讲解路线会从这味药的图谱邻域出发，逐步走到它所在的方剂与所治的症状；每一步旁白都来自图谱中的真实关系。</p>';
       box.querySelector(".kg-tour-close").addEventListener("click", function () { box.hidden = true; });
-      box.querySelectorAll(".kg-tour-start").forEach(function (b) {
-        b.addEventListener("click", function () { startTour(b.dataset.name); });
-      });
+      loadTourChoices(box);
     });
   }
   function layoutFull(nodes, edges, idx) {

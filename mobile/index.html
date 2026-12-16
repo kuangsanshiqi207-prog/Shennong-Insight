@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f3ea">
 <title>神农智鉴 · 移动端</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
 <style>
   :root{
     --ink:#2c3a2f; --ink-soft:#5f6c60;
@@ -269,16 +270,45 @@
   @keyframes hintPulse{0%,100%{opacity:.35;}50%{opacity:.9;}}
   .welcome.leaving{animation:welcomeOut .38s ease forwards; pointer-events:none;}
   @keyframes welcomeOut{to{opacity:0; transform:scale(1.04);}}
+
+  /* 品牌徽标：朱砂印 + 本草叶 + 典籍书页 */
+  .sn-logo-svg{display:block;width:100%;height:100%;}
+  .book-seal{background:transparent;box-shadow:none;transform:none;border-radius:0;font-size:inherit;
+    filter:drop-shadow(0 4px 10px rgba(0,0,0,.3));}
+  header .brand .seal{background:transparent;box-shadow:none;transform:none;border-radius:0;
+    filter:drop-shadow(0 2px 4px rgba(120,40,20,.22));}
 </style>
 <script src="vendor/echarts.min.js"></script>
 </head>
 <body>
+
+<!-- 品牌徽标定义 -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+  <symbol id="snLogo" viewBox="0 0 64 64">
+    <defs>
+      <linearGradient id="snLogoGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#c64e39"/>
+        <stop offset="1" stop-color="#9b2b1f"/>
+      </linearGradient>
+    </defs>
+    <rect x="3" y="3" width="58" height="58" rx="14" fill="url(#snLogoGrad)"/>
+    <rect x="7.4" y="7.4" width="49.2" height="49.2" rx="10.2" fill="none" stroke="#f7e7d3" stroke-opacity=".5" stroke-width="1.4"/>
+    <path d="M32.2 47.6c-.3-5.6-.3-10.2 0-15.2" fill="none" stroke="#fbf1df" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M32 37c-6 0-11.2-3.4-12.4-9.4 6.2-.4 11.3 3 12.4 9.4z" fill="#fbf1df"/>
+    <path d="M32 31.5c5.6-.7 10.2-4.3 11.6-9.9-6.4-.4-11 3.4-11.6 9.9z" fill="#fbf1df"/>
+    <path d="M26.2 32.2c1.7 1.6 3.6 3 5.8 4.2M37.6 26.2c-1.5 1.8-3.2 3.4-5 4.8" fill="none" stroke="#b23a2b" stroke-width="1.05" stroke-linecap="round" opacity=".7"/>
+    <g fill="none" stroke="#fbf1df" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M17 49.2c4.6-2.2 9.8-2.6 15 1.1 5.2-3.7 10.4-3.3 15-1.1"/>
+      <path d="M17 49.2v-5.1c4.6-2.2 9.8-2.6 15 1.1 5.2-3.7 10.4-3.3 15-1.1v5.1"/>
+    </g>
+  </symbol>
+</svg>
 <!-- 欢迎页：书籍翻开入场 -->
 <div id="welcomePage" class="welcome">
   <button type="button" id="welcomeSkip" class="welcome-skip">跳过 ›</button>
   <div class="book-closed" id="bookClosed" role="button" tabindex="0" aria-label="翻开《神农智鉴》">
     <div class="book-cover">
-      <span class="book-seal">神</span>
+      <span class="book-seal" aria-hidden="true"><svg class="sn-logo-svg" viewBox="0 0 64 64"><use href="#snLogo"></use></svg></span>
       <div class="book-title">神农智鉴</div>
       <span class="book-sub">中草药识别与知识科普</span>
       <span class="book-hint">轻启书页</span>
@@ -289,7 +319,7 @@
 
 <div class="app">
   <header>
-    <div class="brand"><span class="seal">神</span><h1>神农智鉴</h1></div>
+    <div class="brand"><span class="seal" aria-hidden="true"><svg class="sn-logo-svg" viewBox="0 0 64 64"><use href="#snLogo"></use></svg></span><h1>神农智鉴</h1></div>
     <div style="display:flex;align-items:center;gap:10px;">
       <span class="who" id="headerWho"></span>
       <button type="button" id="btnMenu" class="menu-btn" aria-label="更多菜单">☰</button>
@@ -901,6 +931,12 @@ document.getElementById("qaSend").addEventListener("click", handleSend);
 document.getElementById("qaInput").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) handleSend(); });
 
 /* ================= 我的 / 登录 ================= */
+function identityLabel(role) {
+  const r = String(role || "").trim().toLowerCase();
+  if (r === "admin" || r === "administrator" || r === "管理员") return "管理员";
+  if (r === "vip" || r === "会员") return "VIP";
+  return "普通用户";
+}
 function renderMe() {
   const area = document.getElementById("meArea");
   const u = user();
@@ -910,7 +946,8 @@ function renderMe() {
       <div class="card profile">
         <div class="avatar">${esc((u.nickname || u.account).charAt(0).toUpperCase())}</div>
         <div class="name">${esc(u.nickname || u.account)}</div>
-        <div class="acct">账号：${esc(u.account)} · ${esc(u.role || "user")}</div>
+        <div class="acct">账号：${esc(u.account)}</div>
+        <div class="acct">${esc(identityLabel(u.role))}</div>
         <button class="btn ghost" style="margin-top:16px;" id="btnLogout">退出登录</button>
       </div>`;
     document.getElementById("btnLogout").addEventListener("click", doLogout);
