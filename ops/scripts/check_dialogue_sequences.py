@@ -46,8 +46,7 @@ async def run_sequence(qa, label, turns):
             raise AssertionError(f"{label} 第{i}轮失败: {problems} (q={question!r}, full={result})")
 
 
-async def main():
-    tmp = tempfile.mkdtemp()
+async def main(tmp):
     ctx = LocalContexts(os.path.join(tmp, "ctx.db"), session_id="seq-test")
     qa = GroundedRagService(
         ctx,
@@ -136,4 +135,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    with tempfile.TemporaryDirectory() as tmp:
+        asyncio.run(main(tmp))
