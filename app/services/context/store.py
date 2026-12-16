@@ -16,9 +16,11 @@ from typing import Protocol
 from uuid import uuid4
 
 from app.core.config import settings
+from app.core.config.rag import HISTORY_LIMIT
 from app.core.exceptions import ContextExpired
 from app.repositories import context_store as ctx_repo
 
+from .history import Subject, SubjectGroup
 from .scope import Scope
 
 
@@ -99,3 +101,39 @@ class LocalContexts:
                 rows = ctx_repo.fetch_history(db, context_id)
                 return [{"question": q, "result": json.loads(r)} for q, r in rows]
         return await asyncio.to_thread(fetch)
+
+    async def record_subject(self, context_id, name, *, herb_id=None):
+        """把识别/选中的实体记入该 context 的对话历史（与 QA 的 advance 共用存储）。"""
+        if not name or not name.strip():
+            return
+        await asyncio.to_thread(
+            self._record_subject_sync, context_id, name.strip(), herb_id
+        )
+
+    def _record_subject_sync(self, context_id, name, herb_id):
+        with closing(self._open()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self._get(db, context_id):
+                raise ContextExpired()
+            ctx_repo.ensure_session_state_schema(db)
+            row = ctx_repo.fetch_session_state(db, context_id)
+            if row:
+                history_id, body = row
+                data = json.loads(body)
+            else:
+                history_id, data = 0, {}
+            history = [SubjectGroup.from_dict(g) for g in data.get("history", [])]
+            if history and history[0].names == [name]:
+                return
+            history.insert(0, SubjectGroup("single", [Subject(name, herb_id)]))
+            del history[HISTORY_LIMIT:]
+            data["history"] = [g.to_dict() for g in history]
+            # 首次识别时 body 为空，补齐 QA 侧 SessionState.restore 依赖的字段。
+            data.setdefault("route", "")
+            data.setdefault("observations", None)
+            data.setdefault("group_active", False)
+            data.setdefault("last_turn", None)
+            data.setdefault("pending", None)
+            ctx_repo.upsert_session_state(
+                db, context_id, history_id, json.dumps(data, ensure_ascii=False)
+            )

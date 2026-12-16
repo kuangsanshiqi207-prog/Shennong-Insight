@@ -3,31 +3,13 @@
 from dataclasses import asdict, dataclass, field
 
 from app.core.config.rag import HISTORY_LIMIT
+from app.services.context.history import Subject, SubjectGroup
 
 from ..understanding.fields import field_labels
 from .followup import followup_fields
 from .pending import Pending, read_pending
 
 EVIDENCE_ROUTES = {"KG", "VECTOR", "HYBRID", "WEB"}
-
-
-@dataclass
-class Subject:
-    name: str
-    id: str | None = None
-    type: str = "herb"
-
-
-@dataclass
-class SubjectGroup:
-    kind: str
-    subjects: list[Subject]
-    fields: list[str] = field(default_factory=list)
-    comparison_tail: str = ""
-
-    @property
-    def names(self):
-        return [subject.name for subject in self.subjects]
 
 
 @dataclass

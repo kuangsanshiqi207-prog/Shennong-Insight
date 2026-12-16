@@ -1602,7 +1602,8 @@ async function askQuestion() {
     if (identifying) {
       photoDrafts.delete(origin);
       origin.awaitingChoice = false;
-      origin.context_id = origin.entry = origin.recog = null;
+      // 识别失败不引入实体、后端也未动 context：保留 context_id，别切断之前识别的历史。
+      origin.entry = origin.recog = null;
       if (active === key) renderRecogCtx();
     }
     turn = {q: label, answer: identification + (identifying ? "识别失败：" : "问答服务暂不可用：") + e.message};

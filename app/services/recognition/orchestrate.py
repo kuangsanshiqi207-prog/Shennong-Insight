@@ -50,7 +50,6 @@ class RecognitionOrchestrator:
                 result = fb
                 llm_fallback = True
 
-        context_id = None
         card = None
         degraded = True
         if not result["refused"] and result["results"]:
@@ -86,6 +85,9 @@ class RecognitionOrchestrator:
                         context_id = await self.contexts.create(scope)
                 else:
                     context_id = await self.contexts.create(scope)
+                await self.contexts.record_subject(
+                    context_id, canonical, herb_id=herb_id
+                )
             # 卡片取第一个能解析出 herb_id 的候选：top-1 未映射（非药典植物）时退而求其次
             mapped = next((r for r in result["results"] if r.get("herb_id")), None)
             if mapped and self.kg is not None:
