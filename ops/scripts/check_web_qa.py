@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 from app.core.config.models import (
-    DEEPSEEK_BASE_URL,
-    DEEPSEEK_CHAT_COMPLETIONS,
-    DEEPSEEK_FLASH,
+    LLM_BASE_URL,
+    LLM_CHAT_COMPLETIONS,
+    LLM_MODEL_FLASH,
 )
 from app.schemas.qa import Answer, AskRequest
 from app.services.rag.search import web_search as web
@@ -23,9 +23,9 @@ async def run(folder):
         def __init__(self):
             self.context_data_dir = folder
             self.mock_mode = False
-            self.llm_api_base = DEEPSEEK_BASE_URL
+            self.llm_api_base = LLM_BASE_URL
             self.llm_api_key = "mock"
-            self.llm_model = DEEPSEEK_FLASH
+            self.llm_model = LLM_MODEL_FLASH
 
         @property
         def web_daily_limit(self):
@@ -52,7 +52,7 @@ async def run(folder):
     assert not web.topic_for("药食同源，我的电话是13800000000", None, None)
 
     def respond(request):
-        assert request.url == DEEPSEEK_BASE_URL + DEEPSEEK_CHAT_COMPLETIONS
+        assert request.url == LLM_BASE_URL + LLM_CHAT_COMPLETIONS
         body = json.loads(request.content)
         assert body["tools"] == [{"type": "deepseek_web_search"}]
         assert "13800000000" not in str(body)
