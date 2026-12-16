@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.exceptions import ContextExpired
 from app.services.context.scope import Scope
 
 
@@ -34,6 +35,7 @@ class RecognitionOrchestrator:
         images: list[bytes],
         text: str | None = None,
         top_k: int | None = None,
+        context_id: str | None = None,
     ) -> dict:
         result = await self.recognizer.extract(images, text=text, top_k=top_k or self.top_k)
 
@@ -77,7 +79,13 @@ class RecognitionOrchestrator:
                 scope = Scope(name=canonical, herb_id=herb_id,
                               entries=tuple(dict.fromkeys((canonical, name))),
                               confidence=float(conf) if conf is not None else None)
-                context_id = await self.contexts.create(scope)
+                if context_id:
+                    try:
+                        await self.contexts.update_scope(context_id, scope)
+                    except ContextExpired:
+                        context_id = await self.contexts.create(scope)
+                else:
+                    context_id = await self.contexts.create(scope)
             # 卡片取第一个能解析出 herb_id 的候选：top-1 未映射（非药典植物）时退而求其次
             mapped = next((r for r in result["results"] if r.get("herb_id")), None)
             if mapped and self.kg is not None:

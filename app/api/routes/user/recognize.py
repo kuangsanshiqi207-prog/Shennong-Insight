@@ -69,6 +69,7 @@ async def recognize(
     principal: Annotated[Principal, Depends(require_login)],
     text: Annotated[str | None, Form()] = None,
     top_k: Annotated[int | None, Form()] = None,
+    context_id: Annotated[str | None, Form()] = None,
 ):
     if principal.user_id:
         owner = "user:" + principal.user_id
@@ -105,5 +106,7 @@ async def recognize(
         raise ModelNotReady()
 
     service = await run_in_threadpool(runtime.service, owner)
-    result = await service.recognize_and_attach(images, text=text, top_k=top_k)
+    result = await service.recognize_and_attach(
+        images, text=text, top_k=top_k, context_id=context_id
+    )
     return ok(data=result, request_id=get_request_id())
