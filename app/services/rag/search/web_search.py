@@ -33,8 +33,9 @@ from app.repositories import web_cache
 
 from ..evidence.pool import WEB_PREFIX
 from ..observability.trace import step
+from ..understanding.traits import VALUE, target_parts, trait_key
 from ..validation.safety import hard_question, personal, restricted, unsafe
-from .coverage import warning_matches
+from .coverage import public_fields, warning_matches
 from .router import BOOKS, CLASSIC_SOURCE
 
 # Only server-selected terms may leave the application. Never send raw chat, images or history.
@@ -167,10 +168,10 @@ def herb_topic(request, coordinator, *, only=None, books=None):
         return None
     if request.decision.compat:
         return warning_topic(request, coordinator)
-    if request.decision.formulas or hard_question(question):
+    if hard_question(question):
         return None
     if re.search(
-        r"图谱|药典|药方|方剂|一起|相克|搭配|怎么用|适合我|仅限本地|不要联网|不要上网",
+        r"图谱|药典|一起|相克|搭配|怎么用|适合我|仅限本地|不要联网|不要上网|不联网|仅查本地",
         question,
     ):
         return None
@@ -184,18 +185,27 @@ def herb_topic(request, coordinator, *, only=None, books=None):
     # Relaxed (“放宽一点”): non-personal taboo/toxicity field questions may use
     # public sources; dosing/diagnosis/personal-use terms remain blocked below.
     checked = re.sub(
-        r"功效|配伍禁忌|人群禁忌|禁忌|毒性|有毒|无毒", "", question
+        r"功效|主治|配伍禁忌|人群禁忌|禁忌|毒性|有毒|无毒", "", question
     )
     if BLOCK.search(checked):
         return None
     keys = request.fields if only is None else only
     labels = [FIELDS[key][0] for key in keys]
+    if keys == ("appearance",) and (trait := trait_key(question)):
+        attribute = "颜色" if trait == "color" else "形状"
+        labels = [part + attribute for part in sorted(target_parts(request))] or [attribute]
     if request.focus == ("population",):
         labels = ["人群禁忌"]
     elif request.focus == ("pair",):
         labels = ["配伍禁忌"]
+    if request.decision.formulas:
+        if re.search("推荐|开方|配方|用法|治疗|剂量|适合|怎么配", question):
+            return None
+        labels = ["方剂"]
     if only is None and ALIAS.search(question):
         labels.append("别名")
+    if not labels:
+        labels.extend(public_fields(question))
     if not labels and historical:
         labels = ["记载"]
     if not labels and re.fullmatch(
@@ -221,7 +231,16 @@ def relevant_herb_parts(topic, parts):
     name, fields, scope, _ = topic.removeprefix("中药科普：").split("，", 3)
     books = set(re.findall("《([^》]+)》", scope))
     for text, refs in parts:
-        if name not in text or not any(field in text for field in fields.split("、")):
+        if name not in text:
+            continue
+        if fields.endswith(("颜色", "形状")):
+            if not any(
+                re.search(re.escape(field) + r"(?:一般|通常|多)?(?:为|是|呈|：)?"
+                          + (VALUE if field.endswith("颜色") else r"[㐀-鿿]{1,10}形"), text)
+                for field in fields.split("、")
+            ):
+                continue
+        elif not any(field in text for field in fields.split("、")):
             continue
         if re.search(
             "未找到|未查到|没有找到|没有查到|无法核实|暂无资料|资料不足|未检索到|未见记载",
@@ -239,6 +258,11 @@ def relevant_herb_parts(topic, parts):
             cited = set(re.findall("《([^》]+)》", text))
             if not cited or (books and not cited <= books):
                 continue
+        if fields == "方剂" and (
+            not re.search(r"(?:含有?|包括|组成)[^。；]{0,40}" + re.escape(name), text)
+            or re.search("不含|未含|不包含|不包括|并非|推荐|建议|适合|用法|用量|服用", text)
+        ):
+            continue
         if fields == "性状" and (
             not re.search("呈|形|色|表面|断面|气味|质地|纹理", text)
             or re.search("显微|细胞|试液|色谱", text)
@@ -287,7 +311,7 @@ def cited_passages(message, *, herb=False, historical=False, warning=False):
         # not a clearance. Personal/dosing/diagnosis wording stays blocked.
         checked = (
             re.sub(
-                r"功效|配伍禁忌|人群禁忌|禁忌|毒性|有毒|无毒|配伍|同服|同用|孕妇|儿童",
+                r"功效|主治|配伍禁忌|人群禁忌|禁忌|毒性|有毒|无毒|配伍|同服|同用|孕妇|儿童",
                 "",
                 part,
             )
@@ -513,7 +537,9 @@ async def supplement(topic, local=None, *, deadline=None):
                 degraded_reasons=[*local.get("degraded_reasons", []), "web_" + parts],
             )
         return {
-            "answer": msg + "，本地资料也不足以回答这个问题。",
+            "answer": msg + "。可稍后重试，或提供具体部位、形态或出处以便继续核对。"
+            if topic.startswith("中药科普：") and any(t in topic for t in ("颜色", "形状"))
+            else msg + "，本地资料也不足以回答这个问题。",
             "citations": [],
             "evidence_count": 0,
             "refused": True,

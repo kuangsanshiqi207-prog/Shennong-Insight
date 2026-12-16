@@ -3,7 +3,7 @@
 import re
 
 from ..understanding.fields import POPULATION
-from ..understanding.traits import COLORS, SHAPES, trait_key
+from ..understanding.traits import COLORS, SHAPES, SKIN, trait_key
 from ..validation.safety import unsafe
 
 # Avoid treating narrative phrases like 畏人得其法、反掌、恶汁 as drug relationships.
@@ -29,7 +29,7 @@ _PATTERNS = {
     "latin_name": r"[A-Z][a-z]{2,} [a-z]{2,}",
 }
 PATTERNS = {key: re.compile(value) for key, value in _PATTERNS.items()}
-PATTERNS.update(color=COLORS, shape=SHAPES)
+PATTERNS.update(color=re.compile(f"{COLORS.pattern}|{SKIN.pattern}"), shape=SHAPES)
 
 
 def focus_keys(question, keys):

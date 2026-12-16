@@ -21,12 +21,12 @@ from .observability.trace import step
 from .pipeline import run_turn
 from .search.coverage import (
     mark_partial,
-    missing_fields,
+    evidence_gaps,
     remaining_web_fields,
 )
 from .search.planner import prepare
 from .search.router import CLASSIC_SOURCE
-from .search.web_search import herb_topic, supplement
+from .search.web_search import STATUS, herb_topic, supplement
 from .understanding.describe import graph_appearance
 from .generation.formatter import render_local
 from .evidence.classics import focus_keys
@@ -184,21 +184,35 @@ class GroundedRagService(RagService):
                     raise
                 step("local_unavailable")
                 result = refusal(decision.route, "EVIDENCE_NOT_FOUND")
-        if decision.formulas or (decision.compat and not result.get("refused")):
+        if decision.compat and not result.get("refused"):
             return result
-        if result.get("refused"):
-            if not online or result["reason"] not in {
+        citations = result.get("citations", [])
+        gaps, uncovered = evidence_gaps(request, citations)
+        missing = missing_books(citations, decision)
+        step("coverage", gaps=len(gaps), books=len(missing))
+        if result.get("refused") or (online and uncovered):
+            if not online or (result.get("refused") and result["reason"] not in {
                 "EVIDENCE_NOT_FOUND",
                 "TABOO_RULES_UNAVAILABLE",
                 "ENTRY_REQUIRED",
                 "MAPPING_REQUIRED",
-            }:
+            }):
                 return result
             topic = herb_topic(request, self.coordinator)
             if not topic:
                 return result
             remote = await supplement(topic, deadline=deadline)
             if remote["refused"]:
+                if citations and not result.get("refused"):
+                    status = STATUS[remote["reason"].removeprefix("WEB_").lower()]
+                    return dict(
+                        result,
+                        answer=result["answer"] + "\n\n" + status + "，以上仅为本地资料。",
+                        degraded=True,
+                        degraded_reasons=list(result.get("degraded_reasons", []))
+                        + remote["degraded_reasons"],
+                        reason="PARTIAL",
+                    )
                 if decision.compat or decision.books or CLASSIC_SOURCE.search(question):
                     remote["answer"] = result["answer"] + "\n\n" + remote["answer"]
                 return remote
@@ -221,10 +235,7 @@ class GroundedRagService(RagService):
                 )
             return remote
 
-        gaps = missing_fields(request, result.get("citations", []))
-        missing = missing_books(result["citations"], decision)
-        step("coverage", gaps=len(gaps), books=len(missing))
-        if request.appearance_only or not (gaps or missing):
+        if not (gaps or missing) or (uncovered and not online):
             return result
         if not online:
             return mark_partial(result, gaps)

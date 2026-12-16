@@ -12,6 +12,7 @@ from app.core.exceptions import QaTimeout, RagUnavailable
 from ..contracts import Plan
 from ..evidence.pool import WEB_PREFIX, EvidencePool, group
 from ..observability.trace import step
+from ..understanding.comparison import PAIR_FIELDS, PAIR_QUERY
 from ..validation.citation import validate
 from .generator import request_draft
 from .messages import SYSTEM
@@ -152,6 +153,43 @@ def combine(rows, *, comparing=True):
     }
 
 
+def _pair_by_field(rows, fallback):
+    """Reorder verified graph excerpts and their references together."""
+    if fallback["route"] != "KG" or any(
+        part.get("refused") or any(
+            reason.startswith("web_") for reason in part.get("degraded_reasons", [])
+        )
+        for _, part in rows
+    ):
+        return fallback
+    columns = []
+    for name, part in rows:
+        refs = part.get("citations", [])
+        fields = {r["section"].rsplit("·", 1)[-1]: r for r in refs}
+        if not fields or len(fields) != len(refs) or not fields.keys() <= set(PAIR_FIELDS):
+            return fallback
+        columns.append((name, fields))
+    blocks, citations = [], []
+    for field in PAIR_FIELDS:
+        if not any(field in fields for _, fields in columns):
+            continue
+        lines = [field]
+        for name, fields in columns:
+            ref = fields.get(field)
+            if not ref:
+                lines.append(f"{name}：暂无可核对的记录")
+                continue
+            text = ref["snippet"].rstrip("。")
+            if field == "基原":
+                family = re.match(r"^(?:本品为|为)?([㐀-鿿]{1,10}科)植物", text)
+                if family:
+                    text = family[1] + "植物"
+            citations.append(ref)
+            lines.append(f"{name}：{text}[{len(citations)}]")
+        blocks.append("\n".join(lines))
+    return dict(fallback, answer="\n\n".join(blocks), citations=citations)
+
+
 async def answer_parts(service, tasks, web_mode, deadline, *, comparing):
     step("multi", tasks=len(tasks), comparing=comparing)
     rows = []
@@ -171,6 +209,10 @@ async def answer_parts(service, tasks, web_mode, deadline, *, comparing):
             part = {}
         rows.append((label, dict(part, entry=scope.name)))
     fallback = combine(rows, comparing=comparing)
+    if comparing and len(tasks) == 2 and all(
+        query == scope.name + PAIR_QUERY for _, scope, query in tasks
+    ):
+        fallback = _pair_by_field(rows, fallback)
     if service.mode == "course-llm":
         return await synthesize(
             service.llm, tasks, rows, fallback, pool=pool, deadline=deadline

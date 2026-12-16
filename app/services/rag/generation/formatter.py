@@ -83,6 +83,8 @@ def trait_answer(request, refs):
     claims = []
     for part, values in by_part.items():
         subject = name if name.endswith(part) else f"{name}的{part}"
+        if claims and key == "color" and not name.endswith(part):
+            subject = part
         if len(values) > 1:
             claims.append(f"{subject}有{'、'.join(values)}等不同记载")
             continue
