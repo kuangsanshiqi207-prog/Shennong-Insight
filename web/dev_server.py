@@ -99,6 +99,29 @@ for _e in API.kg["edges"]:
         HERB_FORMULAS.setdefault(_e["to"], []).append(_e["from"])
 
 
+def reload_snapshot():
+    """后台写入 kg.db 后刷新本进程的只读快照，避免知识卡片继续读旧数据。"""
+    global API, HERBS, FORMULAS, HERB_BY_ID, FORMULA_BY_ID
+    global SEASONS, SEASON_NAME, FORMULA_HERBS, HERB_FORMULAS
+    SERVICE.reload()
+    API = SERVICE._repo
+    HERBS = API.kg["nodes"]["herb"]
+    FORMULAS = API.kg["nodes"]["formula"]
+    HERB_BY_ID = API.herb_by_id
+    FORMULA_BY_ID = API.formula_by_id
+    SEASONS = {}
+    for _edge in API.kg["edges"]:
+        if _edge["relation"] == "HARVEST_SEASON":
+            SEASONS.setdefault(_edge["from"], []).append(_edge["to"])
+    SEASON_NAME = {s["id"]: s["name"] for s in API.kg["nodes"].get("season", [])}
+    FORMULA_HERBS = {}
+    HERB_FORMULAS = {}
+    for _edge in API.kg["edges"]:
+        if _edge["relation"] == "CONTAINS":
+            FORMULA_HERBS.setdefault(_edge["from"], []).append(_edge["to"])
+            HERB_FORMULAS.setdefault(_edge["to"], []).append(_edge["from"])
+
+
 def formula_detail(f):
     herb_ids = FORMULA_HERBS.get(f["id"], [])
     return {
@@ -169,6 +192,14 @@ class Handler(BaseHTTPRequestHandler):
                        if k.lower() in ("authorization", "content-type", "accept")}
 
         r = CLIENT.request(method, url, content=body, headers=headers)
+        # 图谱管理写操作成功后同步刷新本进程快照，知识卡片/列表无需重启即可看到新数据
+        if (method in ("POST", "PUT", "DELETE")
+                and self.path.startswith("/api/kg")
+                and 200 <= r.status_code < 300):
+            try:
+                reload_snapshot()
+            except Exception as exc:  # 快照刷新失败不覆盖上游响应
+                sys.stderr.write("[web] 图谱快照刷新失败: %s\n" % exc)
         self.send_response(r.status_code)
         if r.headers.get("Content-Type"):
             self.send_header("Content-Type", r.headers["Content-Type"])

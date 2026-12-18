@@ -1987,6 +1987,111 @@ function initSidebarQuote() {
   });
 }
 
+/* ---------- 背景音乐（原创国风配乐，可开关并记住偏好） ---------- */
+const BGM_KEY = "sn_bgm_on";
+let bgmAudio = null;
+let bgmPending = false;
+let bgmUnlockBound = false;
+let bgmErrorNotified = false;
+
+function bgmPlaying() {
+  return !!bgmAudio && !bgmAudio.paused && !bgmAudio.ended;
+}
+function syncBgmUi() {
+  const on = bgmPlaying();
+  document.querySelectorAll(".music-toggle").forEach(function (btn) {
+    btn.classList.toggle("is-playing", on);
+    btn.classList.toggle("is-pending", bgmPending && !on);
+    btn.setAttribute("aria-checked", String(on));
+    btn.setAttribute("title", on ? "关闭背景音乐" : (bgmPending ? "点击任意处继续播放背景音乐" : "开启背景音乐"));
+    const st = btn.querySelector(".music-state");
+    if (st) st.textContent = on ? "开" : (bgmPending ? "待播" : "关");
+  });
+}
+function detachBgmUnlock() {
+  if (!bgmUnlockBound) return;
+  document.removeEventListener("pointerdown", bgmUnlock, true);
+  document.removeEventListener("keydown", bgmUnlock, true);
+  bgmUnlockBound = false;
+}
+async function bgmPlay(report) {
+  if (!bgmAudio) return false;
+  bgmAudio.volume = 0.42;
+  try {
+    await bgmAudio.play();
+    bgmPending = false;
+    syncBgmUi();
+    return true;
+  } catch (e) {
+    syncBgmUi();
+    if (report && !bgmErrorNotified) {
+      bgmErrorNotified = true;
+      showToast("背景音乐无法播放，请检查音频文件或浏览器声音设置", "error");
+    }
+    return false;
+  }
+}
+function bgmPause() {
+  bgmPending = false;
+  detachBgmUnlock();
+  if (bgmAudio) bgmAudio.pause();
+  syncBgmUi();
+}
+function toggleBgm() {
+  if (!bgmAudio) return;
+  if (bgmPlaying()) {
+    localStorage.setItem(BGM_KEY, "0");
+    bgmPause();
+    return;
+  }
+  localStorage.setItem(BGM_KEY, "1");
+  bgmPending = false;
+  bgmPlay(true);
+}
+function bgmUnlock(ev) {
+  // 点击音乐按钮时交给按钮自己的 click 处理，避免先自动播放又立刻被关掉
+  if (ev && ev.target && ev.target.closest && ev.target.closest(".music-toggle")) {
+    detachBgmUnlock();
+    return;
+  }
+  if (bgmPlaying()) { detachBgmUnlock(); return; }
+  bgmPlay(false).then(function (ok) { if (ok) detachBgmUnlock(); });
+}
+function initBgm() {
+  bgmAudio = document.getElementById("bgmAudio");
+  if (!bgmAudio) return;
+  bgmAudio.volume = 0.42;
+  document.querySelectorAll(".music-toggle").forEach(function (btn) {
+    btn.addEventListener("click", toggleBgm);
+  });
+  bgmAudio.addEventListener("play", syncBgmUi);
+  bgmAudio.addEventListener("pause", syncBgmUi);
+  bgmAudio.addEventListener("ended", syncBgmUi);
+  bgmAudio.addEventListener("error", function () {
+    bgmPending = false;
+    detachBgmUnlock();
+    syncBgmUi();
+    if (!bgmErrorNotified) {
+      bgmErrorNotified = true;
+      showToast("背景音乐加载失败，请刷新页面后重试", "error");
+    }
+  });
+  syncBgmUi();
+  if (localStorage.getItem(BGM_KEY) !== "1") return;
+  // 浏览器通常限制无交互自动播放：先尝试一次，被拦截后等首次点击/按键恢复
+  bgmPending = true;
+  syncBgmUi();
+  bgmPlay(false).then(function (ok) {
+    if (ok) return;
+    if (localStorage.getItem(BGM_KEY) !== "1") return;
+    bgmPending = true;
+    syncBgmUi();
+    bgmUnlockBound = true;
+    document.addEventListener("pointerdown", bgmUnlock, true);
+    document.addEventListener("keydown", bgmUnlock, true);
+  });
+}
+
 /* ---------- 启动 ---------- */
 renderAuth();
 restoreSession().finally(switchHistory);
@@ -1995,3 +2100,4 @@ loadFormulas();
 renderDailyHerb();
 renderSidebarToday();
 initSidebarQuote();
+initBgm();
