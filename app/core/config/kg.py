@@ -60,8 +60,8 @@ NODE_TYPES = ("herb", "formula", "symptom", "efficacy", "plant", "part", "season
 EDITABLE_ATTRS = (
     "name", "latin", "aliases", "part", "plant_latin", "toxic", "toxicity",
     "origin_plant", "nature", "meridians", "efficacy", "indications",
-    "processing", "storage", "identification", "contraindications",
-    "harvest", "source", "no",
+    "dosage", "processing", "storage", "identification", "contraindications",
+    "usage", "harvest", "source", "no", "name_zh", "name_latin", "tier",
 )
 
 # ---- 图谱查询阈值 / 词表 ----

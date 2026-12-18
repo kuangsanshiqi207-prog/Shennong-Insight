@@ -21,6 +21,19 @@
 
   function predLabel(p) { return (state.schema.predicate_labels || {})[p] || p; }
 
+  // 与后端 app/core/config/kg.py 的 EDITABLE_ATTRS 保持一致；
+  // /kg/schema 加载失败时兜底，避免把只读字段提交上去。
+  const FALLBACK_EDITABLE_ATTRS = [
+    "name", "latin", "aliases", "part", "plant_latin", "toxic", "toxicity",
+    "origin_plant", "nature", "meridians", "efficacy", "indications",
+    "dosage", "processing", "storage", "identification", "contraindications",
+    "usage", "harvest", "source", "no", "name_zh", "name_latin", "tier",
+  ];
+  function editableAttrs() {
+    const list = (state.schema && state.schema.editable_attrs) || [];
+    return new Set(list.length ? list : FALLBACK_EDITABLE_ATTRS);
+  }
+
 function canManage() {
   try {
     const u = typeof currentUser === "function" ? currentUser() : null;
@@ -242,14 +255,15 @@ function canManage() {
       $("nodeMeta").textContent = `${d.type} · ${d.id}`;
       $("nfName").value = d.name;
       const attrs = d.attrs || {};
+      const editable = editableAttrs();
       const keys = Object.keys(attrs).sort();
       $("nodeAttrs").innerHTML = keys.map((k) => {
         const v = attrs[k];
         const text = Array.isArray(v) ? v.join("、") : (v === null ? "" : String(v));
-        const readonly = k === "id" ? "readonly" : "";
-        return `<div class="attr-row">
-          <label>${escapeHtml(k)}</label>
-          <input data-attr="${escapeHtml(k)}" value="${escapeHtml(text)}" ${readonly}>
+        const readonlyKey = k === "id" || !editable.has(k);
+        return `<div class="attr-row${readonlyKey ? " is-readonly" : ""}">
+          <label>${escapeHtml(k)}${readonlyKey ? ' <span class="attr-readonly-tag">只读</span>' : ""}</label>
+          <input data-attr="${escapeHtml(k)}" value="${escapeHtml(text)}" ${readonlyKey ? 'readonly title="该字段为只读"' : ""}>
         </div>`;
       }).join("") || '<p class="muted">该实体没有可编辑属性</p>';
       $("nodeError").classList.add("hidden");
@@ -281,8 +295,11 @@ function canManage() {
     const d = state.editingNode;
     if (!d) return;
     const attrs = {};
+    const editable = editableAttrs();
     $("nodeAttrs").querySelectorAll("[data-attr]").forEach((inp) => {
       const key = inp.dataset.attr;
+      // 只提交可编辑字段，避免后端报“字段不可编辑：dosage”等错误
+      if (!editable.has(key)) return;
       const original = d.attrs ? d.attrs[key] : undefined;
       const raw = inp.value;
       if (Array.isArray(original)) {
@@ -291,12 +308,15 @@ function canManage() {
         attrs[key] = raw;
       }
     });
+    const payload = { attrs };
+    const nameValue = $("nfName").value.trim();
+    if (nameValue) payload.name = nameValue; // 植物节点 name 为空时不要提交空名称
     const err = $("nodeError");
     err.classList.add("hidden");
     try {
-      await api("PUT", "/kg/nodes/" + encodeURIComponent(d.id),
-        { name: $("nfName").value.trim(), attrs });
+      await api("PUT", "/kg/nodes/" + encodeURIComponent(d.id), payload);
       $("nodeModal").classList.add("hidden");
+      showToast("实体已保存", "success");
       await loadNodes();
     } catch (e) {
       err.textContent = e.message;

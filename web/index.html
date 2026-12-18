@@ -35,6 +35,11 @@
 <!-- ========== 欢迎页（进入正式功能前） ========== -->
 <div id="welcomePage" class="welcome-page book-welcome is-closed">
   <button type="button" class="book-skip" id="bookSkip">跳过 ›</button>
+  <button type="button" class="music-toggle welcome-music" role="switch" aria-checked="false" aria-label="背景音乐" title="开启背景音乐">
+      <span class="music-icon" aria-hidden="true">♪</span>
+      <span class="music-label">背景音乐</span>
+      <span class="music-state" aria-hidden="true">关</span>
+    </button>
   <div class="book-stage" id="bookStage">
     <div class="book-closed" id="bookClosed" role="button" tabindex="0" aria-label="翻开《神农智鉴》">
       <div class="book-cover-front">
@@ -126,6 +131,11 @@
       </span>
     </div>
     <div class="top-right">
+      <button type="button" class="music-toggle topbar-music" role="switch" aria-checked="false" aria-label="背景音乐" title="开启背景音乐">
+      <span class="music-icon" aria-hidden="true">♪</span>
+      <span class="music-label">背景音乐</span>
+      <span class="music-state" aria-hidden="true">关</span>
+    </button>
       <div id="authArea" class="auth-area"></div>
     </div>
   </div>
@@ -513,6 +523,7 @@
       <input id="nfName">
     </div>
     <div id="nodeAttrs" class="attr-editor"></div>
+    <p class="attr-editor-hint">灰色「只读」字段不会提交修改；植物名称请编辑 name_zh。保存后会记入变更日志。</p>
     <div id="nodeError" class="auth-error hidden"></div>
     <button class="btn-primary" id="nodeSubmit">保存修改</button>
     <div class="detail-section">
@@ -643,6 +654,8 @@
     </div>
   </div>
 </div>
+
+<audio id="bgmAudio" src="audio/shennong-bgm.wav" loop preload="none"></audio>
 
 <div id="toastHost" class="toast-host" aria-live="polite" aria-atomic="false"></div>
 

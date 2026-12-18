@@ -3672,3 +3672,96 @@ h1, h2, h3, .detail-title, .section-head h2, .chat-head h2, .qa-heading strong,
   outline: 2px solid rgba(79, 96, 71, .5);
   outline-offset: 2px;
 }
+
+/* ===== 背景音乐开关 ===== */
+.music-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  color: #eef3e8;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.music-toggle:hover { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .4); }
+.music-toggle:focus-visible { outline: 2px solid rgba(233, 227, 210, .7); outline-offset: 2px; }
+.music-icon { font-size: 14px; line-height: 1; display: inline-block; }
+.music-state {
+  min-width: 22px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .16);
+  font-size: 10px;
+  text-align: center;
+  letter-spacing: .02em;
+}
+.music-toggle.is-playing {
+  background: #e9e3d2;
+  border-color: transparent;
+  color: #2c3a2f;
+  font-weight: 600;
+}
+.music-toggle.is-playing .music-state { background: rgba(44, 58, 47, .14); }
+.music-toggle.is-playing .music-icon { animation: bgmNote 1.8s ease-in-out infinite; }
+.music-toggle.is-pending .music-state { animation: bgmPulse 1.3s ease-in-out infinite; }
+@keyframes bgmNote {
+  0%, 100% { transform: translateY(0) rotate(-5deg); opacity: .85; }
+  50% { transform: translateY(-2px) rotate(5deg); opacity: 1; }
+}
+@keyframes bgmPulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.welcome-page .music-toggle {
+  position: absolute;
+  top: 22px;
+  left: 28px;
+  z-index: 5;
+  height: 30px;
+  background: rgba(255, 253, 247, .86);
+  border-color: var(--line);
+  color: var(--ink-soft);
+  font-family: var(--serif);
+  letter-spacing: .06em;
+}
+.welcome-page .music-toggle:hover { background: #fff; border-color: #c9d3c2; color: var(--ink); }
+.welcome-page .music-toggle.is-playing { background: #4c6340; color: #fffdf7; border-color: transparent; }
+.welcome-page .music-toggle.is-playing .music-state { background: rgba(255, 255, 255, .2); }
+.welcome-page .music-icon { color: var(--seal); }
+.welcome-page .music-toggle.is-playing .music-icon { color: #fffdf7; }
+@media (max-width: 760px) {
+  .topbar-music .music-label { display: none; }
+  .topbar-music { padding: 0 8px; gap: 4px; }
+  .welcome-page .music-toggle { left: 16px; top: 16px; }
+}
+
+/* ===== 实体编辑：只读字段 ===== */
+.attr-editor-hint {
+  margin: -4px 0 12px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.attr-row.is-readonly label { color: var(--ink-soft); }
+.attr-row.is-readonly input {
+  background: #f5f2ea;
+  color: var(--ink-soft);
+  border-color: var(--line);
+  cursor: not-allowed;
+}
+.attr-readonly-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #eeeae0;
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 400;
+  vertical-align: 1px;
+}
