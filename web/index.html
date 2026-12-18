@@ -329,7 +329,7 @@
       <summary>小提示：怎么用中文名改出一条三元关系？</summary>
       <ol class="admin-tip-list">
         <li>到<b>「实体」</b>页签按中文名搜索（例：地骨皮），列表第一列就是节点 <code>id</code>（<code>lycii-cortex</code>）；也可点「编辑」，标题下方显示 <code>类型 · id</code>。</li>
-        <li>回<b>「三元组」</b>页签，找到要改的关系点<b>「编辑」</b>：主语 id / 宾语 id 填上一步复制的 id，谓词从下拉里选（<code>TREATS</code> / <code>CONTAINS</code> / <code>FROM_PLANT</code> …）。</li>
+        <li>回<b>「三元组」</b>页签，找到要改的关系点<b>「编辑」</b>：起点实体 id / 终点实体 id 填上一步复制的 id，关系从下拉里选（治疗 / 含有 / 基原 …）。</li>
         <li>保存即写入三元组库并记入变更日志，知识图谱按新关系显示；改名、性味、主治等文字请到「实体」页签改，不需要改三元组。</li>
         <li>改关系只改这一条边，不会自动同步反向边或知识卡片里的属性文字；改完建议重启服务，让药材库 / 方剂库等内存副本同步。</li>
       </ol>
@@ -338,16 +338,16 @@
     <!-- 三元组 -->
     <div id="pane-triples" class="admin-pane active">
       <div class="filter-bar">
-        <input id="tFilterSubject" placeholder="主语 id（可空）">
-        <input id="tFilterPredicate" placeholder="谓词（可空）">
-        <input id="tFilterObject" placeholder="宾语 id（可空）">
+        <input id="tFilterSubject" placeholder="起点实体 id（可空）">
+        <input id="tFilterPredicate" placeholder="关系（可空）">
+        <input id="tFilterObject" placeholder="终点实体 id（可空）">
         <button class="btn-ghost" id="tSearch">查询</button>
         <button class="btn-primary" id="tAdd" style="margin-left:auto">+ 新增三元组</button>
       </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead><tr>
-            <th>id</th><th>主语</th><th>谓词</th><th>宾语</th><th>来源</th><th>操作</th>
+            <th>id</th><th>实体</th><th>关系</th><th>实体</th><th>来源</th><th>操作</th>
           </tr></thead>
           <tbody id="tBody"></tbody>
         </table>
@@ -480,15 +480,15 @@
     <div class="detail-title" id="tripleTitle">新增三元组</div>
     <form id="tripleForm" autocomplete="off">
       <div class="auth-field">
-        <label for="tfSubject">主语（节点 id）</label>
+        <label for="tfSubject">实体（起点 · 节点 id）</label>
         <input id="tfSubject" placeholder="如 ginseng-radix-et-rhizoma">
       </div>
       <div class="auth-field">
-        <label for="tfPredicate">谓词</label>
+        <label for="tfPredicate">关系</label>
         <select id="tfPredicate"></select>
       </div>
       <div class="auth-field">
-        <label for="tfObject">宾语（节点 id）</label>
+        <label for="tfObject">实体（终点 · 节点 id）</label>
         <input id="tfObject" placeholder="如 sym-1109">
       </div>
       <div class="auth-field">

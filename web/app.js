@@ -51,20 +51,20 @@ function applyRecogContext(data, cand, thumb) {
 const TOKEN_KEY = "sn_token";
 const USER_KEY = "sn_user";
 
-function getToken() { return localStorage.getItem(TOKEN_KEY) || ""; }
+function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
 function currentUser() {
-  try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); }
+  try { return JSON.parse(sessionStorage.getItem(USER_KEY) || "null"); }
   catch { return null; }
 }
 function setAuth(token, user) {
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  sessionStorage.setItem(TOKEN_KEY, token);
+  sessionStorage.setItem(USER_KEY, JSON.stringify(user));
   renderAuth();
   switchHistory();
 }
 function clearAuth() {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(USER_KEY);
   renderAuth();
   switchHistory();
 }

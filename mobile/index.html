@@ -123,6 +123,18 @@
   .composer .send-btn:disabled{background:#c9c6ba;}
   .msg-img{display:block; width:100%; max-width:220px; border-radius:10px; margin-bottom:6px;}
 
+  /* 识药：输入框固定在底部导航上方（仅识别页显示，随 tab 切换隐藏） */
+  #screen-recognize .composer{
+    position:fixed; left:0; right:0;
+    bottom:calc(66px + env(safe-area-inset-bottom,0px));
+    max-width:520px; margin:0 auto;
+    padding:10px 16px 10px;
+    background:var(--paper);
+    border-top:1px solid var(--line);
+    z-index:9;
+  }
+  #screen-recognize{padding-bottom:56px;}
+
   /* 上传图片选择（底部弹层） */
   .mask.bottom{align-items:flex-end; padding:0;}
   .sheet{width:100%; max-width:520px; margin:0 auto; background:var(--paper-2); border:1px solid var(--line); border-bottom:none; border-radius:16px 16px 0 0; padding:6px 12px calc(12px + env(safe-area-inset-bottom,0px)); box-shadow:inset 0 0 0 1px #fff;}
@@ -450,7 +462,7 @@
       </div>
       <div id="adminStats" class="stat-cards"></div>
       <div id="pane-triples" class="admin-pane">
-        <div class="filter-bar"><input id="tFilterSubject" placeholder="主语 id"><input id="tFilterPredicate" placeholder="谓词"><input id="tFilterObject" placeholder="宾语 id"></div>
+        <div class="filter-bar"><input id="tFilterSubject" placeholder="起点实体 id"><input id="tFilterPredicate" placeholder="关系"><input id="tFilterObject" placeholder="终点实体 id"></div>
         <button class="btn" id="tSearch" style="margin-bottom:10px;">查询</button>
         <div id="tBody"></div>
         <div class="pager"><button id="tPrev" class="btn ghost">上一页</button><span id="tPageInfo" class="muted"></span><button id="tNext" class="btn ghost">下一页</button></div>
@@ -551,10 +563,10 @@ const USER_KEY = "sn_mobile_user";
 
 const state = { files: [], lastContext: null, lastHerb: null, lastConf: null, lastKg: null, thumbUrl: "", recogHerb: null, recogConf: null, recogKg: null, recogLlm: null, authMode: "login", chat: [] };
 
-const token = () => localStorage.getItem(TOKEN_KEY) || "";
-const user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY) || "null"); } catch { return null; } };
-function setAuth(t, u) { localStorage.setItem(TOKEN_KEY, t); localStorage.setItem(USER_KEY, JSON.stringify(u)); renderMe(); }
-function clearAuth() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); renderMe(); }
+const token = () => sessionStorage.getItem(TOKEN_KEY) || "";
+const user = () => { try { return JSON.parse(sessionStorage.getItem(USER_KEY) || "null"); } catch { return null; } };
+function setAuth(t, u) { sessionStorage.setItem(TOKEN_KEY, t); sessionStorage.setItem(USER_KEY, JSON.stringify(u)); renderMe(); }
+function clearAuth() { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(USER_KEY); renderMe(); }
 
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -1369,7 +1381,7 @@ async function loadAdminTriples() {
   try {
     const d = await getJSON("/kg/triples?" + q.toString());
     document.getElementById("tBody").innerHTML = (d.items || []).length
-      ? d.items.map(t => `<div class="kg-hit"><div><b>${esc(t.subject_name || t.subject)}</b> <span class="muted">${esc(t.predicate)}</span> <b>${esc(t.object_name || t.object)}</b></div><div class="muted" style="font-size:12px;">${esc(t.subject)} → ${esc(t.object)}${t.source ? " · " + esc(t.source) : ""}</div></div>`).join("")
+      ? d.items.map(t => `<div class="kg-hit"><div><b>${esc(t.subject_name || t.subject)}</b> <span class="muted">${esc(PRED_LABEL[t.predicate] || t.predicate)}</span> <b>${esc(t.object_name || t.object)}</b></div><div class="muted" style="font-size:12px;">${esc(t.subject)} → ${esc(t.object)}${t.source ? " · " + esc(t.source) : ""}</div></div>`).join("")
       : '<span class="muted">没有匹配的三元组</span>';
     const pages = Math.max(1, Math.ceil(d.total / adminState.size));
     document.getElementById("tPageInfo").textContent = `第 ${adminState.triples + 1} / ${pages} 页 · 共 ${d.total}`;

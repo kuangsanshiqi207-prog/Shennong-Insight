@@ -19,6 +19,7 @@ from app.integration.triplestore import (
     EDITABLE_ATTRS,
     NODE_TYPES,
     PREDICATES,
+    PREDICATE_LABELS,
     KGStoreError,
 )
 
@@ -75,6 +76,7 @@ async def kg_schema(request: Request, principal: Annotated[Principal, Depends(re
     return ok(data={
         "node_types": list(NODE_TYPES),
         "predicates": list(PREDICATES),
+        "predicate_labels": PREDICATE_LABELS,
         "editable_attrs": list(EDITABLE_ATTRS),
     }, request_id=get_request_id())
 

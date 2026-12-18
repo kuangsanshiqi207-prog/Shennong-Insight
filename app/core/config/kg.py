@@ -40,6 +40,19 @@ PREDICATES = (
     "CONFUSABLE_WITH",     # 药材 -> 药材（易混）
 )
 
+#: 谓词 -> 中文关系名（图谱管理 / 图谱可视化展示用，统一措辞）
+PREDICATE_LABELS = {
+    "TREATS": "治疗",
+    "HAS_EFFICACY": "功效",
+    "CONTAINS": "含有",
+    "FROM_PLANT": "基原",
+    "HAS_PART": "部位",
+    "HARVEST_SEASON": "采收季",
+    "INCOMPATIBLE_WITH": "配伍禁忌",
+    "SAME_ORIGIN": "同源",
+    "CONFUSABLE_WITH": "易混",
+}
+
 #: 实体类型（节点的 type 取值域）
 NODE_TYPES = ("herb", "formula", "symptom", "efficacy", "plant", "part", "season")
 

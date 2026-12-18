@@ -38,6 +38,7 @@ from app.core.config.kg import (
     NODE_TYPES,
     PRAGMAS,
     PREDICATES,
+    PREDICATE_LABELS,
 )
 from app.integration.sqlite import Connection, Row, connect as _sqlite_connect
 

@@ -19,6 +19,8 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function predLabel(p) { return (state.schema.predicate_labels || {})[p] || p; }
+
 function canManage() {
   try {
     const u = typeof currentUser === "function" ? currentUser() : null;
@@ -83,7 +85,7 @@ function canManage() {
     try {
       state.schema = await api("GET", "/kg/schema");
       $("tfPredicate").innerHTML = (state.schema.predicates || [])
-        .map((p) => `<option value="${p}">${p}</option>`).join("");
+        .map((p) => `<option value="${p}">${predLabel(p)}（${p}）</option>`).join("");
     } catch { /* 静默 */ }
   }
 
@@ -121,7 +123,7 @@ function canManage() {
         <td class="mono">${t.id}</td>
         <td><span class="node-ref" data-node="${escapeHtml(t.subject)}">${escapeHtml(t.subject_name || t.subject)}</span>
             <div class="mono sub">${escapeHtml(t.subject)}</div></td>
-        <td><span class="pred">${escapeHtml(t.predicate)}</span></td>
+        <td><span class="pred">${escapeHtml(predLabel(t.predicate))}</span>${predLabel(t.predicate) === t.predicate ? "" : `<div class="mono sub">${escapeHtml(t.predicate)}</div>`}</td>
         <td><span class="node-ref" data-node="${escapeHtml(t.object)}">${escapeHtml(t.object_name || t.object)}</span>
             <div class="mono sub">${escapeHtml(t.object)}</div></td>
         <td class="muted small">${escapeHtml(cleanSourceText(t.source) || "—")}</td>
@@ -264,8 +266,8 @@ function canManage() {
     try {
       const d = await api("GET", `/kg/nodes/${encodeURIComponent(nodeId)}/neighbors`);
       const rows = [
-        ...(d.out || []).map((x) => `→ ${x.predicate} ${x.peer_name || x.peer}`),
-        ...(d.in || []).map((x) => `← ${x.predicate} ${x.peer_name || x.peer}`),
+        ...(d.out || []).map((x) => `→ ${predLabel(x.predicate)} ${x.peer_name || x.peer}`),
+        ...(d.in || []).map((x) => `← ${predLabel(x.predicate)} ${x.peer_name || x.peer}`),
       ];
       box.innerHTML = rows.length
         ? rows.slice(0, 40).map((r) => `<div>${escapeHtml(r)}</div>`).join("")

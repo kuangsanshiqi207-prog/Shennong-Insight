@@ -82,3 +82,8 @@ desktop.ini
 *.db
 *.db-shm
 *.db-wal
+
+# ---- 本地文档模板与提取工具（不提交） ----
+/_template_hld.doc
+/_template_hld.txt
+/ops/tools/_doc_extract.py

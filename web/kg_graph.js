@@ -102,7 +102,7 @@
   }
 
   function headers() {
-    const t = localStorage.getItem("sn_token") || "";
+    const t = sessionStorage.getItem("sn_token") || "";
     return t ? { Authorization: "Bearer " + t } : {};
   }
 
